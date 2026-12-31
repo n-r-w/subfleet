@@ -238,6 +238,32 @@ describe('CodeDiffSurface', () => {
     expect(handleRef.current?.getViews().unified?.state.doc.toString()).toBe('third');
   });
 
+  // Only a changed comparison, not scrolling to a match, invalidates the ruler.
+  it('updates the unified ruler when only the baseline changes', () => {
+    // Arrange
+    const handleRef = createRef<CodeDiffHandle>();
+    const onLayoutChange = vi.fn();
+    const props = {
+      handleRef,
+      onLayoutChange,
+      newDoc: Text.of(['working']),
+      editable: false,
+      layout: 'unified' as const,
+      lineWrap: false,
+      expandUnchanged: true,
+    };
+    const { rerender } = render(<CodeDiffSurface {...props} oldDoc={Text.of(['base'])} />);
+    onLayoutChange.mockClear();
+
+    // Act and assert: revealing a visible match leaves the ruler stable.
+    act(() => handleRef.current?.revealMatch({ side: 'unified', from: 0, to: 4 }));
+    expect(onLayoutChange).not.toHaveBeenCalled();
+
+    // Act and assert: a new baseline can remove the last change without editing the working file.
+    rerender(<CodeDiffSurface {...props} oldDoc={props.newDoc} />);
+    expect(onLayoutChange).toHaveBeenCalled();
+  });
+
   // Exposes classified add, mod, and del chunk metrics and highlights targeted chunks without moving caret.
   it.each(['split', 'unified'] as const)(
     'reports chunk metrics and highlights targeted chunks in %s layout without moving caret',
@@ -508,6 +534,39 @@ describe('CodeDiffSurface', () => {
     // Assert unrelated folds stayed collapsed and fallback expansion was never triggered.
     expect(onExpandUnchanged).not.toHaveBeenCalled();
     expect(container.querySelector('.cm-collapsedLines')).not.toBeNull();
+  });
+
+  // The sections viewport, not its fixed parent, must reveal a distant deletion.
+  it('scrolls the sections viewport to mount a deleted match', () => {
+    // Arrange a deletion below the visible scrollport.
+    const handleRef = createRef<CodeDiffHandle>();
+    const { container } = render(
+      <div className="sf-diff-sections">
+        <CodeDiffSurface
+          oldDoc={Text.of(['removed', 'kept'])}
+          newDoc={Text.of(['kept'])}
+          editable={false}
+          layout="unified"
+          lineWrap={false}
+          expandUnchanged
+          handleRef={handleRef}
+        />
+      </div>,
+    );
+    const port = container.firstElementChild;
+    const view = handleRef.current?.getViews().unified;
+    if (!port || !view) throw Error('Missing unified comparison');
+    Object.defineProperties(port, { clientHeight: { value: 300 }, scrollHeight: { value: 1500 } });
+    vi.spyOn(port, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 300));
+    vi.spyOn(view.contentDOM, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 900, 500, 600),
+    );
+
+    // Act
+    act(() => handleRef.current?.revealMatch({ side: 'deleted', from: 0, to: 7 }));
+
+    // Assert
+    expect(port.scrollTop).toBeGreaterThan(600);
   });
 
   // Large elided Unified partial deleted blocks (>2,000 lines) open a virtualized original-side view preserving working edits.

@@ -78,6 +78,7 @@ describe('DiffOverviewScrollbar', () => {
     const { store } = createTestStore({
       markers: sampleMarkers,
       sectionBreaks: [],
+      markerScrollHeight: 380,
       scrollHeight: 380,
       clientHeight: 400,
       scrollTop: 0,
@@ -105,6 +106,7 @@ describe('DiffOverviewScrollbar', () => {
     const { store, update } = createTestStore({
       markers: sampleMarkers,
       sectionBreaks: [1000],
+      markerScrollHeight: 2000,
       scrollHeight: 2000,
       clientHeight: 400,
       scrollTop: 0,
@@ -155,12 +157,16 @@ describe('DiffOverviewScrollbar', () => {
       update({
         markers: sampleMarkers,
         sectionBreaks: [1000],
-        scrollHeight: 2000,
+        markerScrollHeight: 2000,
+        scrollHeight: 2400,
         clientHeight: 400,
         scrollTop: 800,
       });
     });
-    expect(rail).toHaveAttribute('aria-valuenow', '50');
+    // Assert a refined scroll estimate moves the thumb but not the marker's hit target.
+    fireEvent.pointerDown(rail, { button: 0, clientY: 285, pointerId: 3 });
+    expect(onSelectMarker).toHaveBeenCalledWith(sampleMarkers[1]);
+    expect(rail).toHaveAttribute('aria-valuenow', '40');
   });
 
   // Distinguishes a tap on a marker overlapping the thumb from a drag started at the exact same point.
@@ -169,6 +175,7 @@ describe('DiffOverviewScrollbar', () => {
     const { store } = createTestStore({
       markers: sampleMarkers,
       sectionBreaks: [],
+      markerScrollHeight: 2000,
       scrollHeight: 2000,
       clientHeight: 400,
       scrollTop: 0,
@@ -249,6 +256,7 @@ describe('DiffOverviewScrollbar', () => {
     const { store } = createTestStore({
       markers: adjacentMarkers,
       sectionBreaks: [],
+      markerScrollHeight: 2000,
       scrollHeight: 2000,
       clientHeight: 400,
       scrollTop: 0,
@@ -293,6 +301,7 @@ describe('DiffOverviewScrollbar', () => {
     const { store } = createTestStore({
       markers: sampleMarkers,
       sectionBreaks: [],
+      markerScrollHeight: 2000,
       scrollHeight: 2000,
       clientHeight: 400,
       scrollTop: 0,

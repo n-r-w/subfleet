@@ -1035,3 +1035,109 @@ it('keeps Changes disclosure summaries free of interactive controls and restores
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   expect(folderSummary).toHaveFocus();
 });
+
+// Conflicted checkouts list unmerged paths in a dedicated Conflicts group with a single-line header notice and no commit composer.
+it('renders conflicts in a dedicated tree group without duplicating them in the header or other layers', async () => {
+  // Arrange a checkout containing conflicted files alongside one genuinely staged file.
+  const conflictedCheckout: Changes = {
+    root: '/work/repo',
+    branch: 'master',
+    unborn: false,
+    restricted: false,
+    workspaces: [],
+    git_state: {
+      ...checkoutState,
+      branch: 'master',
+      has_conflicts: true,
+      conflict_files: ['internal/driver/acp.go', 'internal/driver/pi.go'],
+    },
+    files: [
+      {
+        path: 'internal/driver/acp.go',
+        preview: 'conflict',
+        index: { status: 'U' },
+        worktree: { status: 'U' },
+      },
+      {
+        path: 'internal/driver/pi.go',
+        preview: 'conflict',
+        index: { status: 'U' },
+        worktree: { status: 'D' },
+      },
+      {
+        path: 'cmd/main.go',
+        preview: 'text',
+        index: { status: 'M', lines: { added: 4, removed: 1 } },
+        worktree: { status: '' },
+      },
+    ],
+  };
+  const { reads } = installCheckout(conflictedCheckout);
+
+  // Act by opening the Changes panel and clicking a conflicted file.
+  browse('/tasks/orch-alpha?panel=changes');
+  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
+  const notice = await inspector.findByRole('status');
+
+  // Assert the header notice stays a single line without a bullet list and hides Commit message while blocked.
+  expect(notice).toHaveTextContent(/^Resolve conflicts before continuing\.$/);
+  expect(notice.querySelector('ul')).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
+
+  // Assert Conflicts leads the tree with red ! markers, no duplicate conflict word, no Stage/Unstage buttons, and accurate Staged count.
+  const conflictsGroup = document.querySelector('.sf-git-group[data-group="conflicts"]');
+  expect(conflictsGroup).not.toBeNull();
+  const scopedConflicts = within(conflictsGroup as HTMLElement);
+  expect(scopedConflicts.getByText('Conflicts')).toBeVisible();
+  expect(scopedConflicts.getByText('2')).toBeVisible();
+  expect(scopedConflicts.getByTitle('Unmerged conflict (UU)')).toHaveTextContent('!');
+  expect(scopedConflicts.getByTitle('Unmerged conflict (UD)')).toHaveTextContent('!');
+  expect(scopedConflicts.queryByText('conflict')).toBeNull();
+  expect(scopedConflicts.queryByRole('button', { name: /stage|unstage|discard/i })).toBeNull();
+  expect(inspector.getAllByRole('button', { name: /acp\.go/ })).toHaveLength(1);
+  const stagedGroup = document.querySelector('.sf-git-group[data-group="staged"]');
+  expect(stagedGroup).not.toBeNull();
+  expect(within(stagedGroup as HTMLElement).getByText('1')).toBeVisible();
+
+  // Act by clicking the conflicted file row.
+  fireEvent.click(scopedConflicts.getByRole('button', { name: /acp\.go/ }));
+
+  // Assert Diff opens using the unstaged layer so the backend returns a single conflict section.
+  await waitFor(() =>
+    expect(reads.some((url) => url.searchParams.get('path') === 'internal/driver/acp.go')).toBe(
+      true,
+    ),
+  );
+  const conflictRead = reads.find(
+    (url) => url.searchParams.get('path') === 'internal/driver/acp.go',
+  );
+  expect(conflictRead?.searchParams.get('layer')).toBe('unstaged');
+});
+
+// Protected-only conflicts omit an empty Conflicts group while retaining the header notice.
+it('keeps the single-line conflict notice when host policy hides every conflicted file', async () => {
+  // Arrange a conflicted checkout whose visible file list has no unmerged entries.
+  installCheckout({
+    root: '/work/repo',
+    branch: 'master',
+    unborn: false,
+    restricted: true,
+    workspaces: [],
+    git_state: {
+      ...checkoutState,
+      branch: 'master',
+      has_conflicts: true,
+      conflict_files: [],
+    },
+    files: [],
+  });
+
+  // Act by opening Changes.
+  browse('/tasks/orch-alpha?panel=changes');
+  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
+  const notice = await inspector.findByRole('status');
+
+  // Assert the notice explains why commits are blocked without rendering an empty Conflicts group.
+  expect(notice).toHaveTextContent(/^Resolve conflicts before continuing\.$/);
+  expect(document.querySelector('.sf-git-group[data-group="conflicts"]')).toBeNull();
+});

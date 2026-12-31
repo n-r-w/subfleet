@@ -366,7 +366,6 @@ function SelectedDiff({
   const expandAllUnchanged = useCallback(() => setExpanded(true), []);
   const sectionHandlesRef = useRef<Map<string, CodeDiffHandle>>(new Map());
   const sectionBindersRef = useRef<Map<string, (handle: CodeDiffHandle | null) => void>>(new Map());
-  const diffBodyRef = useRef<HTMLDivElement>(null);
   const findFocus = useFindFocus();
   const getSectionBinder = useCallback((sectionKey: string) => {
     let binder = sectionBindersRef.current.get(sectionKey);
@@ -1140,7 +1139,7 @@ function SelectedDiff({
         ? {
             key: 'show-in-files',
             icon: <FolderOpenOutlined aria-hidden />,
-            label: showInFilesLabels.action,
+            label: showInFilesLabels.openAction,
             onClick: () => onShowInFiles?.(showPath),
           }
         : {
@@ -1149,7 +1148,7 @@ function SelectedDiff({
             disabled: true,
             title: showTarget.disabledReason,
             label: menuItemWithReason(
-              showInFilesLabels.action,
+              showInFilesLabels.openAction,
               showTarget.shortReason,
               showTarget.disabledReason,
             ),
@@ -1325,7 +1324,7 @@ function SelectedDiff({
               (showTarget.path ? (
                 <IconButton
                   icon={<FolderOpenOutlined />}
-                  label={showInFilesLabels.action}
+                  label={showInFilesLabels.openAction}
                   onClick={() => {
                     if (showTarget.path) onShowInFiles?.(showTarget.path);
                   }}
@@ -1334,7 +1333,7 @@ function SelectedDiff({
                 <Tooltip title={showTarget.disabledReason} trigger={['hover', 'focus']}>
                   <IconButton
                     icon={<FolderOpenOutlined />}
-                    label={showInFilesLabels.action}
+                    label={showInFilesLabels.openAction}
                     title=""
                     aria-disabled="true"
                     onClick={(event) => event.preventDefault()}
@@ -1384,7 +1383,7 @@ function SelectedDiff({
         refresh={handleRefresh}
       />
       <div className={findOpen ? 'sf-find-viewport sf-has-find' : 'sf-find-viewport'}>
-        <div ref={diffBodyRef} className="sf-diff-body">
+        <div className="sf-diff-body">
           {pending && <Spin />}
           {!pending && backgroundFailure && <ReadStatus stale={!!result} />}
           {!pending && !backgroundFailure && problem && <Problem error={problem} />}
@@ -1561,7 +1560,6 @@ function SelectedDiff({
             surfaceVersion={surfaceVersion}
             sectionHandlesRef={sectionHandlesRef}
             sectionsContainerRef={overview.scrollerRef}
-            diffBodyRef={diffBodyRef}
             onCodeFindExtensions={setFindExtensions}
             onQueryChange={setFindQuery}
             onClose={() => closeFind(true)}

@@ -908,18 +908,24 @@ function WorkbenchShell({
           onOpenNested: fileBrowser.openNested,
         }
       : undefined;
-  function showInFiles(path: string, closeOpenDiff: boolean) {
+  function showInFiles(path: string, openFromDiff: boolean) {
     const run = () => {
-      fileBrowser.revealProjectFile(path);
-      if (closeOpenDiff) {
+      if (openFromDiff) {
+        // Open the file in FileViewer first, then reveal it in Project Files so pendingReveal and selection survive open's reset.
+        const name = path.split('/').at(-1) || path;
+        fileBrowser.open('project', path, name);
+        fileBrowser.revealProjectFile(path);
         setFocusMode('none');
         route.closeDiff('files');
-      } else {
-        route.tab('files');
+        if (panels.desktop) activity.open();
+        else dismiss(true);
+        return;
       }
+      fileBrowser.revealProjectFile(path);
+      route.tab('files');
       activity.open();
     };
-    if (closeOpenDiff) confirmNavigation(run);
+    if (openFromDiff) confirmNavigation(run);
     else run();
   }
 
@@ -1006,7 +1012,8 @@ function WorkbenchShell({
       clearLocalInspection();
       route.clearInspection();
       if (!panels.desktop) dismiss(true);
-      if (!toggling) fileBrowser.open(scope, path, name);
+      if (toggling) fileBrowser.clearProjectSelection();
+      else fileBrowser.open(scope, path, name);
     });
   }
 

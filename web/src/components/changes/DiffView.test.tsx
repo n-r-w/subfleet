@@ -1290,10 +1290,23 @@ describe('DiffView', () => {
     const trigger = await screen.findByRole('button', { name: 'Find in diff' });
     fireEvent.click(trigger);
     const bar = await screen.findByRole('search', { name: 'Find in diff' });
-    fireEvent.change(within(bar).getByRole('textbox', { name: 'Find in diff' }), {
-      target: { value: 'mode' },
-    });
-    expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+    const port = document.querySelector<HTMLElement>('.sf-diff-sections');
+    if (!port) throw Error('Missing diff scrollport');
+    Object.defineProperties(port, { clientHeight: { value: 300 }, scrollHeight: { value: 1200 } });
+    const bounds = vi
+      .spyOn(Range.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 700, 40, 20));
+    try {
+      // Act
+      fireEvent.change(within(bar).getByRole('textbox', { name: 'Find in diff' }), {
+        target: { value: 'mode' },
+      });
+      // Assert the selected match is revealed in the patch scrollport.
+      expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+      await waitFor(() => expect(port.scrollTop).toBeGreaterThan(400));
+    } finally {
+      bounds.mockRestore();
+    }
   });
 
   // Unavailable binary diffs omit the Find trigger entirely.

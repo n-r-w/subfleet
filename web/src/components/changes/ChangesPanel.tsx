@@ -17,7 +17,7 @@ import {
 import { ChangesTree, type TreeAction } from './ChangesTree';
 import { CheckoutIdentity } from './CheckoutIdentity';
 import { CommitComposer, type CommitDraft } from './CommitComposer';
-import { formatRefLabel } from './changeFiles';
+import { countLocalLayers, formatRefLabel } from './changeFiles';
 import { type GitAction, gitDecision, hasConfiguredRemoteUpstream } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
 import type { CheckoutProps } from './useCheckout';
@@ -170,8 +170,7 @@ function CheckoutChanges({
   const request = useDraftRequest(
     JSON.stringify([root, state?.branch, workspaceTargetKey(target)]),
   );
-  const staged = data.files.filter((file) => file.index.status).length;
-  const unstaged = data.files.filter((file) => file.worktree.status).length;
+  const { staged, unstaged } = countLocalLayers(data.files);
   const staleDraft = !!current.draft.hash && current.draft.hash !== state?.index_hash;
   const verified = !!state && !checkout.isError && !checkout.isPlaceholderData && !current.stale;
   const selection = { root };
@@ -392,7 +391,7 @@ function CheckoutChanges({
                 'No upstream'
               )}
             </div>
-            {staged > 0 && (
+            {staged > 0 && !state.has_conflicts && (
               <CommitComposer
                 draft={current.draft}
                 stale={staleDraft}
@@ -437,13 +436,6 @@ function CheckoutChanges({
               {decision.notice && (
                 <div role="status" className="sf-git-notice">
                   {decision.notice}
-                  {state.has_conflicts && (
-                    <ul>
-                      {state.conflict_files.map((path) => (
-                        <li key={path}>{path}</li>
-                      ))}
-                    </ul>
-                  )}
                 </div>
               )}
               {partial && !synchronized && (

@@ -1749,7 +1749,7 @@ details[open] > summary > .sf-chevron,
 .sf-git-st:is([data-status="A"], [data-status="?"]) {
   color: var(--sf-hl-addition);
 }
-.sf-git-st[data-status="D"] {
+.sf-git-st:is([data-status="D"], [data-status="!"]) {
   color: var(--sf-hl-keyword);
 }
 .sf-git-st[data-status="R"] {

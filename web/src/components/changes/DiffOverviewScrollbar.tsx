@@ -44,7 +44,9 @@ export interface DiffOverviewSnapshot {
   markers: readonly DiffOverviewMarker[];
   /** Vertical offsets in CSS pixels where subsequent diff sections start. */
   sectionBreaks: readonly number[];
-  /** Total scrollable content height in CSS pixels. */
+  /** Content height at marker measurement, unaffected by virtualized scrolling. */
+  markerScrollHeight: number;
+  /** Live content height used for the viewport thumb. */
   scrollHeight: number;
   /** Visible scrollport height in CSS pixels. */
   clientHeight: number;
@@ -98,6 +100,7 @@ interface HoveredMarkerTip {
 const EMPTY_SNAPSHOT: DiffOverviewSnapshot = {
   markers: [],
   sectionBreaks: [],
+  markerScrollHeight: 0,
   scrollHeight: 0,
   clientHeight: 0,
   scrollTop: 0,
@@ -177,7 +180,6 @@ export function useDiffOverview({
     if (!enabledRef.current || !scroller) {
       setHasChanges(false);
       setHasRuler(false);
-      emitSnapshot(EMPTY_SNAPSHOT);
       return EMPTY_SNAPSHOT;
     }
 
@@ -224,6 +226,7 @@ export function useDiffOverview({
     const next: DiffOverviewSnapshot = {
       markers,
       sectionBreaks,
+      markerScrollHeight: scrollHeight,
       scrollHeight,
       clientHeight,
       scrollTop,
@@ -237,17 +240,17 @@ export function useDiffOverview({
 
     setHasChanges(markers.length > 0);
     setHasRuler(nextOverflows);
-    emitSnapshot(next);
     return next;
-  }, [emitSnapshot, sectionElementsRef, sectionHandlesRef]);
+  }, [sectionElementsRef, sectionHandlesRef]);
 
   const scheduleMeasure = useCallback(() => {
     if (frameRef.current !== null) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = null;
-      measureNow();
+      // Only a layout change publishes a new ruler. Navigation reads live geometry separately.
+      emitSnapshot(measureNow());
     });
-  }, [measureNow]);
+  }, [emitSnapshot, measureNow]);
 
   const resolveActiveMarkerIndex = useCallback(
     (markers: readonly DiffOverviewMarker[]): number => {
@@ -265,9 +268,10 @@ export function useDiffOverview({
   );
 
   const selectMarker = useCallback(
-    (marker: DiffOverviewMarker) => {
+    (marker: DiffOverviewMarker, initialSnapshot = measureNow()) => {
       const handle = sectionHandlesRef.current.get(marker.sectionKey);
-      if (!handle) return;
+      const target = initialSnapshot.markers.find((entry) => entry.id === marker.id);
+      if (!handle || !target) return;
       cancelPendingRevealCorrection();
       activeSectionKeyRef.current = marker.sectionKey;
       seededInitialRef.current = true;
@@ -291,11 +295,10 @@ export function useDiffOverview({
         }
       };
 
-      const initialSnapshot = snapshotRef.current;
       for (const [key, sectionHandle] of sectionHandlesRef.current) {
         if (key !== marker.sectionKey) sectionHandle.clearHighlight();
       }
-      applyScroll(marker, initialSnapshot.scrollHeight, initialSnapshot.clientHeight);
+      applyScroll(target, initialSnapshot.scrollHeight, initialSnapshot.clientHeight);
       handle.activateChunk(marker.chunkIndex, true);
 
       // Re-align once after CodeMirror lays out any newly visible deletion widgets or wrapped lines.
@@ -333,7 +336,7 @@ export function useDiffOverview({
       );
       if (targetIdx < 0) return;
       const target = snapshot.markers[targetIdx];
-      if (target) selectMarker(target);
+      if (target) selectMarker(target, snapshot);
     },
     [measureNow, resolveActiveMarkerIndex, selectMarker],
   );
@@ -472,7 +475,7 @@ export const DiffOverviewScrollbar = memo(function DiffOverviewScrollbar({
 
   if (!thumb.overflows) return null;
 
-  const marks = computeRulerMarks(snapshot.markers, snapshot.scrollHeight, trackHeight);
+  const marks = computeRulerMarks(snapshot.markers, snapshot.markerScrollHeight, trackHeight);
 
   /** Locates a marker directly targeted or within vertical hit tolerance using projected rail coordinates. */
   const findMarkerAtPointer = (
@@ -687,7 +690,7 @@ export const DiffOverviewScrollbar = memo(function DiffOverviewScrollbar({
           <div
             key={offsetTop}
             className="sf-diff-ruler-section-sep"
-            style={{ top: `${(offsetTop / Math.max(1, snapshot.scrollHeight)) * 100}%` }}
+            style={{ top: `${(offsetTop / Math.max(1, snapshot.markerScrollHeight)) * 100}%` }}
           />
         ))}
         {marks.map(({ marker, top, height }) => (

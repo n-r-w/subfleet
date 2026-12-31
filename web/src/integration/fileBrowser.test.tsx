@@ -777,8 +777,8 @@ describe('Workbench Files', () => {
     expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See');
   });
 
-  // Show in Files from Changes and Diff switches to Project Files, expands parents, keeps the revealed scroll offset, and disables unavailable targets.
-  it('reveals changed and renamed files from Changes and Diff and disables the action on deleted files', async () => {
+  // Show in Files from Changes reveals without opening; Open in Files from Diff opens the file in FileViewer and positions it in Project Files.
+  it('reveals from Changes without opening and opens plus reveals from Diff, disabling on deleted files', async () => {
     // Arrange a Git checkout with a renamed file, a modified file, and a deleted file.
     const scrolledRows: HTMLElement[] = [];
     const scrollIntoView = vi
@@ -890,31 +890,32 @@ describe('Workbench Files', () => {
     // Act by opening the diff for the deleted file first to verify focusable disabled header state without duplicate native title.
     fireEvent.click(deletedRow);
     const deletedDiff = within(await screen.findByRole('region', { name: 'Diff' }));
-    const disabledBtn = await deletedDiff.findByRole('button', { name: 'Show in Files' });
+    const disabledBtn = await deletedDiff.findByRole('button', { name: 'Open in Files' });
     expect(disabledBtn).toHaveAttribute('aria-disabled', 'true');
     expect(disabledBtn).not.toHaveAttribute('title');
     expect(disabledBtn).toAppearBefore(deletedDiff.getByRole('button', { name: 'Previous file' }));
     fireEvent.click(disabledBtn);
     expect(screen.getByRole('region', { name: 'Diff' })).toBeVisible();
 
-    // Act by opening the renamed file diff, entering full-width focus (hiding Inspector), and clicking Show in Files.
+    // Act by opening the renamed file diff, entering full-width focus (hiding Inspector), and clicking Open in Files.
     fireEvent.click(inspector().getByRole('button', { name: /main\.go/ }));
     const diffRegion = within(await screen.findByRole('region', { name: 'Diff' }));
-    const showBtn = await diffRegion.findByRole('button', { name: 'Show in Files' });
-    expect(showBtn).not.toHaveAttribute('aria-disabled', 'true');
-    expect(showBtn).toAppearBefore(diffRegion.getByRole('button', { name: 'Previous file' }));
+    const openBtn = await diffRegion.findByRole('button', { name: 'Open in Files' });
+    expect(openBtn).not.toHaveAttribute('aria-disabled', 'true');
+    expect(openBtn).toAppearBefore(diffRegion.getByRole('button', { name: 'Previous file' }));
     fireEvent.click(diffRegion.getByRole('button', { name: 'Expand to full width' }));
-    fireEvent.click(showBtn);
+    fireEvent.click(openBtn);
 
-    // Assert Diff closed, Inspector reopened on Files > Project, and the renamed file's new path is selected without opening a preview.
+    // Assert Diff closed, FileViewer opened the renamed file's new path, and Inspector reopened on Files > Project positioned at main.go.
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Diff' })).toBeNull());
+    expect(await stage().findByTitle(`${base}/src/main.go`)).toHaveTextContent(/^src\/main\.go$/);
+    expect(fetcher.mock.calls.some(([url]) => url.includes('/files/open'))).toBe(true);
     const revealedMain = await row('main.go');
     expect(revealedMain).toHaveAttribute('aria-current', 'true');
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
     expect(scrolledRows[1]).toContainElement(revealedMain);
-    expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull();
 
-    // Act by leaving and returning to Files without invoking Show in Files again.
+    // Act by leaving and returning to Files without invoking Open in Files again.
     fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
     fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
     const revisitedMain = await row('main.go');
@@ -922,6 +923,72 @@ describe('Workbench Files', () => {
     // Assert returning to Files preserves the revealed scroll offset without re-triggering reveal scrolling.
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
     expect((revisitedMain.closest('.sf-files-scroll') as HTMLElement).scrollTop).toBe(420);
+
+    // Act by clicking the already-open file row in Files to toggle its preview closed.
+    fireEvent.click(revisitedMain);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
+    expect(await row('main.go')).not.toHaveAttribute('aria-current');
+  });
+
+  // At narrow widths Open in Files from Diff opens FileViewer without covering it with the Files drawer, while positioning Project Files.
+  it('opens the file from Diff on narrow viewports without opening the floating Files drawer over it', async () => {
+    // Arrange a narrow viewport with a modified file opened in Diff.
+    vi.stubGlobal('innerWidth', 390);
+    const changes = {
+      root: base,
+      branch: 'master',
+      unborn: false,
+      restricted: false,
+      workspaces: [],
+      git_state: { ...checkoutState, branch: 'master' },
+      files: [
+        {
+          path: 'src/main.go',
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: 'M', lines: { added: 1, removed: 0 } },
+        },
+      ],
+    };
+    openWorkbench({
+      path: '/tasks/orch-alpha?panel=changes',
+      override: (url) => {
+        if (url.pathname.endsWith('/changes')) return Response.json(changes);
+        if (url.pathname.endsWith('/diff'))
+          return Response.json({
+            file: changes.files[0],
+            sections: [
+              {
+                section: 'unstaged',
+                kind: 'text',
+                editable: true,
+                old_name: 'src/main.go',
+                new_name: 'src/main.go',
+                old_content: 'old\n',
+                new_content: 'new\n',
+                content_hash: 'h1',
+              },
+            ],
+          });
+        return undefined;
+      },
+    });
+    const toggle = () =>
+      screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' });
+    fireEvent.click(toggle());
+    fireEvent.click(await inspector().findByRole('button', { name: /main\.go/ }));
+    const diffRegion = within(await screen.findByRole('region', { name: 'Diff' }));
+
+    // Act by clicking Open in Files in the Diff header.
+    fireEvent.click(await diffRegion.findByRole('button', { name: 'Open in Files' }));
+
+    // Assert FileViewer opens unobstructed while the floating Inspector stays dismissed.
+    expect(await stage().findByTitle(`${base}/src/main.go`)).toHaveTextContent(/^src\/main\.go$/);
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
+
+    // Act by opening the Inspector drawer afterwards and assert Files > Project is positioned at main.go.
+    fireEvent.click(toggle());
+    expect(await row('main.go')).toHaveAttribute('aria-current', 'true');
   });
 
   // Changes files outside the registered Project Files root disable Show in Files even when path-copy falls back to the Git root.

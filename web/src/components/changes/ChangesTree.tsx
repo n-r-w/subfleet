@@ -20,10 +20,11 @@ import { IconButton, menuItemWithReason } from '../ui/ViewHeader';
 import { checkoutReference, Layers, matchesDiffSelection } from './useCheckout';
 import './changes.css';
 import {
+  conflictPreview,
+  type FileGroupKind,
   fileGroups,
   formatRefLabel,
   knownDeletedPaths,
-  type Layer,
   type Leaf,
   matchesPath,
   type ProjectFileTarget,
@@ -31,6 +32,12 @@ import {
   showInFilesLabels,
   splitLevel,
 } from './changeFiles';
+
+/** Accessible status tooltips for special tree markers. */
+const treeStatusTitles = {
+  untracked: 'Untracked',
+  conflict: 'Unmerged conflict',
+} as const;
 
 /** Mutations that apply to files, directories or an entire Git layer. */
 export type TreeAction = 'stage' | 'unstage' | 'discard' | 'deleteUntracked';
@@ -84,15 +91,16 @@ export function ChangesTree({
       {!groups.length && !data.restricted && (
         <div>{commit ? 'No files in this commit.' : 'No local changes.'}</div>
       )}
-      {groups.map(({ name, scope, files }) => (
+      {groups.map(({ kind, name, scope, files }) => (
         <TreeDisclosure
-          key={scope.layer}
+          key={kind}
+          group={kind}
           className="sf-git-group"
           rowClass="sf-git-group-header"
           actions={
             mutations && (
               <TreeActions
-                layer={scope.layer}
+                groupKind={kind}
                 level="group"
                 files={files}
                 mutations={mutations}
@@ -115,6 +123,7 @@ export function ChangesTree({
           }
         >
           <TreeLevel
+            groupKind={kind}
             files={files}
             deletedPaths={deletedPaths}
             scope={scope}
@@ -170,6 +179,7 @@ function TreeDisclosure({
   className,
   rowClass,
   depth,
+  group,
 }: {
   /** Non-interactive disclosure contents. */ heading: ReactNode;
   /** Sibling controls scoped to this group. */ actions?: ReactNode;
@@ -177,12 +187,14 @@ function TreeDisclosure({
   /** Spacing or behavior class for the enclosing group. */ className?: string;
   /** Layout class for the summary row. */ rowClass: string;
   /** Indentation depth for a directory. */ depth?: number;
+  /** Top-level Changes group kind for styling and testing hooks. */ group?: FileGroupKind;
 }) {
   const Row = actions ? ActionRow : 'div';
   return (
     <Row
       className={className ? `sf-git-disclosure ${className}` : 'sf-git-disclosure'}
       data-actions={!!actions}
+      data-group={group}
     >
       <details open>
         <summary
@@ -200,9 +212,12 @@ function TreeDisclosure({
 
 /** Shared inputs for a directory or a file row. */
 interface TreeLevelProps {
+  /** Enclosing display group kind. */ groupKind: FileGroupKind;
   /** Complete subtree before search filtering. */ files: Leaf[];
   /** Paths known to be absent on disk in this scope. */ deletedPaths: ReadonlySet<string>;
-  /** Layer and comparison bound to the diff. */ scope: DiffOptions & { layer: Layer };
+  /** Layer and comparison bound to the diff. */ scope: DiffOptions & {
+    layer: NonNullable<DiffOptions['layer']>;
+  };
   /** Repository-relative directory prefix. */ prefix: string;
   /** Indentation depth after compression. */ depth: number;
   /** Checks whether a file matches the path filter. */ show: (path: string) => boolean;
@@ -226,6 +241,7 @@ interface TreeLevelProps {
 /** Compresses single-child directories without narrowing the mutation scope to search matches. */
 function TreeLevel(props: TreeLevelProps) {
   const {
+    groupKind,
     files,
     deletedPaths,
     scope,
@@ -240,7 +256,7 @@ function TreeLevel(props: TreeLevelProps) {
     ...actions
   } = props;
   const { directories, local } = splitLevel(files, prefix);
-  const rootGroup = scope.layer === 'local' && !prefix && local.some(({ path }) => show(path));
+  const rootGroup = groupKind === 'local' && !prefix && local.some(({ path }) => show(path));
   const renderLocal = () =>
     local
       .filter(({ path }) => show(path))
@@ -252,12 +268,24 @@ function TreeLevel(props: TreeLevelProps) {
         const showTarget = onShowInFiles
           ? projectFileTarget({ absPath: reference.absPath, baseDir: registeredBase, deleted })
           : undefined;
+        const statusTitle =
+          file.status === '?'
+            ? treeStatusTitles.untracked
+            : groupKind === 'conflicts'
+              ? file.conflictPair
+                ? `${treeStatusTitles.conflict} (${file.conflictPair})`
+                : treeStatusTitles.conflict
+              : file.status;
+        const showPreviewLabel =
+          file.preview &&
+          file.preview !== 'text' &&
+          !(groupKind === 'conflicts' && file.preview === conflictPreview);
         return (
           <ActionRow
             key={file.path}
             className="sf-tree-row sf-git-tree-line sf-changes-file-row"
             style={treeDepthStyle(depth)}
-            data-group={scope.layer === 'unstaged' ? 'changes' : scope.layer}
+            data-group={groupKind === 'unstaged' ? 'changes' : groupKind}
           >
             <button
               type="button"
@@ -274,21 +302,17 @@ function TreeLevel(props: TreeLevelProps) {
             <div className="sf-git-row-end">
               <span className="sf-layer">
                 {file.status && !file.local && (
-                  <span
-                    className="sf-git-st"
-                    data-status={file.status}
-                    title={file.status === '?' ? 'Untracked' : file.status}
-                  >
+                  <span className="sf-git-st" data-status={file.status} title={statusTitle}>
                     {file.status === '?' ? 'U' : file.status}
                   </span>
                 )}
                 {!!file.added && <b data-state="completed">+{file.added}</b>}
                 {!!file.removed && <b data-state="failed">−{file.removed}</b>}
-                {file.preview && file.preview !== 'text' && <small>{file.preview}</small>}
+                {showPreviewLabel && <small>{file.preview}</small>}
               </span>
               <TreeActions
                 {...actions}
-                layer={scope.layer}
+                groupKind={groupKind}
                 level="file"
                 files={[file]}
                 omitEditor={deleted}
@@ -322,7 +346,7 @@ function TreeLevel(props: TreeLevelProps) {
             actions={
               <TreeActions
                 {...actions}
-                layer={scope.layer}
+                groupKind={groupKind}
                 level="folder"
                 files={children}
                 reference={checkoutReference(root, path, registeredBase)}
@@ -333,7 +357,7 @@ function TreeLevel(props: TreeLevelProps) {
                 <Chevron />
                 <FileTypeIcon kind="dir" name={label.slice(0, -1)} size={16} />
                 <span className="sf-git-tree-name" title={path}>
-                  {scope.layer === 'local' ? label : label.slice(0, -1)}
+                  {groupKind === 'local' ? label : label.slice(0, -1)}
                 </span>
               </>
             }
@@ -350,7 +374,7 @@ function TreeLevel(props: TreeLevelProps) {
           actions={
             <TreeActions
               {...actions}
-              layer="local"
+              groupKind="local"
               level="folder"
               files={local}
               reference={checkoutReference(root, './', registeredBase)}
@@ -374,7 +398,7 @@ function TreeLevel(props: TreeLevelProps) {
 
 /** Quick commands and the shared overflow/context menu for a tree row. */
 function TreeActions({
-  layer,
+  groupKind,
   level,
   files,
   reference,
@@ -384,7 +408,7 @@ function TreeActions({
   mutations,
   ask,
 }: {
-  /** Git layer displayed by this row. */ layer: Layer;
+  /** Changes display group owning this row. */ groupKind: FileGroupKind;
   /** Determines the available action scope. */ level: 'file' | 'folder' | 'group';
   /** Complete selection, including filtered-out paths. */ files: Leaf[];
   /** Reference copy target when applicable. */ reference?: ReturnType<typeof checkoutReference>;
@@ -403,7 +427,7 @@ function TreeActions({
     onAction: () => setOpen(false),
   });
   const { disabled = true, stagePrimary, run } = mutations ?? {};
-  const changes = !!mutations && layer === 'unstaged';
+  const changes = !!mutations && groupKind === 'unstaged';
   const bulkChanges = changes && level !== 'file';
   const tracked = bulkChanges
     ? files.filter(({ status }) => status !== '?').map(({ path }) => path)
@@ -507,7 +531,7 @@ function TreeActions({
           }}
         />
       )}
-      {mutations && layer === 'staged' && (
+      {mutations && groupKind === 'staged' && (
         <IconButton
           disabled={disabled}
           label={`Unstage${scope}`}
@@ -534,7 +558,7 @@ function TreeActions({
         >
           <IconButton
             label={
-              level === 'folder' && layer !== 'local'
+              level === 'folder' && groupKind !== 'local'
                 ? 'Folder actions'
                 : level === 'group'
                   ? 'Changes actions'

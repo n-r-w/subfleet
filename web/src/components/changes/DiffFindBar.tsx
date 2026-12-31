@@ -38,7 +38,7 @@ const diffFindLabels = {
   placeholder: 'Find in diff…',
 };
 
-/** Padding in pixels kept around revealed plain-patch matches inside .sf-diff-body. */
+/** Padding in pixels kept around revealed plain-patch matches inside the sections scrollport. */
 const PLAIN_PATCH_REVEAL_PADDING_PX = 16;
 
 /** Vertical overscan in pixels when materializing plain-patch DOM ranges. */
@@ -144,10 +144,8 @@ export interface DiffFindBarProps {
   surfaceVersion: number;
   /** Registry of mounted CodeDiffHandle instances keyed by section key. */
   sectionHandlesRef: RefObject<Map<string, CodeDiffHandle>>;
-  /** Container holding all rendered diff sections (including plain <pre> metadata patches). */
+  /** Scrollport holding all rendered diff sections (including plain <pre> metadata patches). */
   sectionsContainerRef: RefObject<HTMLDivElement | null>;
-  /** Scrollable .sf-diff-body viewport for bounding DOM ranges and revealing matches. */
-  diffBodyRef: RefObject<HTMLDivElement | null>;
   /** Attaches or clears the deferred CM6 ViewPlugin extension on all CodeDiffSurface instances. */
   onCodeFindExtensions: (extensions: readonly Extension[] | undefined) => void;
   /** Updates the controlled search query. */
@@ -177,7 +175,6 @@ export default function DiffFindBar({
   surfaceVersion,
   sectionHandlesRef,
   sectionsContainerRef,
-  diffBodyRef,
   onCodeFindExtensions,
   onQueryChange,
   onClose,
@@ -408,7 +405,7 @@ export default function DiffFindBar({
       clearOwnedHighlights(ownerId);
       return null;
     }
-    const viewportRect = diffBodyRef.current?.getBoundingClientRect() ?? null;
+    const viewportRect = sectionsContainerRef.current?.getBoundingClientRect() ?? null;
     const allMatchRanges: Range[] = [];
     const allActiveRanges: Range[] = [];
 
@@ -460,7 +457,7 @@ export default function DiffFindBar({
     clampedIndex,
     activeItem,
     ownerId,
-    diffBodyRef,
+    sectionsContainerRef,
     sectionHandlesRef,
   ]);
 
@@ -477,14 +474,14 @@ export default function DiffFindBar({
 
   useEffect(() => {
     if (!isForegroundOwner || total === 0) return;
-    const scroller = diffBodyRef.current;
+    const scroller = sectionsContainerRef.current;
     if (!scroller) return;
     const onScroll = () => scheduleDomPaint();
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       scroller.removeEventListener('scroll', onScroll);
     };
-  }, [isForegroundOwner, total, diffBodyRef, scheduleDomPaint]);
+  }, [isForegroundOwner, total, sectionsContainerRef, scheduleDomPaint]);
 
   // Reveal active match on query change or explicit step (never while editing working-tree text).
   const lastRevealedNonceRef = useRef(0);
@@ -514,7 +511,7 @@ export default function DiffFindBar({
     const ranges = materializeBlockMatch(activeItem.block, activeItem.start, activeItem.end);
     const first = ranges[0];
     if (first) {
-      revealRangeInScrollports(first, diffBodyRef.current, {
+      revealRangeInScrollports(first, sectionsContainerRef.current, {
         padding: PLAIN_PATCH_REVEAL_PADDING_PX,
       });
       paintDomHighlights();
@@ -524,7 +521,7 @@ export default function DiffFindBar({
     isForegroundOwner,
     activeItem,
     sectionHandlesRef,
-    diffBodyRef,
+    sectionsContainerRef,
     scheduleDomPaint,
     paintDomHighlights,
   ]);

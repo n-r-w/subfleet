@@ -204,6 +204,9 @@
   text-transform: uppercase;
   font-size: 11px;
 }
+.sf-git-group[data-group="conflicts"] > details > summary {
+  color: var(--sf-hl-keyword);
+}
 .sf-git-base {
   text-transform: none;
   overflow: hidden;

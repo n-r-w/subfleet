@@ -110,7 +110,7 @@ const CODE_REVEAL_EDGE_PAD = 16;
 
 /** Options controlling external scrollport alignment when revealing a match inside CodeMirror. */
 export interface CodeRevealOptions {
-  /** Optional enclosing vertical scroll container (for example, .sf-diff-body). */
+  /** Optional enclosing vertical scroll container (for example, .sf-diff-sections). */
   outerVerticalScroller?: HTMLElement | null;
   /** Optional callback invoked after layout measurement settles. */
   onAfterReveal?: () => void;

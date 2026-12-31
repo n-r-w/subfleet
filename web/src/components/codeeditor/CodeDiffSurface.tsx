@@ -9,6 +9,7 @@ import {
   originalDocChangeEffect,
   uncollapseUnchanged,
   unifiedMergeView,
+  updateOriginalDoc,
 } from '@codemirror/merge';
 import {
   ChangeSet,
@@ -51,7 +52,6 @@ import {
   partialChanges,
   partialDeletions,
   resolveActiveChunkIndex,
-  setActiveChunkAnchor,
   setJumpHighlight,
 } from './diffHighlights';
 import { loadLanguageSupport } from './languages';
@@ -100,9 +100,12 @@ function findCoveringFold(view: EditorView, pos: number): BlockInfo | null {
   return null;
 }
 
-/** Scrolls the enclosing .sf-diff-body so the virtualized original-side reveal header stays visible. */
-function scrollOriginalRevealIntoDiffBody(view: EditorView): void {
-  const outer = view.dom.closest<HTMLElement>('.sf-diff-body');
+/** Shared vertical scrollport for all sections of the comparison. */
+const diffScrollportSelector = '.sf-diff-sections';
+
+/** Scrolls the enclosing viewport so the virtualized original-side reveal header stays visible. */
+function scrollOriginalRevealIntoView(view: EditorView): void {
+  const outer = view.dom.closest<HTMLElement>(diffScrollportSelector);
   const section = view.dom.closest<HTMLElement>('.sf-diff-original-reveal');
   if (!outer || !section || outer.scrollHeight <= outer.clientHeight) return;
   const outerRect = outer.getBoundingClientRect();
@@ -114,9 +117,9 @@ function scrollOriginalRevealIntoDiffBody(view: EditorView): void {
   }
 }
 
-/** Aligns a Unified deleted match DOMRect on both vertical (.sf-diff-body) and horizontal (scrollDOM) axes. */
+/** Aligns a Unified deleted match DOMRect on both vertical (sections) and horizontal (scrollDOM) axes. */
 function scrollDeletedRectIntoView(view: EditorView, targetRect: DOMRect): void {
-  const outer = view.dom.closest<HTMLElement>('.sf-diff-body');
+  const outer = view.dom.closest<HTMLElement>(diffScrollportSelector);
   if (outer && outer.scrollHeight > outer.clientHeight && targetRect.height > 0) {
     const outerRect = outer.getBoundingClientRect();
     if (targetRect.top < outerRect.top + 16 || targetRect.bottom > outerRect.bottom - 16) {
@@ -405,7 +408,7 @@ export function CodeDiffSurface({
             if (existing) {
               revealCodeRange(existing, clampedFrom, clampedTo, {
                 onAfterReveal: () => {
-                  scrollOriginalRevealIntoDiffBody(existing);
+                  scrollOriginalRevealIntoView(existing);
                   request.onAfterReveal?.();
                 },
               });
@@ -426,7 +429,7 @@ export function CodeDiffSurface({
             Math.min(request.chunkFromB ?? 0, unifiedView.state.doc.length),
           );
           // Bring the owning chunk's vertical area into view so CM6 mounts the deletion widget DOM.
-          const outer = unifiedView.dom.closest<HTMLElement>('.sf-diff-body');
+          const outer = unifiedView.dom.closest<HTMLElement>(diffScrollportSelector);
           if (outer && outer.scrollHeight > outer.clientHeight) {
             const anchorBlock = unifiedView.lineBlockAt(anchorB);
             const contentRect = unifiedView.contentDOM.getBoundingClientRect();
@@ -503,7 +506,7 @@ export function CodeDiffSurface({
         }
 
         revealCodeRange(view, start, end, {
-          outerVerticalScroller: view.dom.closest<HTMLElement>('.sf-diff-body'),
+          outerVerticalScroller: view.dom.closest<HTMLElement>(diffScrollportSelector),
           onAfterReveal: request.onAfterReveal,
         });
       },
@@ -619,12 +622,11 @@ export function CodeDiffSurface({
     ];
 
     const layoutUpdateListener = EditorView.updateListener.of((update) => {
-      const hasLayoutEffect = update.transactions.some((tr) =>
-        tr.effects.some(
-          (effect) => !effect.is(setJumpHighlight) && !effect.is(setActiveChunkAnchor),
-        ),
+      // Virtualized row measurements change while scrolling, not the underlying diff.
+      const comparisonChanged = update.transactions.some((tr) =>
+        tr.effects.some((effect) => effect.is(uncollapseUnchanged) || effect.is(updateOriginalDoc)),
       );
-      if (update.docChanged || update.geometryChanged || hasLayoutEffect) {
+      if (update.docChanged || comparisonChanged) {
         onLayoutChangeRef.current?.();
       }
     });
@@ -826,7 +828,7 @@ export function CodeDiffSurface({
       pending.onAfterReveal?.();
       revealCodeRange(view, pending.from, pending.to, {
         onAfterReveal: () => {
-          scrollOriginalRevealIntoDiffBody(view);
+          scrollOriginalRevealIntoView(view);
           pending.onAfterReveal?.();
         },
       });
@@ -879,6 +881,7 @@ export function CodeDiffSurface({
     dispatchToAllViews(
       compartmentsRef.current.wrap.reconfigure(lineWrap ? EditorView.lineWrapping : []),
     );
+    onLayoutChangeRef.current?.();
   }, [lineWrap, layout, deletedFile, dispatchToAllViews]);
 
   // Reconfigure expand/collapse unchanged context in place without remounting or losing undo history.
@@ -886,10 +889,10 @@ export function CodeDiffSurface({
     const collapseOption = expandUnchanged ? undefined : COLLAPSE_UNCHANGED;
     if (mergeViewRef.current) {
       mergeViewRef.current.reconfigure({ collapseUnchanged: collapseOption });
-      onLayoutChangeRef.current?.();
     } else if (unifiedViewRef.current && !deletedFile) {
       reconfigureUnifiedMerge(unifiedViewRef.current);
     }
+    onLayoutChangeRef.current?.();
   }, [expandUnchanged, deletedFile, reconfigureUnifiedMerge]);
 
   // Reconfigure composable extensions in place.

@@ -46,7 +46,8 @@ it.each([
     expect(first).toHaveAttribute('aria-current', 'true');
     expect(changes.queryByRole('button', { name: /stage|discard|delete/i })).toBeNull();
     expect(screen.getByText('1/2')).toBeVisible();
-    // Act and assert: both the header and read-only tree reuse confirmed daemon metadata and omit Show in Files.
+    // Act and assert: both the header and read-only tree reuse confirmed daemon metadata and omit Files navigation.
+    expect(screen.queryByRole('button', { name: 'Open in Files' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show in Files' })).toBeNull();
     const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     fireEvent.click(screen.getByRole('button', { name: 'Open in VS Code' }));
