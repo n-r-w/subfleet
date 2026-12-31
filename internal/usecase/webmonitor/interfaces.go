@@ -351,6 +351,8 @@ type SessionSource interface {
 	WorkspaceState() (int64, <-chan struct{})
 	// RegistryState subscribes to workspace registry and configuration changes, not Git writes.
 	RegistryState() (int64, <-chan struct{})
+	// QuotaState returns the current subscription quota revision and its next invalidation signal.
+	QuotaState() (revision int64, wake <-chan struct{})
 	SubscribeDeletedTasks() (<-chan struct{}, func() []string, func())
 	SubscribeHistory(id string) (<-chan struct{}, func())
 	// SubscribeTaskActivity receives output-only commits to the selected task.
@@ -442,4 +444,9 @@ type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
 // FileGrantIssuer returns an opaque grant or an empty string for denied paths.
 type FileGrantIssuer interface {
 	IssueGrant(origin web.FileOrigin, resolvedPath string) string
+}
+
+// QuotaClientTracker tracks active non-monitor-only Workbench streams for subscription quota polling.
+type QuotaClientTracker interface {
+	AttachClient() func()
 }

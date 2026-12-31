@@ -98,6 +98,46 @@ func TestWorkStageInvalidation(t *testing.T) {
 	requireOpen(t, history)
 }
 
+// TestQuotaInvalidation checks quota revision advancement and isolation from fleet and workspace signals.
+func TestQuotaInvalidation(t *testing.T) {
+	t.Parallel()
+	// Arrange listeners for quota, fleet, workspace, and registry signals.
+	service := New()
+	rev, wake := service.QuotaState()
+	fleet := service.SubscribeChanges()
+	_, workspace := service.WorkspaceState()
+	_, registry := service.RegistryState()
+	require.Zero(t, rev)
+	require.NotNil(t, wake)
+	requireOpen(t, wake)
+
+	// Act twice on the quota signal.
+	service.NotifyQuotaChanged()
+	firstRev, firstWake := service.QuotaState()
+	service.NotifyQuotaChanged()
+	secondRev, secondWake := service.QuotaState()
+
+	// Assert each notification advances the quota revision and wakes only quota subscribers.
+	require.EqualValues(t, 1, firstRev)
+	require.EqualValues(t, 2, secondRev)
+	requireClosed(t, wake)
+	requireClosed(t, firstWake)
+	requireOpen(t, secondWake)
+	requireOpen(t, fleet)
+	requireOpen(t, workspace)
+	requireOpen(t, registry)
+
+	// Act with unrelated workspace and task notifications.
+	service.NotifyWorkspaceChanged()
+	service.NotifyTasksChanged([]string{"task-1"})
+
+	// Assert unrelated signals leave the quota revision and pending wake untouched.
+	afterRev, afterWake := service.QuotaState()
+	require.Equal(t, secondRev, afterRev)
+	require.Equal(t, secondWake, afterWake)
+	requireOpen(t, afterWake)
+}
+
 // requireClosed checks for a broadcast without waiting on timers.
 func requireClosed(t *testing.T, signal <-chan struct{}) {
 	t.Helper()

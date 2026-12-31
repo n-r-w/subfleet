@@ -47,7 +47,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
-		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil, nil)
+		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil, nil, nil)
 	require.NoError(t, err)
 	return d, f
 }
@@ -94,7 +94,8 @@ func TestRejectedReloadKeepsThreshold(t *testing.T) {
 	loadErr := fmt.Errorf("load candidate: %w", validationFailure)
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, loadErr })
 	ctrl := gomock.NewController(t)
-	d.memory, d.workspace = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl)
+	d.memory, d.workspace, d.quota = NewMockMemoryConfigSync(ctrl), NewMockWorkspaceChangeNotifier(ctrl),
+		NewMockQuotaConfigSync(ctrl)
 	f.managed.EXPECT().Materialize(gomock.Any(), candidate).Return(nil, materializationFailure)
 
 	// Act on both candidates, without reinitializing the service.
@@ -336,7 +337,7 @@ func TestZeroManagedManagersReloadsWithoutDefinitionsOrSweep(t *testing.T) {
 		memory.EXPECT().ApplyConfig(candidate.Memory).Return(false),
 	)
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
-		catalog, session, nil, level, func() {}, memory, workspace)
+		catalog, session, nil, level, func() {}, memory, workspace, nil)
 	require.NoError(t, err)
 
 	// Act by reloading with no registered managers.
@@ -400,7 +401,7 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 		catalog, session, map[driver.Kind]ManagedAgentManager{
 			driver.TmuxSession: second,
 			driver.PiRPC:       first,
-		}, level, func() {}, nil, nil)
+		}, level, func() {}, nil, nil, nil)
 	require.NoError(t, err)
 
 	// Act by reloading so both managers materialize, publish merged definitions, and sweep in sorted kind order.
@@ -410,4 +411,48 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	require.NoError(t, reloadErr)
 	require.ErrorIs(t, warning, firstErr)
 	require.ErrorIs(t, warning, secondErr)
+}
+
+// TestReloadAppliesQuotaConfigWithoutMemory verifies reload notifies quota after publish
+// without duplicating startup discovery.
+func TestReloadAppliesQuotaConfigWithoutMemory(t *testing.T) {
+	t.Parallel()
+	// Arrange a daemon with quota sync enabled and memory sync disabled.
+	ctrl := gomock.NewController(t)
+	catalog := NewMockCatalogLifecycle(ctrl)
+	session := NewMockSessionLifecycle(ctrl)
+	quotaSync := NewMockQuotaConfigSync(ctrl)
+	level := new(slog.LevelVar)
+	initial := startupConfig()
+	candidate := initial
+	candidate.Port = 9999
+	candidate.MaxDepth = 9
+	published := candidate
+	published.Port = initial.Port
+	gomock.InOrder(
+		catalog.EXPECT().Publish(initial),
+		catalog.EXPECT().Publish(published),
+		quotaSync.EXPECT().ApplyConfig(published),
+	)
+	d, err := New(
+		t.Context(),
+		initial,
+		func() (config.Config, error) { return candidate, nil },
+		catalog,
+		session,
+		nil,
+		level,
+		func() {},
+		nil,
+		nil,
+		quotaSync,
+	)
+	require.NoError(t, err)
+
+	// Act by reloading the candidate configuration.
+	warning, reloadErr := d.Reload(t.Context())
+
+	// Assert startup skipped quota sync and reload delivered the published configuration after catalog publish.
+	require.NoError(t, reloadErr)
+	require.NoError(t, warning)
 }

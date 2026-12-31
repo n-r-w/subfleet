@@ -399,6 +399,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		controller.RefreshTools,
 		nil,
 		observations,
+		nil,
 	)
 	require.NoError(t, err)
 	require.NoError(t, executor.Restore(ctx))

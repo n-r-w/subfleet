@@ -32,7 +32,7 @@ type StopRepository interface {
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
 
-//go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport
+//go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport,QuotaTurnNotifier
 
 // ManagedSteerer must verify the active attempt immediately before the native
 // write and publish SteeringDelivered with the operation ID only on proof.
@@ -82,6 +82,11 @@ type LivePublisher interface {
 	NotifyWorkspaceChanged()
 	PublishFault(view delegation.View)
 	SetAttachHint(id string, hint execution.AttachHint)
+}
+
+// QuotaTurnNotifier receives a settled turn's frozen launch identity after durable commit.
+type QuotaTurnNotifier interface {
+	NotifyTurnSettled(driverKind driver.Kind, launchSnapshot []byte)
 }
 
 // ProjectDirResolver validates working directories and identifies shared Git repositories.

@@ -608,6 +608,21 @@ func (mr *MockSessionSourceMockRecorder) OutcomesCut() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OutcomesCut", reflect.TypeOf((*MockSessionSource)(nil).OutcomesCut))
 }
 
+// QuotaState mocks base method.
+func (m *MockSessionSource) QuotaState() (int64, <-chan struct{}) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "QuotaState")
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(<-chan struct{})
+	return ret0, ret1
+}
+
+// QuotaState indicates an expected call of QuotaState.
+func (mr *MockSessionSourceMockRecorder) QuotaState() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QuotaState", reflect.TypeOf((*MockSessionSource)(nil).QuotaState))
+}
+
 // RegistryState mocks base method.
 func (m *MockSessionSource) RegistryState() (int64, <-chan struct{}) {
 	m.ctrl.T.Helper()
@@ -763,4 +778,42 @@ func (m *MockFileGrantIssuer) IssueGrant(origin web.FileOrigin, resolvedPath str
 func (mr *MockFileGrantIssuerMockRecorder) IssueGrant(origin, resolvedPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IssueGrant", reflect.TypeOf((*MockFileGrantIssuer)(nil).IssueGrant), origin, resolvedPath)
+}
+
+// MockQuotaClientTracker is a mock of QuotaClientTracker interface.
+type MockQuotaClientTracker struct {
+	ctrl     *gomock.Controller
+	recorder *MockQuotaClientTrackerMockRecorder
+	isgomock struct{}
+}
+
+// MockQuotaClientTrackerMockRecorder is the mock recorder for MockQuotaClientTracker.
+type MockQuotaClientTrackerMockRecorder struct {
+	mock *MockQuotaClientTracker
+}
+
+// NewMockQuotaClientTracker creates a new mock instance.
+func NewMockQuotaClientTracker(ctrl *gomock.Controller) *MockQuotaClientTracker {
+	mock := &MockQuotaClientTracker{ctrl: ctrl}
+	mock.recorder = &MockQuotaClientTrackerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockQuotaClientTracker) EXPECT() *MockQuotaClientTrackerMockRecorder {
+	return m.recorder
+}
+
+// AttachClient mocks base method.
+func (m *MockQuotaClientTracker) AttachClient() func() {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AttachClient")
+	ret0, _ := ret[0].(func())
+	return ret0
+}
+
+// AttachClient indicates an expected call of AttachClient.
+func (mr *MockQuotaClientTrackerMockRecorder) AttachClient() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AttachClient", reflect.TypeOf((*MockQuotaClientTracker)(nil).AttachClient))
 }

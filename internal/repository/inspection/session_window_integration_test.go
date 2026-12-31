@@ -79,6 +79,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		gitworktree.New(hostfile.New(), 0),
 		nil,
 		nil,
+		nil,
 	)
 	query := web.SessionQuery{
 		ID: "parent",

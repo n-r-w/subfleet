@@ -7,6 +7,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+//go:generate go tool mockgen -source=monitor_feed.go -destination=monitor_feed_mock_test.go -package=webmonitor -build_constraint=!integration
+
 // MonitorFeedFactory attaches a cursor-free workspace feed to an admitted web stream.
 type MonitorFeedFactory interface {
 	// OpenFeed returns a connection with monitor_ready available for delivery.

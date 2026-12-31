@@ -22,6 +22,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
@@ -50,6 +51,10 @@ type Service struct {
 	// registryRev and registryWake skip Git-only checkout writes.
 	registryRev  int64
 	registryWake chan struct{}
+	// quotaRev advances whenever cached subscription quota state or preferences change.
+	quotaRev int64
+	// quotaWake is closed and replaced on subscription quota invalidation only.
+	quotaWake chan struct{}
 	// gitHints and removals are bounded coalescing queues for the daemon monitor.
 	gitHints monitorQueue[string]
 	removals monitorQueue[web.MonitorRemoved]
@@ -95,6 +100,8 @@ var (
 	_ orchestrator.Observations          = (*Service)(nil)
 	_ lifecycle.Live                     = (*Service)(nil)
 	_ status.LiveObserver                = (*Service)(nil)
+	_ quotauc.PreferenceWakeSource       = (*Service)(nil)
+	_ quotauc.ChangeNotifier             = (*Service)(nil)
 	_ webfile.GrantInvalidationPublisher = (*Service)(nil)
 	_ webmonitor.SessionSource           = (*Service)(nil)
 	_ workstageuc.Live                   = (*Service)(nil)
@@ -114,6 +121,8 @@ func New() *Service {
 		workspaceWake:     make(chan struct{}),
 		registryRev:       0,
 		registryWake:      make(chan struct{}),
+		quotaRev:          0,
+		quotaWake:         make(chan struct{}),
 		gitHints:          newMonitorQueue[string](),
 		removals:          newMonitorQueue[web.MonitorRemoved](),
 		invalidatedGrants: newMonitorQueue[string](),
@@ -158,6 +167,22 @@ func (s *Service) WorkspaceState() (revision int64, wake <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.workspaceRev, s.workspaceWake
+}
+
+// QuotaState returns the current subscription quota revision and its next invalidation signal.
+func (s *Service) QuotaState() (revision int64, wake <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.quotaRev, s.quotaWake
+}
+
+// NotifyQuotaChanged invalidates subscription quota views without affecting fleet or workspace signals.
+func (s *Service) NotifyQuotaChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quotaRev++
+	close(s.quotaWake)
+	s.quotaWake = make(chan struct{})
 }
 
 // NotifyWorkspaceChanged invalidates workspace snapshots after a registry or configuration change.

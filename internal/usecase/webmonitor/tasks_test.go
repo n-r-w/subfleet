@@ -34,7 +34,7 @@ func TestTaskOrdering(t *testing.T) {
 		RegistryRev: 0,
 	}).AnyTimes()
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.Some("daemon-user"), probes, nil, nil, nil)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -208,7 +208,7 @@ func TestTaskStageOrdering(t *testing.T) {
 		FleetRev:    0,
 		RegistryRev: 0,
 	}).AnyTimes()
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
 	rows := []TaskRow{
 		stagedNavigationRow("a", "/alpha", 10, workstage.CategoryWaiting, 1),
 		stagedNavigationRow("b", "/alpha", 7, workstage.CategoryActive, 1),
@@ -309,7 +309,7 @@ func TestArchiveSearchHint(t *testing.T) {
 		RegistryRev: 2,
 	}
 	probes := NewMockCheckoutInspector(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", mo.None[string](), probes, nil, nil, nil)
 	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 	noOutcome := mo.None[execution.Outcome]()
 	rows := []TaskRow{

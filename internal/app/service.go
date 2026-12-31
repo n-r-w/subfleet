@@ -25,6 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
+	"github.com/n-r-w/subfleet/internal/domain/quota"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -63,6 +64,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 	settingsuc "github.com/n-r-w/subfleet/internal/usecase/settings"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	terminaluc "github.com/n-r-w/subfleet/internal/usecase/terminal"
@@ -122,6 +124,7 @@ type Service struct {
 	memoryDB      *memorydb.Service
 	memoryHTTP    *memoryhttp.Service
 	daemon        *daemon.Service
+	quota         *quotauc.Service
 	workspaces    *workspaceuc.Service
 	terminals     *terminaluc.Service
 	liveWorkspace *liveworkspace.Service
@@ -165,13 +168,9 @@ func New(
 	}
 	memoryDB := memorydb.New(ctx, cfg.StateDir)
 	memoryHTTP := memoryhttp.New()
+	var quotaSvc *quotauc.Service
 	closeStartup := func() error {
-		memoryHTTP.CloseIdleConnections()
-		var closeErr error
-		if webListener != nil {
-			closeErr = errors.Join(closeErr, webListener.Close())
-		}
-		return errors.Join(closeErr, listener.Close(), memoryDB.Close(), db.Close())
+		return closeStartupResources(quotaSvc, memoryHTTP, webListener, listener, memoryDB, db)
 	}
 	if sweepErr := acpDriver.SweepStaleArtifacts(ctx); sweepErr != nil {
 		return nil, errors.Join(fmt.Errorf("clean stale ACP artifacts: %w", sweepErr), closeStartup())
@@ -196,6 +195,31 @@ func New(
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
+	writers := []gitopsuc.TextGeneratorRegistration{
+		{Driver: driver.PiRPC, Generator: piAdapter},
+		{Driver: driver.CodexAppServer, Generator: codexAdapter},
+	}
+	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
+	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
+		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
+		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
+		{Spec: quota.SettingsNamespaceSpec(), Validate: quota.ValidateSettings},
+	})
+	quotaSvc, err = quotauc.New(
+		ctx,
+		cfg,
+		map[driver.Kind]quotauc.Collector{
+			driver.ACP:            acpDriver,
+			driver.TmuxSession:    terminal,
+			driver.CodexAppServer: codexAdapter,
+		},
+		settings,
+		observations,
+		observations,
+	)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("initialize subscription quota: %w", err), closeStartup())
+	}
 
 	executor := executionuc.New(
 		executionStore,
@@ -209,6 +233,7 @@ func New(
 			driver.TmuxSession: terminal, driver.ACP: acpDriver,
 		},
 	)
+	executor.ConfigureQuotaNotifier(quotaSvc)
 	operatorService := operator.New(queries, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
@@ -239,15 +264,6 @@ func New(
 	fileBrowser := filebrowser.New(checkouts, browser)
 	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
 	webFiles := webfile.New(hostFiles, time.Now, homeDir, hostUser, fileBrowser, observations, gitOpsAdapter)
-	writers := []gitopsuc.TextGeneratorRegistration{
-		{Driver: driver.PiRPC, Generator: piAdapter},
-		{Driver: driver.CodexAppServer, Generator: codexAdapter},
-	}
-	validateWriting := gitopsuc.ValidateWritingSettings(agents, writers)
-	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
-		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting},
-		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting},
-	})
 	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
 	reviewer := workbench.NewReviewer(
 		queries,
@@ -280,7 +296,7 @@ func New(
 		map[driver.Kind]daemon.ManagedAgentManager{
 			driver.TmuxSession: terminal,
 			driver.ACP:         acpDriver,
-		}, level, controller.RefreshTools, memSvc, observations)
+		}, level, controller.RefreshTools, memSvc, observations, quotaSvc)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare startup configuration: %w", err), closeStartup())
 	}
@@ -307,7 +323,7 @@ func New(
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace)
+	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc)
 	webCtrl := webcontroller.New(
 		monitor,
 		webFiles,
@@ -331,7 +347,7 @@ func New(
 		gitOps,
 		terminals,
 		liveWorkspace,
-		nil,
+		quotaSvc,
 	)
 	var webHandler http.Handler
 	if webListener != nil {
@@ -362,10 +378,30 @@ func New(
 		memoryDB:      memoryDB,
 		memoryHTTP:    memoryHTTP,
 		daemon:        lifecycle,
+		quota:         quotaSvc,
 		workspaces:    workspaces,
 		terminals:     terminals,
 		liveWorkspace: liveWorkspace,
 	}, nil
+}
+
+// closeStartupResources unwinds partially initialized daemon resources when startup fails.
+func closeStartupResources(
+	quotaSvc *quotauc.Service,
+	memoryHTTP *memoryhttp.Service,
+	webListener, listener *net.TCPListener,
+	memoryDB *memorydb.Service,
+	db *sqlite.Service,
+) error {
+	if quotaSvc != nil {
+		quotaSvc.BeginShutdown()
+	}
+	memoryHTTP.CloseIdleConnections()
+	var closeErr error
+	if webListener != nil {
+		closeErr = errors.Join(closeErr, webListener.Close())
+	}
+	return errors.Join(closeErr, listener.Close(), memoryDB.Close(), db.Close())
 }
 
 // bindWebListener binds a dedicated TCP socket when required, or reuses the primary loopback listener.
@@ -414,6 +450,7 @@ func (s *Service) WebMode() string {
 func (s *Service) Serve(ctx context.Context) error {
 	admission, cancelAdmission := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelAdmission()
+	s.quota.Start()
 	transport := newHTTPRuntime(admission, s.http, reloadReplyTimeout)
 	served := make(chan error, 1)
 	go func() { served <- transport.server.Serve(s.listener) }()
@@ -456,6 +493,7 @@ func (s *Service) Serve(ctx context.Context) error {
 		slog.InfoContext(shutdownCtx, daemonShuttingDown)
 	}
 	s.daemon.CloseReloadAdmission()
+	s.quota.BeginShutdown()
 	s.workspaces.BeginShutdown()
 	s.terminals.BeginShutdown()
 	s.mcp.BeginShutdown()
@@ -480,6 +518,9 @@ func (s *Service) Serve(ctx context.Context) error {
 	liveWorkspaceErr := s.liveWorkspace.Close()
 	s.daemon.BeginShutdown()
 	daemonErr := s.daemon.Close(ctx)
+	quotaDrainCtx, cancelQuotaDrain := context.WithTimeout(shutdownCtx, shutdownTimeout)
+	defer cancelQuotaDrain()
+	quotaErr := s.quota.Close(quotaDrainCtx)
 	memoryErr := s.memory.Close(shutdownCtx)
 	s.memoryHTTP.CloseIdleConnections()
 	finalErr := errors.Join(
@@ -490,6 +531,7 @@ func (s *Service) Serve(ctx context.Context) error {
 		workspaceErr,
 		liveWorkspaceErr,
 		daemonErr,
+		quotaErr,
 		memoryErr,
 		s.memoryDB.Close(),
 		s.db.Close(),

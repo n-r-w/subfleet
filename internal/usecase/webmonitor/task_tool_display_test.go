@@ -54,7 +54,7 @@ func TestManagedToolDisplayArgs(t *testing.T) {
 				Kind: web.FileOriginTask,
 				ID:   taskID,
 			}, "/app/notes.txt").Return(granted)
-			service := New(repo, source, nil, grants, "", mo.None[string](), nil, nil, nil)
+			service := New(repo, source, nil, grants, "", mo.None[string](), nil, nil, nil, nil)
 			if surface != "live" {
 				repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
 					func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },

@@ -17,7 +17,12 @@ type WorkspaceChangeNotifier interface {
 	NotifyWorkspaceChanged()
 }
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync,WorkspaceChangeNotifier
+// QuotaConfigSync reconciles discovered subscription candidates after a published reload.
+type QuotaConfigSync interface {
+	ApplyConfig(cfg config.Config)
+}
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=daemon -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/daemon CatalogLifecycle,SessionLifecycle,ManagedAgentManager,MemoryConfigSync,WorkspaceChangeNotifier,QuotaConfigSync
 
 // ConfigLoader reads and validates the same complete configuration as startup.
 type ConfigLoader func() (config.Config, error)

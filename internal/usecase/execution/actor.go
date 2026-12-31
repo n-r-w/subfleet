@@ -268,11 +268,15 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		a.writeFailed(ctx, diagnostic, err)
 		return err
 	}
+	settled := update.RecordsResult()
 	a.rememberDriverState(update)
 	if a.release != nil && update.ConsumeDelivery {
 		a.release.consumed = true
 	}
 	for i := range following {
+		if following[i].RecordsResult() {
+			settled = true
+		}
 		a.rememberDriverState(following[i])
 		if a.release != nil && following[i].ConsumeDelivery {
 			a.release.consumed = true
@@ -289,6 +293,9 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 	a.saved.PromptNumber = update.PromptNumber
 	a.startedAt = update.StartedAt
 	a.manager.live.ExecutionCommitted(a.view.ID)
+	if settled {
+		a.manager.notifyQuotaTurnSettled(a.saved.Prepared)
+	}
 	return nil
 }
 

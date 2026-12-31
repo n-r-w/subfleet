@@ -50,15 +50,18 @@ type transcriptStream struct {
 	releaseOutcomes func()          // Releases the attention subscription.
 	outcomesTimer   *time.Timer     // Non-sliding deadline for the current attention batch.
 
-	deletionWake     <-chan struct{} // Signals a pending batch of deleted roots for this tab.
-	takeDeleted      func() []string // Drains the subscription's deletion batch.
-	releaseDeleted   func()          // Releases this tab's deletion subscription.
-	changes          <-chan struct{} // Broadcast channel signaling fleet or task state changes.
-	throttlePending  bool            // Reports whether a throttled fleet/session refresh is armed.
-	throttleTimer    *time.Timer     // Trailing-edge timer coalescing rapid change signals.
-	throttleInterval time.Duration   // Coalescing delay applied to change broadcasts.
-	workspaceRev     int64           // Last workspace revision observed by this stream.
-	workspaceWake    <-chan struct{} // Signal for the next workspace revision.
+	deletionWake       <-chan struct{} // Signals a pending batch of deleted roots for this tab.
+	takeDeleted        func() []string // Drains the subscription's deletion batch.
+	releaseDeleted     func()          // Releases this tab's deletion subscription.
+	changes            <-chan struct{} // Broadcast channel signaling fleet or task state changes.
+	throttlePending    bool            // Reports whether a throttled fleet/session refresh is armed.
+	throttleTimer      *time.Timer     // Trailing-edge timer coalescing rapid change signals.
+	throttleInterval   time.Duration   // Coalescing delay applied to change broadcasts.
+	workspaceRev       int64           // Last workspace revision observed by this stream.
+	workspaceWake      <-chan struct{} // Signal for the next workspace revision.
+	quotaRev           int64           // Last subscription quota revision observed by this stream.
+	quotaWake          <-chan struct{} // Signal for the next subscription quota revision.
+	releaseQuotaClient func()          // Detaches this stream from quota polling on close or early error.
 
 	feed     MonitorFeed // Optional cursor-free workspace feed.
 	feedLast bool        // Gives durable and workspace events alternating priority when both are ready.
@@ -93,6 +96,12 @@ func (s *Service) OpenStream(
 	}
 	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
 	workspaceRev, workspaceWake := s.workspaceState(feed != nil)
+	// Sample quota state before attaching so probes started on attach cannot race past the wake.
+	quotaRev, quotaWake := s.source.QuotaState()
+	var releaseQuotaClient func()
+	if s.quotaClients != nil {
+		releaseQuotaClient = s.quotaClients.AttachClient()
+	}
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -131,6 +140,9 @@ func (s *Service) OpenStream(
 		throttleInterval:      s.throttleInterval,
 		workspaceRev:          workspaceRev,
 		workspaceWake:         workspaceWake,
+		quotaRev:              quotaRev,
+		quotaWake:             quotaWake,
+		releaseQuotaClient:    releaseQuotaClient,
 		pending:               nil,
 		feed:                  feed,
 		feedLast:              false,
@@ -296,6 +308,10 @@ func (s *transcriptStream) waitForWake(ctx context.Context) error {
 		s.queueDeleted()
 	case <-s.workspaceWake:
 		return s.queueWorkspaceChange(ctx)
+	case <-s.quotaWake:
+		if ev, ok := s.advanceQuotaChange(); ok {
+			s.pending = append(s.pending, ev)
+		}
 	case <-s.changes:
 		s.startFleetThrottle()
 	case <-s.throttleChannel():
@@ -319,14 +335,11 @@ func (s *transcriptStream) nextInterleaved(ctx context.Context) (webcontroller.S
 	default:
 	}
 	// Sustained output can keep the stream out of waitForWake; metadata still needs its own deadline.
-	select {
-	case <-s.changes:
-		s.startFleetThrottle()
-	case <-s.throttleChannel():
-		if err := s.handleThrottleFired(ctx); err != nil {
-			return webcontroller.StreamEvent{}, false, err
-		}
-	default:
+	if err := s.pollThrottle(ctx); err != nil {
+		return webcontroller.StreamEvent{}, false, err
+	}
+	if ev, ready := s.pollQuotaChange(); ready {
+		return ev, true, nil
 	}
 	if !s.feedLast && s.feed != nil {
 		if ev, ready := s.feed.TryNext(); ready {
@@ -388,6 +401,46 @@ func (s *transcriptStream) queueWorkspaceChange(ctx context.Context) error {
 func workspaceChangedEvent(rev int64) webcontroller.StreamEvent {
 	event := taskSignal(webcontroller.StreamEventWorkspaceChanged)
 	event.WorkspaceRev = mo.Some(rev)
+	return event
+}
+
+// pollThrottle checks fleet metadata changes and throttle deadlines without blocking busy delivery.
+func (s *transcriptStream) pollThrottle(ctx context.Context) error {
+	select {
+	case <-s.changes:
+		s.startFleetThrottle()
+	case <-s.throttleChannel():
+		return s.handleThrottleFired(ctx)
+	default:
+	}
+	return nil
+}
+
+// pollQuotaChange checks subscription quota invalidations without blocking busy delivery.
+func (s *transcriptStream) pollQuotaChange() (webcontroller.StreamEvent, bool) {
+	select {
+	case <-s.quotaWake:
+		return s.advanceQuotaChange()
+	default:
+		return webcontroller.StreamEvent{}, false
+	}
+}
+
+// advanceQuotaChange samples the latest quota revision and returns an event when it advanced.
+func (s *transcriptStream) advanceQuotaChange() (webcontroller.StreamEvent, bool) {
+	rev, wake := s.service.source.QuotaState()
+	s.quotaWake = wake
+	if rev <= s.quotaRev {
+		return webcontroller.StreamEvent{}, false
+	}
+	s.quotaRev = rev
+	return quotaChangedEvent(rev), true
+}
+
+// quotaChangedEvent carries the current revision for subscription quota invalidations.
+func quotaChangedEvent(rev int64) webcontroller.StreamEvent {
+	event := taskSignal(webcontroller.StreamEventQuotaChanged)
+	event.QuotaRev = mo.Some(rev)
 	return event
 }
 
@@ -502,6 +555,11 @@ func (s *transcriptStream) Close() {
 	}
 	if s.throttleTimer != nil {
 		s.throttleTimer.Stop()
+	}
+	s.quotaWake = nil
+	if s.releaseQuotaClient != nil {
+		s.releaseQuotaClient()
+		s.releaseQuotaClient = nil
 	}
 	s.detachSession()
 }

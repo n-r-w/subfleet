@@ -137,11 +137,13 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 
 // publishCommit keeps prose notifications separate from execution and writer-side placements.
 func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSteering int64) {
-	a.record = c.Following.OrElse(c.Record)
-	a.record.State.Version.Revision++
 	if c.FinishInput != "" {
 		clear(a.openBlocks)
+		// Emit the settled turn's frozen launch identity before adopting any queued follow-up record.
+		a.manager.notifyQuotaTurnSettled(c.Record.Prepared)
 	}
+	a.record = c.Following.OrElse(c.Record)
+	a.record.State.Version.Revision++
 	steeringChanged := receipt.CommittedSteeringRevision > priorSteering
 	if steeringChanged {
 		a.record.State.Controls.SteeringRevision = receipt.CommittedSteeringRevision

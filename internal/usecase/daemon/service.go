@@ -22,6 +22,7 @@ type Service struct {
 	catalog      CatalogLifecycle
 	memory       MemoryConfigSync
 	workspace    WorkspaceChangeNotifier
+	quota        QuotaConfigSync
 	session      SessionLifecycle
 	managed      map[driver.Kind]ManagedAgentManager
 	level        *slog.LevelVar
@@ -68,12 +69,14 @@ func New(
 	toolsChanged func(),
 	memory MemoryConfigSync,
 	workspace WorkspaceChangeNotifier,
+	quota QuotaConfigSync,
 ) (*Service, error) {
 	s := &Service{
 		load:         load,
 		catalog:      catalog,
 		memory:       memory,
 		workspace:    workspace,
+		quota:        quota,
 		session:      session,
 		managed:      managed,
 		level:        level,
@@ -91,7 +94,7 @@ func New(
 		closing: false,
 		reloads: sync.WaitGroup{},
 	}
-	if _, err := s.apply(ctx, &initial); err != nil {
+	if _, err := s.apply(ctx, &initial, false); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -124,7 +127,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 	cfg.Port, cfg.Web, cfg.StateDir = s.fixed.port, s.fixed.web, s.fixed.stateDir
 	cfg.LogMaxSizeMiB, cfg.LogMaxArchives = s.fixed.logSize, s.fixed.logArchives
 	cfg.WorktreesDir = s.fixed.worktreesDir
-	memoryChanged, applyErr := s.apply(ctx, &cfg)
+	memoryChanged, applyErr := s.apply(ctx, &cfg, true)
 	if applyErr != nil {
 		slog.ErrorContext(ctx, reloadFailed, "error", applyErr)
 		return nil, applyErr
@@ -163,7 +166,7 @@ func (s *Service) Reload(ctx context.Context) (warning, err error) {
 }
 
 // apply materializes and publishes the candidate, reporting whether memory settings changed.
-func (s *Service) apply(ctx context.Context, cfg *config.Config) (bool, error) {
+func (s *Service) apply(ctx context.Context, cfg *config.Config, notifyQuota bool) (bool, error) {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
 		return false, fmt.Errorf("decode server.log_level: %w", err)
@@ -185,6 +188,9 @@ func (s *Service) apply(ctx context.Context, cfg *config.Config) (bool, error) {
 	cfg.ManagedAgents = definitions
 	s.level.Set(level)
 	s.catalog.Publish(*cfg)
+	if notifyQuota && s.quota != nil {
+		s.quota.ApplyConfig(*cfg)
+	}
 	if s.memory != nil {
 		return s.memory.ApplyConfig(cfg.Memory), nil
 	}

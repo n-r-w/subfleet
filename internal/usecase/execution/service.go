@@ -22,6 +22,7 @@ type Service struct {
 	views           ViewReader
 	dirs            ProjectDirResolver
 	checkouts       CheckoutInspector
+	quotaNotifier   QuotaTurnNotifier
 	catalog         CatalogPolicy
 	drivers         map[driver.Kind]Driver
 	inFlight        map[*pendingStart]struct{} // Selected launches not yet handed to resident actors.
@@ -51,6 +52,18 @@ func (s *Service) ConfigureCheckoutInspector(checkouts CheckoutInspector) {
 	s.checkouts = checkouts
 }
 
+// ConfigureQuotaNotifier supplies the quota coordinator notified after durable turn settlement.
+func (s *Service) ConfigureQuotaNotifier(notifier QuotaTurnNotifier) {
+	s.quotaNotifier = notifier
+}
+
+// notifyQuotaTurnSettled forwards a durably settled turn's frozen launch identity when configured.
+func (s *Service) notifyQuotaTurnSettled(prepared PreparedLaunch) {
+	if s.quotaNotifier != nil {
+		s.quotaNotifier.NotifyTurnSettled(prepared.Driver, prepared.Snapshot)
+	}
+}
+
 // New constructs the service for owner-scoped delegation.
 func New(
 	repo SessionRepository,
@@ -68,6 +81,7 @@ func New(
 		views:           views,
 		dirs:            dirs,
 		checkouts:       nil,
+		quotaNotifier:   nil,
 		catalog:         catalog,
 		drivers:         drivers,
 		inFlight:        make(map[*pendingStart]struct{}),

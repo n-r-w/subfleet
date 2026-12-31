@@ -10,6 +10,9 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/usecase/daemon"
+	"github.com/n-r-w/subfleet/internal/usecase/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
 // Quota work and freshness intervals are independent of request deadlines.
@@ -52,7 +55,13 @@ type Service struct {
 	closing bool
 }
 
-var _ webcontroller.QuotaUsecase = (*Service)(nil)
+// Verify that the coordinator satisfies its web, stream, execution, and reload consumer ports.
+var (
+	_ webcontroller.QuotaUsecase    = (*Service)(nil)
+	_ webmonitor.QuotaClientTracker = (*Service)(nil)
+	_ execution.QuotaTurnNotifier   = (*Service)(nil)
+	_ daemon.QuotaConfigSync        = (*Service)(nil)
+)
 
 // New discovers configured subscriptions and resolves their saved preferences without probing providers.
 func New(ctx context.Context, cfg config.Config, collectors map[driver.Kind]Collector, settingsReader SettingsReader,

@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
 // Service resolves registered namespaces and commits validated preferences.
@@ -24,10 +25,11 @@ type Service struct {
 	namespaces map[settings.Namespace]NamespaceRegistration
 }
 
-// Verify that registered settings serve the Workbench controller and Git drafting.
+// Verify that registered settings serve the Workbench controller, Git drafting, and quota coordination.
 var (
 	_ web.SettingsUsecase     = (*Service)(nil)
 	_ gitopsuc.SettingsReader = (*Service)(nil)
+	_ quotauc.SettingsReader  = (*Service)(nil)
 )
 
 // New builds a settings service with startup-registered namespaces.
