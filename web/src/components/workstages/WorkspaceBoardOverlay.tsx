@@ -2,6 +2,7 @@ import { SearchOutlined, SlidersOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Spin } from 'antd';
 import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
+import type { ProjectGroupsScope } from '../../state/useProjectGroups';
 import { useSetTaskWorkStage, useWorkStages } from '../../state/useWorkStages';
 import { BoardHeader } from '../shell/BoardHeader';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -39,6 +40,7 @@ const RETRY = 'Retry';
 const NO_MATCHES = 'No matching chats';
 const HIDDEN_UNSTAGED = 'Only unstaged chats match. Show Unstaged to see them.';
 const NO_ACTIVE = 'No active chats';
+const SHOW_ALL_GROUPS = 'Show all groups';
 const DRAG_FORMAT = 'text/plain';
 const EMPTY_CELL: BoardCell = { has_more: false, tasks: [], total: 0 };
 const NO_STAGES: readonly WorkStage[] = [];
@@ -53,6 +55,8 @@ interface BoardProps {
   unseen: ReadonlyMap<string, string>;
   /** Project ordering shared with the Chats sidebar. */
   projectSort: ProjectSort;
+  /** Active global project-group scope applied to lanes, totals, picker, and continuation reads. */
+  projectGroups: ProjectGroupsScope;
 }
 
 /** Native drag identity, independent of any pointer hover or temporary picker. */
@@ -137,10 +141,12 @@ export default function WorkspaceBoardOverlay({
   onSelect,
   unseen,
   projectSort,
+  projectGroups,
 }: BoardProps) {
   const {
     overview,
     first,
+    projects,
     lanes,
     project,
     focusedProject,
@@ -153,7 +159,7 @@ export default function WorkspaceBoardOverlay({
     showUnstaged,
     unstagedCount,
     toggleUnstaged,
-  } = useBoardOverview(projectSort);
+  } = useBoardOverview(projectSort, projectGroups);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [manager, setManager] = useState<'open' | 'closing'>();
   const [dragged, setDragged] = useState<DraggedCard>();
@@ -252,12 +258,14 @@ export default function WorkspaceBoardOverlay({
             <ColumnHeading column={column} count={lane?.counts[column.id] ?? 0} />
             <div className="sf-board-column-scroll">
               <FocusedCards
-                key={JSON.stringify([key, q, tokens, data.tasks.length])}
+                key={JSON.stringify([key, q, tokens, data.tasks.length, projectGroups.scopeKey])}
                 cell={data}
                 project={key}
                 column={column.id}
                 q={q}
                 tokens={tokens}
+                groups={projectGroups.selected}
+                groupsKey={projectGroups.scopeKey}
                 ready={catalog.isSuccess}
                 renderCard={cards}
               />
@@ -324,7 +332,16 @@ export default function WorkspaceBoardOverlay({
 
   const hiddenOnly =
     !showUnstaged && unstagedCount > 0 && !workStageCategories.some(({ id }) => first?.counts[id]);
-  const emptyLabel = hiddenOnly ? HIDDEN_UNSTAGED : q ? NO_MATCHES : NO_ACTIVE;
+  const scopedEmpty = projectGroups.active && !q && !hiddenOnly && lanes.size === 0;
+  const emptyLabel = hiddenOnly
+    ? HIDDEN_UNSTAGED
+    : q
+      ? NO_MATCHES
+      : scopedEmpty
+        ? projects.length === 0
+          ? `No projects in ${projectGroups.scopeLabel}`
+          : `No active chats in ${projectGroups.scopeLabel}`
+        : NO_ACTIVE;
   const dropStages = pendingDrop ? stagesFor(pendingDrop.column) : NO_STAGES;
 
   return (
@@ -413,7 +430,14 @@ export default function WorkspaceBoardOverlay({
         <div className="sf-board-scroll" data-focused={!!project}>
           {lanes.size === 0 && (
             <div className="sf-board-empty" role="status">
-              {emptyLabel}
+              <span>{emptyLabel}</span>
+              {scopedEmpty && (
+                <div className="sf-board-empty-actions">
+                  <Button size="small" onClick={projectGroups.reset}>
+                    {SHOW_ALL_GROUPS}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
           {project ? (

@@ -33,11 +33,13 @@ const searchIndicatorDelayMs = 200;
 const searchIndicatorHoldMs = 300;
 
 /** Scope labels in button display order so Project sits directly beside the project picker. */
-const scopes = {
+const scopes: Record<MemorySearchQuery['scope'], string> = {
   current: 'Current chat',
+  groups: 'Groups',
   all: 'All projects',
   project: 'Project',
-} as const;
+};
+const GROUPS_SCOPE_PREFIX = 'Groups: ';
 /** Accessible labels and placeholders for the searchable project selector. */
 const projectPickerLabel = 'Project scope';
 const chooseProjectPlaceholder = 'Choose project';
@@ -166,6 +168,9 @@ export default function GlobalSearchOverlay({
   sessionId,
   currentProject,
   initialProject,
+  activeGroups,
+  groupScopeLabel,
+  fullGroupScopeLabel,
   projects,
   homePath,
   onClose,
@@ -180,6 +185,12 @@ export default function GlobalSearchOverlay({
   currentProject?: SearchProjectTarget;
   /** Explicit project preselected when launched from a project menu. */
   initialProject?: SearchProjectTarget;
+  /** Active TopBar global project-group tokens when group filtering is active. */
+  activeGroups?: readonly string[];
+  /** Compact label describing active global project groups for the Groups scope chip. */
+  groupScopeLabel?: string;
+  /** Full untruncated list of active group names for tooltip and empty-state copy. */
+  fullGroupScopeLabel?: string;
   /** Projects already known from the active sidebar view. */
   projects?: SearchProjectTarget[];
   /** Home directory used to abbreviate project paths in the picker. */
@@ -200,13 +211,24 @@ export default function GlobalSearchOverlay({
     void navigate(path, { state: { memoryJump: memoryJump(hit, nextReadSequence()) } });
   }
   const results = useRef<HTMLElement>(null);
+  const normalizedGroups = useMemo(
+    () => (activeGroups && activeGroups.length > 0 ? [...activeGroups] : []),
+    [activeGroups],
+  );
+  const groupsKey = normalizedGroups.join(',');
+  const hasActiveGroups = normalizedGroups.length > 0;
   const defaultProjectKey = initialProject?.key ?? currentProject?.key;
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [scope, setScope] = useState<MemorySearchQuery['scope']>(
-    defaultProjectKey ? 'project' : 'all',
-  );
+  const [scope, setScope] = useState<MemorySearchQuery['scope']>(() => {
+    if (initialProject) return 'project';
+    if (activeGroups && activeGroups.length > 0) return 'groups';
+    return defaultProjectKey ? 'project' : 'all';
+  });
+  // Fall back immediately to All projects if the last active group is deleted/pruned while open.
+  const effectiveScope: MemorySearchQuery['scope'] =
+    scope === 'groups' && !hasActiveGroups ? 'all' : scope;
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | undefined>(
     defaultProjectKey,
   );
@@ -229,7 +251,7 @@ export default function GlobalSearchOverlay({
   const registeredProjects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => getProjects(signal),
-    enabled: pickerOpened || (scope === 'project' && !selectedProjectKey),
+    enabled: pickerOpened || (effectiveScope === 'project' && !selectedProjectKey),
     staleTime: 30_000,
     retry: false,
   });
@@ -312,24 +334,44 @@ export default function GlobalSearchOverlay({
     setActive(0);
   };
   const activeQuery = hasMinQuery && query === debouncedQuery ? debouncedQuery : '';
-  const scopeKey = scope === 'project' ? `project:${effectiveProjectKey ?? ''}` : scope;
+  const scopeKey =
+    effectiveScope === 'project'
+      ? `project:${effectiveProjectKey ?? ''}`
+      : effectiveScope === 'groups'
+        ? `groups:${groupsKey}`
+        : effectiveScope;
   const params: MemorySearchQuery = {
     q: activeQuery,
-    scope,
+    scope: effectiveScope,
     include_archived: archived,
     include_subagents: subagents,
     exact,
     block_kind: categories,
     period,
-    ...(scope === 'project' ? { project_key: effectiveProjectKey } : {}),
-    ...(scope === 'current' ? (sessionId ? { session_id: sessionId } : { task_id: taskId }) : {}),
+    ...(effectiveScope === 'project' ? { project_key: effectiveProjectKey } : {}),
+    ...(effectiveScope === 'groups' ? { group: normalizedGroups } : {}),
+    ...(effectiveScope === 'current'
+      ? sessionId
+        ? { session_id: sessionId }
+        : { task_id: taskId }
+      : {}),
   };
   const result = useQuery({
-    queryKey: [...memoryKey, 'search', params],
+    queryKey: [...memoryKey, 'search', groupsKey, params],
     queryFn: ({ signal }) => searchMemoryHistory(params, signal),
-    enabled: !!activeQuery && (scope !== 'project' || Boolean(effectiveProjectKey)),
+    enabled: !!activeQuery && (effectiveScope !== 'project' || Boolean(effectiveProjectKey)),
     retry: false,
   });
+  const scopeButtons: readonly MemorySearchQuery['scope'][] = hasActiveGroups
+    ? ['current', 'groups', 'all', 'project']
+    : ['current', 'all', 'project'];
+  const showProjectBadge = effectiveScope === 'all' || effectiveScope === 'groups';
+  const emptyScopeLabel =
+    effectiveScope === 'project' && selectedProject
+      ? selectedProject.name
+      : effectiveScope === 'groups'
+        ? (fullGroupScopeLabel ?? groupScopeLabel ?? scopes.groups)
+        : scopes[effectiveScope];
   useEffect(() => {
     if (activeQuery && result.data) {
       setPrior({ scopeKey, data: result.data });
@@ -422,13 +464,14 @@ export default function GlobalSearchOverlay({
       <div className="sf-search-filters">
         <div className="sf-search-scope-row">
           <fieldset aria-label="Search scope">
-            {(Object.keys(scopes) as (keyof typeof scopes)[]).map((value) => (
+            {scopeButtons.map((value) => (
               <button
                 key={value}
                 type="button"
                 className="sf-search-chip"
-                aria-pressed={value === scope}
+                aria-pressed={value === effectiveScope}
                 disabled={value === 'current' && !taskId && !sessionId}
+                title={value === 'groups' ? (fullGroupScopeLabel ?? groupScopeLabel) : undefined}
                 onClick={() => {
                   if (value === 'project' && !effectiveProjectKey && activeProjectKey) {
                     setSelectedProjectKey(activeProjectKey);
@@ -437,11 +480,13 @@ export default function GlobalSearchOverlay({
                   setActive(0);
                 }}
               >
-                {scopes[value]}
+                {value === 'groups'
+                  ? `${GROUPS_SCOPE_PREFIX}${groupScopeLabel ?? scopes.groups}`
+                  : scopes[value]}
               </button>
             ))}
           </fieldset>
-          {scope === 'project' && (
+          {effectiveScope === 'project' && (
             <SearchSelect
               size="small"
               className="sf-search-project-select"
@@ -539,7 +584,7 @@ export default function GlobalSearchOverlay({
             ))}
           </select>
         </div>
-        {scope === 'project' && registeredProjects.error && (
+        {effectiveScope === 'project' && registeredProjects.error && (
           <div className="sf-search-picker-error" role="alert">
             <span>
               {projectsLoadErrorPrefix}
@@ -586,13 +631,13 @@ export default function GlobalSearchOverlay({
             const fullStamp = formatFullDateTime(hit.created_at);
             const categoryBadge = categoryBadges[hit.block_kind];
             const hasMeta = Boolean(
-              hit.role || hit.archived || categoryBadge || hit.semantic_only || scope === 'all',
+              hit.role || hit.archived || categoryBadge || hit.semantic_only || showProjectBadge,
             );
             const reference = [
               hit.title,
               hit.role,
               categoryBadge?.label,
-              scope === 'all' ? hit.project_name : undefined,
+              showProjectBadge ? hit.project_name : undefined,
               stamp,
             ]
               .filter(Boolean)
@@ -617,7 +662,7 @@ export default function GlobalSearchOverlay({
                     </span>
                     {hasMeta && (
                       <span className="sf-search-meta">
-                        {scope === 'all' && (
+                        {showProjectBadge && (
                           <span
                             className="sf-search-project"
                             title={`${projectBadgeTitlePrefix}${hit.project_name}`}
@@ -676,10 +721,7 @@ export default function GlobalSearchOverlay({
           ) : null
         ) : result.data ? (
           <div className="sf-search-empty">
-            <p>
-              No matching passages in{' '}
-              {scope === 'project' && selectedProject ? selectedProject.name : scopes[scope]}.
-            </p>
+            <p>No matching passages in {emptyScopeLabel}.</p>
             {categories.length < contentCategories.length && (
               <button
                 type="button"
@@ -704,7 +746,7 @@ export default function GlobalSearchOverlay({
                 {clearTimeRangeLabel}
               </button>
             )}
-            {scope !== 'all' && (
+            {effectiveScope !== 'all' && (
               <button type="button" className="sf-search-chip" onClick={() => setScope('all')}>
                 Search all projects
               </button>

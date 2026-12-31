@@ -14,7 +14,7 @@ import {
   UndoOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { type MenuProps, Modal, Popconfirm } from 'antd';
+import { type MenuProps, Modal, Popconfirm, Popover } from 'antd';
 import { lazy, type ReactElement, Suspense, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
@@ -24,11 +24,6 @@ import { RowDropdown, useRowMenu } from '../ui/ActionRow';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
-import {
-  STAGE_SUBMENU_CLASS,
-  StagePickerPopover,
-  TaskStageSubmenu,
-} from '../workstages/StagePickerPopover';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, taskCheckoutLaunchPreset } from './checkoutLaunchPreset';
 import {
@@ -49,6 +44,21 @@ const DeleteTaskWorktreeModal = lazy(() =>
     default: module.DeleteTaskWorktreeModal,
   })),
 );
+/** Stage assignment controls stay out of the startup bundle until Set stage is opened. */
+const TaskStageSubmenu = lazy(() =>
+  import('../workstages/StagePickerPopover').then((module) => ({
+    default: module.TaskStageSubmenu,
+  })),
+);
+const TaskStagePopoverPanel = lazy(() =>
+  import('../workstages/StagePickerPopover').then((module) => ({
+    default: module.TaskStagePopoverPanel,
+  })),
+);
+/** Identifies the submenu portal that owns the nested stage picker's visibility. */
+const STAGE_SUBMENU_CLASS = 'sf-stage-submenu-popup';
+/** Fallback status shown briefly while the deferred stage picker chunk loads. */
+const LOADING_STAGES = 'Loading stages…';
 /** Recovery title shown when the deferred DeleteTaskWorktreeModal chunk fails to load. */
 const worktreeDeleteLoadError = 'Worktree delete dialog could not be loaded.';
 
@@ -157,7 +167,16 @@ export function TaskLifecycleMenu({
   const [deleting, setDeleting] = useState(false);
   const [pickingStage, setPickingStage] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
+  const stageAnchor = useRef<HTMLSpanElement>(null);
   const [stageMenuOpen, setStageMenuOpen] = useState(false);
+  const stagePopoverOpen = !task.archived && pickingStage;
+
+  function dismissStagePopover() {
+    setPickingStage(false);
+    stageAnchor.current?.querySelector('button')?.focus();
+  }
+
+  usePopconfirmEscape(stagePopoverOpen, dismissStagePopover);
 
   function dismissStageMenu() {
     setOpen(false);
@@ -193,11 +212,19 @@ export function TaskLifecycleMenu({
     const stage = { key: STAGE_KEY, icon: <FlagOutlined aria-hidden />, label: SET_STAGE_LABEL };
     // Use the submenu's own anchor and overflow handling, not another floating popover.
     const picker = point && stageMenuOpen && (
-      <TaskStageSubmenu
-        taskId={task.id}
-        currentId={task.work_stage?.id}
-        onDismiss={dismissStageMenu}
-      />
+      <Suspense
+        fallback={
+          <div className="sf-stage-feedback" role="status">
+            {LOADING_STAGES}
+          </div>
+        }
+      >
+        <TaskStageSubmenu
+          taskId={task.id}
+          currentId={task.work_stage?.id}
+          onDismiss={dismissStageMenu}
+        />
+      </Suspense>
     );
     items.push(
       point
@@ -228,70 +255,94 @@ export function TaskLifecycleMenu({
       className="sf-card-actions"
       data-open={open || deleting || pickingStage || undefined}
     >
-      <StagePickerPopover
-        taskId={task.id}
-        currentId={task.work_stage?.id}
-        open={!task.archived && pickingStage}
-        onDismiss={() => setPickingStage(false)}
+      <Popover
+        open={stagePopoverOpen}
+        trigger="click"
+        placement="bottomLeft"
+        align={{ overflow: { shiftX: true, adjustY: true } }}
+        classNames={{ root: 'sf-stage-popover', container: 'sf-stage-picker' }}
+        destroyOnHidden
+        onOpenChange={(next) => {
+          if (!next && stagePopoverOpen) dismissStagePopover();
+        }}
+        content={
+          stagePopoverOpen && (
+            <Suspense
+              fallback={
+                <div className="sf-stage-feedback" role="status">
+                  {LOADING_STAGES}
+                </div>
+              }
+            >
+              <TaskStagePopoverPanel
+                taskId={task.id}
+                currentId={task.work_stage?.id}
+                onDismiss={dismissStagePopover}
+              />
+            </Suspense>
+          )
+        }
       >
-        <ConfirmItemDelete
-          task={task}
-          lifecycle={lifecycle}
-          open={deleting}
-          onOpenChange={(next) => {
-            if (!next) setDeleting(false);
-          }}
-        >
-          <RowDropdown
-            autoFocus
-            disabled={deleting}
+        <span className="sf-stage-anchor" ref={stageAnchor}>
+          <ConfirmItemDelete
+            task={task}
+            lifecycle={lifecycle}
+            open={deleting}
             onOpenChange={(next) => {
-              if (!pickingStage) setOpen(next);
-            }}
-            menu={{
-              items,
-              triggerSubMenuAction: 'click',
-              expandIcon: (
-                <span aria-hidden>
-                  <RightOutlined />
-                </span>
-              ),
-              // AntD retains closed submenus. Unmount the picker to reset filtering and focus.
-              onOpenChange: (keys) => setStageMenuOpen(keys.includes(STAGE_KEY)),
-              onClick: ({ key }) => {
-                if (isEditorMenuKey(key)) return;
-                setOpen(false);
-                if (key === STAGE_KEY) setPickingStage(true);
-                else if (key === COPY_PATH.key) {
-                  if (path) onCopyPath(path);
-                } else if (key === COPY_MEMORY_REF.key && memoryRef) onCopyReference(memoryRef);
-                else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
-                else if (key === 'rename') lifecycle.requestRename(task.id);
-                else if (key === 'lifecycle') {
-                  if (task.archived) void lifecycle.restore(task);
-                  else void lifecycle.item('archiveTask', task);
-                } else if (key === 'delete') {
-                  if (itemHasActiveWork(task) || canOfferWorktreeRemoval(task))
-                    void lifecycle.item('deleteTask', task);
-                  else setDeleting(true);
-                }
-              },
+              if (!next) setDeleting(false);
             }}
           >
-            <IconButton
-              icon={<MoreOutlined />}
-              label={`Actions for ${task.title}`}
-              onContextMenu={() => {
-                // A secondary click on the trigger itself is not an outside click for its popovers.
-                setPickingStage(false);
-                setDeleting(false);
+            <RowDropdown
+              autoFocus
+              disabled={deleting}
+              onOpenChange={(next) => {
+                if (!pickingStage) setOpen(next);
               }}
-              aria-haspopup={pickingStage ? 'dialog' : 'menu'}
-              aria-expanded={open || pickingStage}
-            />
-          </RowDropdown>
-        </ConfirmItemDelete>
-      </StagePickerPopover>
+              menu={{
+                items,
+                triggerSubMenuAction: 'click',
+                expandIcon: (
+                  <span aria-hidden>
+                    <RightOutlined />
+                  </span>
+                ),
+                // AntD retains closed submenus. Unmount the picker to reset filtering and focus.
+                onOpenChange: (keys) => setStageMenuOpen(keys.includes(STAGE_KEY)),
+                onClick: ({ key }) => {
+                  if (isEditorMenuKey(key)) return;
+                  setOpen(false);
+                  if (key === STAGE_KEY) setPickingStage(true);
+                  else if (key === COPY_PATH.key) {
+                    if (path) onCopyPath(path);
+                  } else if (key === COPY_MEMORY_REF.key && memoryRef) onCopyReference(memoryRef);
+                  else if (key === 'launch' && checkout) onNewInCheckout?.(checkout);
+                  else if (key === 'rename') lifecycle.requestRename(task.id);
+                  else if (key === 'lifecycle') {
+                    if (task.archived) void lifecycle.restore(task);
+                    else void lifecycle.item('archiveTask', task);
+                  } else if (key === 'delete') {
+                    if (itemHasActiveWork(task) || canOfferWorktreeRemoval(task))
+                      void lifecycle.item('deleteTask', task);
+                    else setDeleting(true);
+                  }
+                },
+              }}
+            >
+              <IconButton
+                icon={<MoreOutlined />}
+                label={`Actions for ${task.title}`}
+                onContextMenu={() => {
+                  // A secondary click on the trigger itself is not an outside click for its popovers.
+                  setPickingStage(false);
+                  setDeleting(false);
+                }}
+                aria-haspopup={pickingStage ? 'dialog' : 'menu'}
+                aria-expanded={open || pickingStage}
+              />
+            </RowDropdown>
+          </ConfirmItemDelete>
+        </span>
+      </Popover>
     </div>
   );
 }
@@ -494,7 +545,10 @@ export function LifecycleModal({
   if (action.kind === 'empty') {
     title = 'Empty archive?';
     button = 'Empty archive';
-    scope = `Permanently delete all ${action.count} archived items. Active items are unaffected.`;
+    scope =
+      action.groups.length > 0
+        ? `Delete ${action.count} archived ${action.count === 1 ? 'chat' : 'chats'} in ${action.fullScopeLabel} permanently? Active items and archived chats outside ${action.fullScopeLabel} are unaffected.`
+        : `Permanently delete all ${action.count} archived items. Active items are unaffected.`;
   } else if (action.kind === 'archiveProject') {
     scope = `${action.summary.active_count} active items will move to Archive.`;
   } else if (action.kind === 'deleteProject') {

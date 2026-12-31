@@ -1,5 +1,11 @@
-import { type UseQueryResult, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
+import {
+  replaceEqualDeep,
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   createProjectGroup,
   deleteProjectGroup,
@@ -239,30 +245,43 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     return { scopeLabel: `${labels[0]} +${labels.length - 1}`, fullScopeLabel: full };
   }, [groups, selected]);
 
-  const toggle = useCallback(
-    (token: string) => {
-      const normalized = token.trim();
-      if (!normalized) return;
-      const next = selectedSet.has(normalized)
-        ? selected.filter((item) => item !== normalized)
-        : normalizeProjectGroupTokens([...selected, normalized]);
-      setStored(next);
-    },
-    [selected, selectedSet, setStored],
-  );
+  const handlersRef = useRef({
+    selected,
+    selectedSet,
+    setStored,
+  });
+  useLayoutEffect(() => {
+    handlersRef.current = { selected, selectedSet, setStored };
+  });
 
-  const selectOnly = useCallback(
-    (token: string) => {
-      const normalized = token.trim();
-      if (!normalized) return;
-      setStored([normalized]);
-    },
-    [setStored],
+  // Keep action identities stable across renders even though useStoredValue returns a fresh setter.
+  const actions = useMemo(
+    () => ({
+      toggle: (token: string) => {
+        const normalized = token.trim();
+        if (!normalized) return;
+        const {
+          selected: current,
+          selectedSet: currentSet,
+          setStored: persist,
+        } = handlersRef.current;
+        const next = currentSet.has(normalized)
+          ? current.filter((item) => item !== normalized)
+          : normalizeProjectGroupTokens([...current, normalized]);
+        persist(next);
+      },
+      selectOnly: (token: string) => {
+        const normalized = token.trim();
+        if (!normalized) return;
+        handlersRef.current.setStored([normalized]);
+      },
+      reset: () => {
+        const { selected: current, setStored: persist } = handlersRef.current;
+        if (current.length > 0) persist(EMPTY_SELECTION);
+      },
+    }),
+    [],
   );
-
-  const reset = useCallback(() => {
-    if (selected.length > 0) setStored(EMPTY_SELECTION);
-  }, [selected.length, setStored]);
 
   const matches = useCallback(
     (groupIds?: readonly string[]) => {
@@ -275,32 +294,22 @@ export function useProjectGroupsScope(): ProjectGroupsScope {
     [active, selectedSet],
   );
 
-  return useMemo(
-    () => ({
-      catalog,
-      selected,
-      scopeKey,
-      active,
-      realGroupIds,
-      scopeLabel,
-      fullScopeLabel,
-      toggle,
-      selectOnly,
-      reset,
-      matches,
-    }),
-    [
-      active,
-      catalog,
-      fullScopeLabel,
-      matches,
-      realGroupIds,
-      reset,
-      scopeKey,
-      scopeLabel,
-      selectOnly,
-      selected,
-      toggle,
-    ],
-  );
+  const next: ProjectGroupsScope = {
+    catalog,
+    selected,
+    scopeKey,
+    active,
+    realGroupIds,
+    scopeLabel,
+    fullScopeLabel,
+    ...actions,
+    matches,
+  };
+  // Query observers return fresh wrappers even when all fields are unchanged; preserve identity for memoized consumers.
+  const previous = useRef(next);
+  const view = replaceEqualDeep(previous.current, next);
+  useLayoutEffect(() => {
+    previous.current = view;
+  }, [view]);
+  return view;
 }

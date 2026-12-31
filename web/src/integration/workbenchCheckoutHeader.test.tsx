@@ -328,7 +328,7 @@ it.each(['header', 'archived card', 'removed history'])(
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }));
-    expect(await screen.findByRole('textbox', { name: 'Search chats' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Search projects & chats' })).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   },
 );

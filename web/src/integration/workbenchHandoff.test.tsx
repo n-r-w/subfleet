@@ -83,10 +83,13 @@ it('opens one stream per switch and confirms a warm empty chat without REST read
   });
   browse(`/tasks/${alpha.id}`);
   const a = await subscription(alpha.id);
-  act(() => a.emitOpen());
   const fleetReads = () =>
     calls.filter(([path]) => path.startsWith('tasks?') || path === 'tasks/outcomes').length;
   const bReads = () => calls.filter(([path]) => path === `tasks/${beta.id}`).length;
+  const beforeInitialSync = fleetReads();
+  act(() => a.emitOpen());
+  // Wait for the one-time initial stream-sync outcomes reconciliation before measuring task switches.
+  await waitFor(() => expect(fleetReads()).toBe(beforeInitialSync + 1));
   const initialFleetReads = fleetReads();
 
   // Act: open uncached B, then return to A for an unrelated update.
@@ -464,7 +467,8 @@ it('fences the cutless list read and refreshes only the unproven family', async 
       ?.pages[0]?.tasks,
   ).toEqual([]);
   expect(screen.queryByText(alpha.title)).not.toBeInTheDocument();
-  expect(outcomes).toBe(0);
+  // Initial stream_synced reconciles outcomes once to converge project-group memberships.
+  await waitFor(() => expect(outcomes).toBe(1));
 });
 
 // Typing in a mounted Workbench only updates the editor subscribers.

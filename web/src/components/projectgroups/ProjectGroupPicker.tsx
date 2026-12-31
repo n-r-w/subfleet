@@ -8,6 +8,7 @@ import {
 } from '../../state/useProjectGroups';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import './project-groups.css';
+import './project-group-picker.css';
 
 /** Stable UI copy for the reusable project group tag picker. */
 const PLACEHOLDER_LABEL = 'Select project groups…';

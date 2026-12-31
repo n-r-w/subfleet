@@ -289,6 +289,21 @@ export function TaskStageSubmenu(
   );
 }
 
+/** Dialog panel hosted inside a deferred stage picker popover, focusing its preferred control on mount. */
+export function TaskStagePopoverPanel(
+  props: Pick<StagePickerPopoverProps, 'taskId' | 'currentId' | 'onDismiss'>,
+) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (panel.current) focusStagePanel(panel.current);
+  }, []);
+  return (
+    <div ref={panel} role="dialog" aria-label={SET_STAGE_LABEL} tabIndex={-1}>
+      <TaskStageOptions {...props} />
+    </div>
+  );
+}
+
 /** Anchors stage assignment to the originating control and returns focus on dismiss. */
 export function StagePickerPopover({
   taskId,
