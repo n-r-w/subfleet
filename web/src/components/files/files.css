@@ -8,8 +8,7 @@
 
 .sf-files-row-content,
 .sf-path-crumbs button,
-.sf-path-matches button,
-.sf-line-select {
+.sf-path-matches button {
   appearance: none;
   border: 0;
   border-radius: 0;
@@ -237,25 +236,4 @@
 .sf-path-matches button:is(:hover, [aria-selected="true"]) {
   background: var(--sf-surface-hover);
   color: var(--sf-text);
-}
-
-.sf-line-select {
-  display: block;
-  padding: 0 10px;
-  width: 100%;
-  text-align: end;
-}
-
-.sf-source th:has(.sf-line-select) {
-  padding: 0;
-}
-
-.sf-line-select:hover {
-  color: var(--sf-text);
-  background: var(--sf-surface-hover);
-}
-
-.sf-line-select:focus-visible {
-  outline: 1px solid var(--sf-accent);
-  outline-offset: -1px;
 }

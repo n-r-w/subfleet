@@ -30,10 +30,10 @@ it.each([
         return Response.json({ root: '/repo', branch: 'topic', files, host_user: 'dev' });
       expect(url.pathname).toBe(`/api/v1/web/${owner}/one/diff`);
       expect(url.searchParams.get('root')).toBe('/repo');
-      return Response.json(
-        { file: files.find((file) => file.path === url.searchParams.get('path')) },
-        { headers: { 'Subfleet-Patch-Version': 'v1' } },
-      );
+      return Response.json({
+        file: files.find((file) => file.path === url.searchParams.get('path')),
+        sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+      });
     });
     vi.stubGlobal('fetch', request);
     // Act by opening and reselecting the original file.
@@ -118,10 +118,11 @@ it.each([
           committed: branchDeletion ? { base_ref: 'main', files: [gitFile] } : undefined,
           selected_commit: commit ? { oid: commit, files: [gitFile] } : undefined,
         });
-      return Response.json(
-        { file: localFile, committed_layer: layer === 'staged' ? undefined : { status: 'D' } },
-        { headers: { 'Subfleet-Patch-Version': 'v1' } },
-      );
+      return Response.json({
+        file: localFile,
+        committed_layer: layer === 'staged' ? undefined : { status: 'D' },
+        sections: [{ section: layer, kind: 'unavailable', editable: false }],
+      });
     }),
   );
 
@@ -164,10 +165,10 @@ it('pages combined-local changes in tree order without revisiting partially stag
       const url = new URL(input, 'http://localhost');
       if (url.pathname.endsWith('/changes'))
         return Response.json({ root: '/repo', branch: 'topic', git_state: {}, files });
-      return Response.json(
-        { file: files.find((file) => file.path === url.searchParams.get('path')) },
-        { headers: { 'Subfleet-Patch-Version': 'v1' } },
-      );
+      return Response.json({
+        file: files.find((file) => file.path === url.searchParams.get('path')),
+        sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+      });
     }),
   );
   // Act by opening the combined patch and reading the visible tree order.
@@ -327,7 +328,10 @@ function mockComparisons(
         },
       });
     }
-    return Response.json({ file: local }, { headers: { 'Subfleet-Patch-Version': 'v1' } });
+    return Response.json({
+      file: local,
+      sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+    });
   });
   vi.stubGlobal('fetch', request);
   window.history.replaceState({}, '', `/projects/one/diff?root=%2Frepo&diff=${locator}`);

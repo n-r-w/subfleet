@@ -94,3 +94,18 @@
     display: none;
   }
 }
+
+.sf-viewer-header .sf-dirty-dot {
+  margin-inline-start: -2px;
+}
+
+/* Keep Preview | Raw on the same quiet neutral surface as DiffView's Split | Unified toggle so Save stands alone as primary. */
+.sf-viewer-header .sf-viewer-mode.ant-segmented {
+  --ant-segmented-item-selected-bg: var(--sf-surface-hover);
+  --ant-segmented-item-selected-color: var(--sf-text);
+}
+
+.sf-viewer-header .ant-segmented-item-selected {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}

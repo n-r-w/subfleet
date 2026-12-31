@@ -60,7 +60,10 @@ function reviewComparisonFixture() {
       });
     }
     if (url.pathname.endsWith('/diff'))
-      return Response.json({ file: local }, { headers: { 'Subfleet-Patch-Version': 'v1' } });
+      return Response.json({
+        file: local,
+        sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+      });
     if (url.pathname.endsWith('/orch-alpha'))
       return Response.json({
         ...detail,
@@ -153,10 +156,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(url.searchParams.get('session_id')).toBe('sf-cached-1');
         const path = url.searchParams.get('path') ?? '';
         paths.push(path);
-        return Response.json(
-          { file: files.find((f) => f.path === path), index: '', worktree: '' },
-          { headers: { 'Subfleet-Patch-Version': path } },
-        );
+        return Response.json({
+          file: files.find((f) => f.path === path),
+          sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+        });
       }
       return Response.json({
         ...page,
@@ -677,14 +680,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({ root: '/main', workspaces: [], files: changes });
       }
       if (url.pathname.endsWith('/diff'))
-        return Response.json(
-          {
-            file: changes.find((change) => change.path === url.searchParams.get('path')),
-            index: '',
-            worktree: '',
-          },
-          { headers: { 'Subfleet-Patch-Version': 'binary' } },
-        );
+        return Response.json({
+          file: changes.find((change) => change.path === url.searchParams.get('path')),
+          sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+        });
       return Response.json({
         ...page,
         tasks: [...page.tasks, { group_key: task.project.key, task: other }],
@@ -793,7 +792,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the leading edge', async () => {
     // Arrange a task with one subagent and a long, indented change in each layer.
     const line = `  ${'x'.repeat(240)}  end`;
-    const patch = `--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+${line}\n`;
     localStorage.clear();
     const writeText = stubClipboard();
     const file = {
@@ -814,8 +812,27 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.includes('/tasks/orch-alpha/diff'))
         return Response.json({
           file: { ...file, preview: 'text' },
-          index: patch,
-          worktree: patch,
+          sections: [
+            {
+              section: 'staged',
+              kind: 'text',
+              editable: false,
+              old_name: file.path,
+              new_name: file.path,
+              old_content: 'old\n',
+              new_content: `${line}\n`,
+            },
+            {
+              section: 'unstaged',
+              kind: 'text',
+              editable: true,
+              old_name: file.path,
+              new_name: file.path,
+              old_content: 'old\n',
+              new_content: `${line}\n`,
+              content_hash: 'h1',
+            },
+          ],
         });
       if (url.includes('/files/tree'))
         return Response.json({ root_path: '/main/src', path: '', truncated: false, entries: [] });
@@ -923,12 +940,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(diffPane).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
-      const patches = diffPane.querySelectorAll('diffs-container');
-      expect(patches).toHaveLength(2);
-      for (const host of patches) {
-        const pre = host.shadowRoot?.querySelector('pre');
-        expect(pre).toHaveAttribute('data-overflow', 'wrap');
-        expect(pre?.textContent).toContain(line);
+      const surfaces = diffPane.querySelectorAll('.sf-diff-surface');
+      expect(surfaces).toHaveLength(2);
+      for (const surface of surfaces) {
+        expect(surface.querySelector('.cm-lineWrapping')).not.toBeNull();
+        expect(surface.textContent).toContain(line);
       }
     });
     fireEvent.keyDown(window, { key: 'Escape' });

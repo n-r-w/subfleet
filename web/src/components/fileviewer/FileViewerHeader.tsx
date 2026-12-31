@@ -14,6 +14,13 @@ import { useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
+import {
+  createDiscardOverflowItem,
+  DIRTY_ACTION_WIDTHS,
+  DirtyHeaderActions,
+  DirtyIndicatorDot,
+} from '../codeeditor/DirtyActions';
+import type { LineRange } from '../codeeditor/textFormat';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
@@ -35,7 +42,6 @@ import {
   ViewHeader,
 } from '../ui/ViewHeader';
 import type { BlameButtonState } from './blame';
-import type { LineRange } from './CodeViewer';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
 import { isPlainClick } from './linkText';
@@ -64,8 +70,9 @@ const FILE_HEADER_LINE_CHIP_WIDTH = 64;
 const FILE_HEADER_SIZE_BADGE_WIDTH = 52;
 const FILE_HEADER_MODE_TOGGLE_WIDTH = 116;
 const FILE_HEADER_CLOSE_WIDTH = 44;
-/** Thresholds matching CSS hiding of the size badge (<= 480px) and inline line chip (< 420px). */
+/** Thresholds matching CSS hiding of the size badge (<= 480px), compact Save (< 520px), and inline line chip (< 420px). */
 const FILE_HEADER_SIZE_BADGE_MIN_WIDTH = 481;
+const FILE_HEADER_SAVE_FULL_MIN_WIDTH = 520;
 const FILE_HEADER_LINE_CHIP_MIN_WIDTH = 420;
 
 /** Blame toggle labels and delayed loading affordance. */
@@ -117,6 +124,20 @@ interface HeaderProps {
   onDownloadFailure: () => void;
   onBack?: () => void;
   onClose?: () => void;
+  /** Whether the viewer currently has unsaved source edits. */
+  dirty?: boolean;
+  /** Whether a save request is currently in flight. */
+  saving?: boolean;
+  /** Disables header Save while an unresolved conflict or unsupported-file replacement requires banner action. */
+  saveDisabled?: boolean;
+  /** Triggers conditional atomic save of the current source buffer. */
+  onSave?: () => void;
+  /** Discards unsaved local edits back to the saved snapshot. */
+  onDiscard?: () => void;
+  /** Constant-time flag indicating whether whole-file Copy has non-empty content without serializing during render. */
+  hasCopyContent?: boolean;
+  /** Returns the current file text (live draft when dirty) on Copy click. */
+  getCopyText?: () => string;
   /** Whether the viewer currently fills the workspace width. */
   focusExpanded?: boolean;
   /** Whether the host supports changing the viewer width. */
@@ -201,11 +222,18 @@ export function FileViewerHeader({
   onDownloadFailure,
   onBack,
   onClose,
+  dirty = false,
+  saving = false,
+  saveDisabled = false,
+  onSave,
+  onDiscard,
+  hasCopyContent,
+  getCopyText,
   focusExpanded,
   canToggleFocus,
   onToggleFocus,
 }: HeaderProps) {
-  const { message } = AntApp.useApp();
+  const { message, modal } = AntApp.useApp();
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
   const hideLineChip = isBelowWidth(headerWidth, FILE_HEADER_LINE_CHIP_MIN_WIDTH);
@@ -248,6 +276,7 @@ export function FileViewerHeader({
   // Partition file tools by priority, dropping the size badge (Tier 2) before overflowing actions.
   const priorityActions: PriorityAction[] = [];
   if (file) {
+    if (dirty && onDiscard) priorityActions.push({ key: 'discard', width: ICON_ACTION_WIDTH });
     if (editorMenu.item) priorityActions.push({ key: 'editor', width: COMPACT_EDITOR_WIDTH });
     if (copyable) priorityActions.push({ key: 'copy', width: ICON_ACTION_WIDTH });
     if (blameButton !== 'hidden') priorityActions.push({ key: 'blame', width: ICON_ACTION_WIDTH });
@@ -260,13 +289,36 @@ export function FileViewerHeader({
       priorityActions.push({ key: 'open-tab', width: ICON_ACTION_WIDTH });
     }
   }
+  const compactSave =
+    dirty && Boolean(onSave) && isBelowWidth(headerWidth, FILE_HEADER_SAVE_FULL_MIN_WIDTH);
+  const saveReserveWidth =
+    dirty && onSave
+      ? compactSave
+        ? DIRTY_ACTION_WIDTHS.saveCompact
+        : DIRTY_ACTION_WIDTHS.save
+      : 0;
+  const hasDirtyGroup = Boolean(file && dirty && (onSave || onDiscard));
+  const hasOtherTools = Boolean(
+    file &&
+      (editorMenu.item ||
+        copyable ||
+        blameButton !== 'hidden' ||
+        hasModeToggle ||
+        frameMounted ||
+        (canToggleFocus && onToggleFocus) ||
+        !stale),
+  );
+  const showDirtyDivider = hasDirtyGroup && hasOtherTools;
   const reservedWithoutSize =
     FILE_HEADER_BASE_WIDTH +
     (onBack ? FILE_HEADER_BACK_WIDTH : 0) +
     (file ? FILE_HEADER_ICON_WIDTH : 0) +
+    (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     FILE_HEADER_TITLE_MIN_WIDTH +
     (path ? FILE_HEADER_PATH_COPY_WIDTH : 0) +
     (label && copyable && !hideLineChip ? FILE_HEADER_LINE_CHIP_WIDTH : 0) +
+    saveReserveWidth +
+    (showDirtyDivider ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
     (onClose ? FILE_HEADER_CLOSE_WIDTH : 0);
   const hideSizeBadge =
@@ -282,8 +334,26 @@ export function FileViewerHeader({
     reservedWithoutSize + (hideSizeBadge ? 0 : FILE_HEADER_SIZE_BADGE_WIDTH),
     priorityActions,
   );
+  const effectiveCompactSave = compactSave || (dirty && Boolean(onSave) && overflowKeys.size > 0);
+  const extraDiscardLabelWidth = DIRTY_ACTION_WIDTHS.discardFull - ICON_ACTION_WIDTH;
+  const showFullDiscard =
+    Boolean(file && dirty && onDiscard) &&
+    !effectiveCompactSave &&
+    !overflowKeys.has('discard') &&
+    (headerWidth === 0 ||
+      selectOverflowActions(
+        headerWidth,
+        reservedWithoutSize +
+          (hideSizeBadge ? 0 : FILE_HEADER_SIZE_BADGE_WIDTH) +
+          extraDiscardLabelWidth,
+        priorityActions,
+      ).size === 0);
+  const copyDisabled = hasCopyContent !== undefined ? !hasCopyContent : !file?.text;
   const overflowItems: NonNullable<MenuProps['items']> = [];
   if (file) {
+    if (dirty && onDiscard && overflowKeys.has('discard')) {
+      overflowItems.push(createDiscardOverflowItem({ saving, onDiscard, confirm: modal.confirm }));
+    }
     if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
     if (overflowKeys.has('blame') && blameButton !== 'hidden') {
       overflowItems.push(
@@ -324,8 +394,8 @@ export function FileViewerHeader({
         key: 'copy',
         icon: <CopyOutlined aria-hidden />,
         label: copyContentsLabel,
-        disabled: !file.text,
-        onClick: () => void handleCopyContents(file.text ?? ''),
+        disabled: copyDisabled,
+        onClick: () => void handleCopyContents(getCopyText ? getCopyText() : (file.text ?? '')),
       });
     }
     if (overflowKeys.has('focus') && canToggleFocus && onToggleFocus) {
@@ -383,6 +453,7 @@ export function FileViewerHeader({
             <strong title={path ?? name} className="sf-viewer-name">
               {name}
             </strong>
+            {dirty && <DirtyIndicatorDot />}
             {path && (
               <PathCopyMenu
                 absPath={path}
@@ -425,6 +496,18 @@ export function FileViewerHeader({
         tools={
           file && (
             <>
+              {dirty && (
+                <DirtyHeaderActions
+                  saving={saving}
+                  saveDisabled={saveDisabled}
+                  compactSave={effectiveCompactSave}
+                  showInlineDiscard={!overflowKeys.has('discard')}
+                  showFullDiscard={showFullDiscard}
+                  onSave={onSave}
+                  onDiscard={onDiscard}
+                />
+              )}
+              {showDirtyDivider && <span className="sf-view-header-divider" aria-hidden="true" />}
               {!stale && !overflowKeys.has('editor') && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
               )}
@@ -458,8 +541,10 @@ export function FileViewerHeader({
                 <IconButton
                   icon={<CopyOutlined />}
                   label={copyContentsLabel}
-                  disabled={!file.text}
-                  onClick={() => handleCopyContents(file.text ?? '')}
+                  disabled={copyDisabled}
+                  onClick={() =>
+                    handleCopyContents(getCopyText ? getCopyText() : (file.text ?? ''))
+                  }
                 />
               ) : null}
               {canToggleFocus && onToggleFocus && !overflowKeys.has('focus') && (

@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
   buildFileContentUrl,
   fetchWebFile,
   openBrowserFile,
+  saveWebFile,
   WebFileApiError,
 } from '../../api/client';
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
 import type { FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
@@ -17,11 +19,11 @@ import {
 } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import { countSourceLines, type LineRange } from '../codeeditor/textFormat';
+import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { CoverageNotice } from '../files/CoverageNotice';
-import type { LineRange } from './CodeViewer';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
-import { countSourceLines } from './highlight';
 import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
 import { useFileBlame } from './useFileBlame';
@@ -101,15 +103,16 @@ function initialSourceRange(
   mode: PreviewMode,
   start?: number,
   end?: number,
+  lineCount?: number,
 ): LineRange | undefined {
   if (!start || !Number.isInteger(start) || start < 1 || !showsSource(file.preview_kind, mode))
     return undefined;
-  const count = countSourceLines(file.text ?? '');
+  const count = lineCount ?? countSourceLines(file.text ?? '');
   if (start > count) return undefined;
   return { start, end: Math.min(end ?? start, count) };
 }
 
-// Coordinates inspection, source selection, and download recovery for one file reference.
+// Coordinates inspection, in-place editing, live reconciliation, and download recovery for one file.
 export function FileViewer({
   token = '',
   positions,
@@ -133,6 +136,8 @@ export function FileViewer({
 }: ViewerProps) {
   const [selection, setSelection] = useState<SourceSelection>();
   const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
+  const [saveDenial, setSaveDenial] = useState<WebFileApiError>();
+  const [admittedSourceFile, setAdmittedSourceFile] = useState<WebFileResponse>();
   const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [scrollNonce, setScrollNonce] = useState(0);
@@ -215,19 +220,39 @@ export function FileViewer({
       }
     },
   });
-  const error =
-    revokedToken && (revokedToken === token || revokedToken === data?.token)
+  const buffer = useDocumentBuffer();
+  const loadedFileKeyRef = useRef<string | undefined>(undefined);
+  const lastAppliedUpdateRef = useRef<number>(0);
+
+  const revokedError =
+    revokedToken &&
+    (revokedToken === token ||
+      revokedToken === data?.token ||
+      revokedToken === admittedSourceFile?.token)
       ? new WebFileApiError(404, {
           code: 'grant_invalid',
           error: revokedLinkMessage,
         })
-      : inspectionError;
-  if (error instanceof WebFileApiError && deniesSnapshot(error) && data !== deniedSnapshot)
-    setDeniedSnapshot(data);
+      : undefined;
+  const error = revokedError ?? saveDenial ?? inspectionError;
+  const isDefinitiveDenial = error instanceof WebFileApiError && deniesSnapshot(error);
+  if (isDefinitiveDenial && (data !== deniedSnapshot || admittedSourceFile)) {
+    if (data !== deniedSnapshot) setDeniedSnapshot(data);
+    if (admittedSourceFile) setAdmittedSourceFile(undefined);
+  }
   useLayoutEffect(() => {
     // Only a new successful inspection can release a denial, even if its bytes are unchanged.
-    if (dataUpdatedAt) setDeniedSnapshot(undefined);
+    if (dataUpdatedAt) {
+      setDeniedSnapshot(undefined);
+      setSaveDenial(undefined);
+    }
   }, [dataUpdatedAt]);
+  const retainedDirtyOnError =
+    !!error &&
+    !isDefinitiveDenial &&
+    buffer.dirty &&
+    !!admittedSourceFile &&
+    !triedRecovery.current;
   const stale =
     !!error &&
     !!data &&
@@ -235,10 +260,198 @@ export function FileViewer({
     !triedRecovery.current &&
     error instanceof WebFileApiError &&
     (error.code === 'file_not_found' ||
-      (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)));
+      (data.preview_kind === 'html' && (error.status === 0 || error.status >= 500)) ||
+      retainedDirtyOnError);
   const [firstRead, setFirstRead] = useState(0);
   if (!firstRead && dataUpdatedAt) setFirstRead(dataUpdatedAt);
-  const inspected = (error && !stale) || data === deniedSnapshot ? undefined : data;
+  const rawInspected = (error && !stale) || data === deniedSnapshot ? undefined : data;
+  // Keep an active dirty source session mounted across recoverable refresh errors or binary/oversized disk replacements.
+  const replacedByNonSource = Boolean(
+    !isDefinitiveDenial &&
+      buffer.dirty &&
+      admittedSourceFile &&
+      rawInspected &&
+      (!showsSource(rawInspected.preview_kind, 'raw') ||
+        rawInspected.path !== admittedSourceFile.path),
+  );
+  const inspected = isDefinitiveDenial
+    ? undefined
+    : replacedByNonSource || (retainedDirtyOnError && !rawInspected)
+      ? admittedSourceFile
+      : rawInspected;
+
+  // Manage logical LF document state, save snapshots, and live-refresh reconciliation.
+  const sourceCapable = Boolean(inspected && showsSource(inspected.preview_kind, 'raw'));
+  const fileLineCount = sourceCapable ? countSourceLines(buffer.state.currentDoc) : undefined;
+
+  useLayoutEffect(() => {
+    if (isDefinitiveDenial) return;
+    if (rawInspected && showsSource(rawInspected.preview_kind, 'raw')) {
+      const fileKey = `${rawInspected.path}:${rawInspected.preview_kind}`;
+      const hash = rawInspected.content_hash ?? '';
+      const text = rawInspected.text ?? '';
+      if (loadedFileKeyRef.current !== fileKey) {
+        if (loadedFileKeyRef.current && buffer.isDirty()) {
+          // Never silently overwrite an unsaved draft when disk target identity changes.
+          if (dataUpdatedAt !== lastAppliedUpdateRef.current) {
+            lastAppliedUpdateRef.current = dataUpdatedAt;
+            buffer.markUnsupportedOnDisk();
+          }
+          return;
+        }
+        loadedFileKeyRef.current = fileKey;
+        lastAppliedUpdateRef.current = dataUpdatedAt;
+        setAdmittedSourceFile(rawInspected);
+        buffer.reloadFromDisk(text, hash);
+        return;
+      }
+      setAdmittedSourceFile(rawInspected);
+      if (dataUpdatedAt !== lastAppliedUpdateRef.current) {
+        lastAppliedUpdateRef.current = dataUpdatedAt;
+        buffer.reconcileDiskSnapshot(text, hash);
+      }
+      return;
+    }
+    if (rawInspected && !showsSource(rawInspected.preview_kind, 'raw')) {
+      if (buffer.isDirty() && admittedSourceFile) {
+        if (dataUpdatedAt !== lastAppliedUpdateRef.current) {
+          lastAppliedUpdateRef.current = dataUpdatedAt;
+          buffer.markUnsupportedOnDisk();
+        }
+      } else if (admittedSourceFile) {
+        loadedFileKeyRef.current = undefined;
+        setAdmittedSourceFile(undefined);
+      }
+    }
+  }, [
+    isDefinitiveDenial,
+    rawInspected,
+    admittedSourceFile,
+    dataUpdatedAt,
+    buffer.reloadFromDisk,
+    buffer.reconcileDiskSnapshot,
+    buffer.isDirty,
+    buffer.markUnsupportedOnDisk,
+  ]);
+
+  useEffect(() => {
+    if (stale && error instanceof WebFileApiError && error.code === 'file_not_found') {
+      buffer.markRemovedOnDisk();
+    }
+  }, [stale, error, buffer.markRemovedOnDisk]);
+
+  // When undo or Discard returns to clean after an unresolved conflict/removal/replacement, sync with disk.
+  useEffect(() => {
+    if (buffer.dirty || !buffer.state.diskDiverged) return;
+    if (rawInspected && !showsSource(rawInspected.preview_kind, 'raw')) {
+      loadedFileKeyRef.current = undefined;
+      setAdmittedSourceFile(undefined);
+      return;
+    }
+    void refetch({ cancelRefetch: false });
+  }, [buffer.dirty, buffer.state.diskDiverged, rawInspected, refetch]);
+
+  // React to same-token hash locator changes without remounting the viewer or losing unsaved edits.
+  const prevLocatorRef = useRef({ lineStart, lineEnd });
+  useLayoutEffect(() => {
+    const previous = prevLocatorRef.current;
+    if (previous.lineStart === lineStart && previous.lineEnd === lineEnd) return;
+    prevLocatorRef.current = { lineStart, lineEnd };
+    if (lineStart) {
+      setMode('raw');
+      if (inspected) {
+        const nextRange = initialSourceRange(inspected, 'raw', lineStart, lineEnd, fileLineCount);
+        setSelection({ file: inspected, range: nextRange, dismissed: false });
+      }
+      setScrollNonce((value) => value + 1);
+    } else if (!buffer.isDirty()) {
+      setMode('preview');
+      setSelection({ file: inspected, range: undefined, dismissed: false });
+    }
+  }, [lineStart, lineEnd, inspected, fileLineCount, buffer.isDirty]);
+
+  const saveBlocked = Boolean(
+    buffer.state.conflict ||
+      replacedByNonSource ||
+      buffer.state.externalNotice === 'unsupported' ||
+      buffer.state.externalNotice === 'removed' ||
+      (stale && error instanceof WebFileApiError && error.code === 'file_not_found'),
+  );
+
+  const handleSave = useCallback(
+    async (overrideExpectedHash?: string): Promise<boolean> => {
+      if (!inspected || !showsSource(inspected.preview_kind, 'raw')) return false;
+      if (!overrideExpectedHash && saveBlocked) return false;
+      const activeToken = inspected.token;
+      return buffer.submitSave(
+        async (content, expectedHash) => {
+          const saved = await saveWebFile(activeToken, {
+            content,
+            expected_hash: expectedHash,
+          });
+          queryClient.setQueryData<WebFileResponse>(queryKey, saved);
+          return { contentHash: saved.content_hash ?? '' };
+        },
+        {
+          overrideExpectedHash,
+          onError: (saveErr) => {
+            if (
+              saveErr instanceof WebFileApiError &&
+              (saveErr.code === 'grant_invalid' || saveErr.code === 'protected_path')
+            ) {
+              setSaveDenial(saveErr);
+              setAdmittedSourceFile(undefined);
+              setDeniedSnapshot(queryClient.getQueryData<WebFileResponse>(queryKey));
+            }
+          },
+        },
+      );
+    },
+    [buffer.submitSave, inspected, queryClient, queryKey, saveBlocked],
+  );
+
+  const handleDiscard = useCallback(() => {
+    const hadDivergence = buffer.state.diskDiverged && !buffer.state.pendingDiskSnapshot;
+    const isNowNonSource = Boolean(rawInspected && !showsSource(rawInspected.preview_kind, 'raw'));
+    buffer.discard();
+    if (isNowNonSource) {
+      loadedFileKeyRef.current = undefined;
+      setAdmittedSourceFile(undefined);
+    } else if (hadDivergence) {
+      void refetch({ cancelRefetch: false });
+    }
+  }, [
+    buffer.discard,
+    buffer.state.diskDiverged,
+    buffer.state.pendingDiskSnapshot,
+    rawInspected,
+    refetch,
+  ]);
+
+  const handleReloadFromDisk = useCallback(async () => {
+    const result = await refetch({ cancelRefetch: false });
+    if (result.isSuccess && showsSource(result.data.preview_kind, 'raw')) {
+      setAdmittedSourceFile(result.data);
+      loadedFileKeyRef.current = `${result.data.path}:${result.data.preview_kind}`;
+      lastAppliedUpdateRef.current = result.dataUpdatedAt;
+      buffer.reloadFromDisk(result.data.text ?? '', result.data.content_hash ?? '');
+    }
+  }, [buffer.reloadFromDisk, refetch]);
+
+  const guardHandler = useMemo(
+    () =>
+      sourceCapable && inspected
+        ? {
+            isDirty: buffer.isDirty,
+            save: () => handleSave(),
+            discard: handleDiscard,
+            label: inspected.name,
+          }
+        : null,
+    [sourceCapable, inspected, buffer.isDirty, handleSave, handleDiscard],
+  );
+  useDirtyGuardRegistration(guardHandler, sourceCapable && buffer.dirty);
+
   // Keep grant retirement subscribed separately from a browser selector's file changes.
   const grant = useMonitorInterest(
     exposed && (inspected?.token || token)
@@ -264,6 +477,7 @@ export function FileViewer({
     revokedToken,
     gitFilesTarget,
     inspecting: fetchStatus !== 'idle',
+    dirty: sourceCapable && buffer.dirty,
     registeredBase,
     browserScope: browserRequest?.scope,
     deny: (deniedToken) => {
@@ -277,17 +491,17 @@ export function FileViewer({
   });
   const connected = useMonitorConnected() && reason !== 'interest_limit';
   const [observed, setObserved] = useState({ tick, active, reconcile: false, generation: 0 });
-  const dirty = tick > 0 && tick !== observed.tick;
+  const dirtyTick = tick > 0 && tick !== observed.tick;
   const reveal = active && !observed.active && !!data;
   const localRead = active && (reveal || observed.reconcile) && !connected && !!data;
-  const reconcile = !dirty && !localRead && (reveal || observed.reconcile);
+  const reconcile = !dirtyTick && !localRead && (reveal || observed.reconcile);
   if (tick !== observed.tick || active !== observed.active || reconcile !== observed.reconcile) {
     // Connected views use the post-admission hint rather than preempting it with an extra read.
     setObserved({
       tick,
       active,
       reconcile,
-      generation: observed.generation + Number(dirty || localRead),
+      generation: observed.generation + Number(dirtyTick || localRead),
     });
   }
   const identity = JSON.stringify(queryKey);
@@ -397,7 +611,6 @@ export function FileViewer({
     setSelection((old) => ({ file: inspected, range: undefined, dismissed: old?.dismissed }));
     setMode(next);
     if (data?.preview_kind !== 'html') return;
-
     // Mount a fresh iframe only after inspection reconciles the file and its grant.
     const refreshId = ++previewRefresh.current;
     setRefreshingPreview(true);
@@ -438,9 +651,24 @@ export function FileViewer({
 
   const editorLine =
     selectedRange?.start ??
-    (loaded && !locatorDismissed
-      ? initialSourceRange(loaded, 'raw', lineStart, lineEnd)?.start
+    (loaded && !locatorDismissed && lineStart
+      ? initialSourceRange(loaded, 'raw', lineStart, lineEnd, fileLineCount)?.start
       : undefined);
+
+  const hasCopyContent = sourceCapable
+    ? buffer.state.currentDoc.length > 0 || buffer.state.format.hasBom
+    : Boolean(inspected?.text);
+
+  const getCopyText = useCallback(() => {
+    if (sourceCapable && buffer.dirty) return buffer.serializeCurrent();
+    return inspected?.text ?? '';
+  }, [sourceCapable, buffer.dirty, buffer.serializeCurrent, inspected?.text]);
+
+  const markdownDraftText =
+    inspected?.preview_kind === 'markdown' && mode === 'preview' && buffer.dirty
+      ? buffer.serializeCurrent()
+      : undefined;
+
   return (
     <ExternalEditorProvider hostUser={inspected?.host_user}>
       <div ref={viewer} className="sf-viewer">
@@ -448,6 +676,15 @@ export function FileViewer({
           copyNotice={copyNotice}
           file={inspected}
           stale={stale}
+          dirty={sourceCapable && buffer.dirty}
+          saving={buffer.state.saving}
+          saveDisabled={saveBlocked}
+          onSave={
+            sourceCapable && (!stale || retainedDirtyOnError) ? () => void handleSave() : undefined
+          }
+          onDiscard={sourceCapable ? handleDiscard : undefined}
+          hasCopyContent={hasCopyContent}
+          getCopyText={getCopyText}
           blameButton={blame.button}
           blameEnabled={blame.enabled}
           blameLoading={blame.loading}
@@ -487,13 +724,35 @@ export function FileViewer({
         />
         <div
           ref={body}
-          className={showFrame ? 'sf-viewer-body sf-viewer-body-frame' : 'sf-viewer-body'}
+          className={
+            showFrame
+              ? 'sf-viewer-body sf-viewer-body-frame'
+              : !refreshingPreview && inspected && showsSource(inspected.preview_kind, mode)
+                ? 'sf-viewer-body sf-viewer-body-code'
+                : 'sf-viewer-body'
+          }
         >
           <FileViewerBody
             file={inspected}
+            sourceDoc={buffer.state.currentDoc}
+            sourceFormat={buffer.state.format}
+            externalSyncVersion={buffer.state.externalSyncVersion}
+            dirty={sourceCapable && buffer.dirty}
+            saving={buffer.state.saving}
+            saveError={buffer.state.saveError}
+            conflict={buffer.state.conflict}
+            externalNotice={buffer.state.externalNotice}
+            markdownDraftText={markdownDraftText}
+            onDocChange={buffer.applyDocChange}
+            onSave={(overrideHash) => void handleSave(overrideHash)}
+            onDiscard={handleDiscard}
+            onReloadFromDisk={() => void handleReloadFromDisk()}
+            onDismissExternalNotice={buffer.dismissExternalNotice}
+            getCopyText={getCopyText}
             frameMounted={showFrame}
             stale={stale}
             blame={blame.blame}
+            blamePaused={blame.paused}
             blameDiagnostic={blame.diagnostic}
             onRetryBlame={blame.retryBlame}
             generation={observed.generation}

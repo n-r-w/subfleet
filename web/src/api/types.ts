@@ -124,18 +124,22 @@ export type Resolution = components['schemas']['WebResolution'];
 export type Receipt = components['schemas']['WebReceipt'];
 export type Action = components['schemas']['WebAction'];
 export type Changes = components['schemas']['WebChanges'];
+/** Layer-exact bounded diff response returned directly by GET .../diff. */
 export type Diff = components['schemas']['WebDiff'];
-/** Before and after content for a versioned diff section. */
-export type DiffContents = components['schemas']['WebDiffContents'];
-/** Concrete patch section eligible for a content read. */
-export type DiffContentSection = components['schemas']['WebGitDiffContentSection'];
-/** Patch body and the server version that binds its content reads. */
-export type DiffResult = {
-  /** Requested patch. */
-  diff: Diff;
-  /** Opaque patch version. */
-  version: string;
-};
+/** One bounded comparison section inside a WebDiff response. */
+export type WebDiffSection = components['schemas']['WebDiffSection'];
+/** Rendering category for a diff section. */
+export type WebDiffSectionKind = components['schemas']['WebDiffSectionKind'];
+/** Concrete comparison layer represented by a diff section. */
+export type WebDiffSectionLayer = components['schemas']['WebDiffSectionLayer'];
+/** Request body for conditional atomic save of a working-tree file from DiffView. */
+export type WebDiffFileSaveRequest = components['schemas']['WebDiffFileSaveRequest'];
+/** Verification metadata returned after saving a working-tree diff file. */
+export type WebDiffFileSaveResponse = components['schemas']['WebDiffFileSaveResponse'];
+/** Request body for conditional atomic save of an authorized file grant. */
+export type WebFileSaveRequest = components['schemas']['WebFileSaveRequest'];
+/** Conflict response returned when the file on disk changed before save. */
+export type WebFileConflictError = components['schemas']['WebFileConflictError'];
 export type ReviewError = components['schemas']['WebReviewError'];
 /** File or directory suggested by composer completion. */
 export type MentionItem = components['schemas']['WebMentionItem'];

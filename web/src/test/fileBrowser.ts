@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { FileBrowserEntry, WebFileResponse } from '../api/types';
 import { browse, detail, page } from './shell';
@@ -56,8 +56,23 @@ export async function switchMode(mode: 'Project' | 'File system') {
   fireEvent.click(await row(mode === 'Project' ? 'File system' : 'Project'));
   fireEvent.click(await screen.findByRole('menuitem', { name: mode }));
 }
+// Finds a visible CodeMirror line-number gutter element in the inspectable source view.
+export function queryLine(number: number): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement')).find(
+      (el) => el.style.visibility !== 'hidden' && el.textContent?.trim() === String(number),
+    ) ?? null
+  );
+}
+
 // Selects an original file line in the inspectable source view.
-export const line = (number: number) => screen.findByRole('button', { name: `Line ${number}` });
+export async function line(number: number): Promise<HTMLElement> {
+  return waitFor(() => {
+    const found = queryLine(number);
+    if (!found) throw new Error(`Line ${number} gutter element not found`);
+    return found;
+  });
+}
 
 // Mounts the production Workbench, replacing only the daemon transport.
 export function openWorkbench({

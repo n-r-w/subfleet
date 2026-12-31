@@ -1,12 +1,19 @@
-import { Button, Spin } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
+import type { Text } from '@codemirror/state';
+import { App as AntApp, Button, Spin } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileBlameResponse, WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { Markdown } from '../../markdown/Markdown';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
-import { BlameErrorBar } from './BlamePopover';
-import { CodeViewer, type LineRange } from './CodeViewer';
+import { type CodeSourceHandle, CodeSourceSurface } from '../codeeditor/CodeSourceSurface';
+import { EditorNotices } from '../codeeditor/EditorNotices';
+import type { LineRange, TextFormat } from '../codeeditor/textFormat';
+import type { ExternalDiskNotice, SaveConflict } from '../codeeditor/useDocumentBuffer';
+import { useCopyText } from '../ui/useCopyText';
+import { BlameErrorBar, BlamePopover } from './BlamePopover';
+import { type BlameLineEntry, createBlameGutterExtension, indexFileBlame } from './blameGutter';
 import { Download, formatSize } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
@@ -20,12 +27,29 @@ const staleLabel = 'File is out of date';
 /** Explicit stale inspection recovery. */
 const refreshLabel = 'Refresh';
 
+/** File-viewer-specific inline notice labels (removal, unsupported replacement, blame pause, HTML preview). */
+const fileNoticeLabels = {
+  reloadFromDisk: 'Reload from disk',
+  copyContents: 'Copy contents',
+  copiedContents: 'Copied file contents',
+  discard: 'Discard',
+  removedOnDisk: 'File was removed on disk.',
+  unsupportedOnDisk:
+    'File on disk changed to a non-text or oversized file and can no longer be saved here.',
+  blamePaused: 'Git blame paused while editing. Save or discard changes to refresh.',
+  blamePausedConflict: 'Git blame paused until conflict is resolved.',
+  htmlPreviewUnsaved: 'Preview shows the last saved HTML. Save changes to update preview.',
+  blameDetailsButton: (line: number) => `Git blame details (Line ${line})`,
+};
+
 // Titles for the inspection and browser-open failure categories.
-const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
+const errorTitles: Record<WebFileErrorCode | 'conflict' | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',
   file_not_found: 'File not found on the host',
   permission_denied: 'Permission denied on the host',
+  protected_path: 'Protected path on the host',
   non_regular_file: 'Not a regular file',
+  payload_too_large: 'File exceeds size limit',
   internal_error: openFailureTitle,
   unknown_task: 'Chat not found',
   unknown_project: 'Project not found',
@@ -33,6 +57,7 @@ const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   no_working_directory: 'No working directory',
   missing_directory: 'Working directory not found',
   stale_checkout: 'Checkout changed',
+  conflict: 'File changed on disk',
   unreachable: 'Daemon unreachable',
 };
 
@@ -43,12 +68,44 @@ const previewSpinnerDelay = 150;
 interface BodyProps {
   // Previously or currently inspected file.
   file?: WebFileResponse;
+  /** Live logical LF CodeMirror Text snapshot owned by FileViewer's document buffer. */
+  sourceDoc: Text;
+  /** Disk encoding metadata preserved for saving and copying. */
+  sourceFormat: TextFormat;
+  /** Monotonic counter forcing non-undoable external sync in the mounted CM6 editor. */
+  externalSyncVersion: number;
+  /** Whether the local source buffer differs from the last loaded/saved snapshot. */
+  dirty: boolean;
+  /** Whether a save request is currently in flight. */
+  saving: boolean;
+  /** Recoverable non-conflict save failure diagnostic. */
+  saveError?: string;
+  /** 409 save conflict requiring Reload or confirmed Overwrite. */
+  conflict?: SaveConflict;
+  /** External disk change or removal notice raised while dirty. */
+  externalNotice?: ExternalDiskNotice;
+  /** Optional serialized draft text passed to Markdown Preview while dirty. */
+  markdownDraftText?: string;
+  /** Called with updated CM6 Text when the user edits source in place. */
+  onDocChange: (doc: Text) => void;
+  /** Triggers conditional atomic save (optionally overriding expected_hash on confirmed overwrite). */
+  onSave: (overrideExpectedHash?: string) => void;
+  /** Discards local unsaved edits back to the saved snapshot. */
+  onDiscard: () => void;
+  /** Reloads authoritative disk contents, replacing the local buffer. */
+  onReloadFromDisk: () => void;
+  /** Dismisses the external-change notice when keeping local edits. */
+  onDismissExternalNotice: () => void;
+  /** Serializes current live draft text for clipboard copy when removed on disk. */
+  getCopyText: () => string;
   /** Whether the last successful file is no longer available. */
   stale?: boolean;
   /** An interactive document survives source changes even when the new source is no longer HTML. */
   frameMounted: boolean;
-  /** Attribution for the exact displayed source snapshot. */
+  /** Attribution for the exact displayed clean source snapshot. */
   blame?: WebFileBlameResponse;
+  /** True while active Git blame is paused due to unsaved local edits. */
+  blamePaused?: boolean;
   /** Complete diagnostic for an attribution-only failure. */
   blameDiagnostic?: string;
   /** Retries the attribution without re-opening source. */
@@ -90,12 +147,15 @@ interface BodyProps {
 // Renders the file's Markdown with navigation limited to its currently available grants.
 function MarkdownPreview({
   file,
+  draftText,
   onNavigateFile,
   registeredBase,
-}: { /** Document whose granted links can be followed. */ file: WebFileResponse } & Pick<
-  BodyProps,
-  'onNavigateFile' | 'registeredBase'
->) {
+}: {
+  /** Document whose granted links can be followed. */
+  file: WebFileResponse;
+  /** Live draft text when viewing Preview with unsaved edits. */
+  draftText?: string;
+} & Pick<BodyProps, 'onNavigateFile' | 'registeredBase'>) {
   const available = useAvailableFiles(file.file_links);
   const ref = useRef<HTMLDivElement>(null);
   const links = useMemo(
@@ -125,7 +185,7 @@ function MarkdownPreview({
   }, [onNavigateFile, file.file_links]);
   return (
     <Markdown
-      text={file.text ?? ''}
+      text={draftText ?? file.text ?? ''}
       className="sf-file-markdown"
       fileLinks={links}
       registeredBase={registeredBase}
@@ -163,13 +223,245 @@ function ImagePreview({
   );
 }
 
+/** Renders shared editor banners plus file-only notices across Raw, Markdown Preview, and HTML Preview. */
+function FileEditorNotices({
+  conflict,
+  saveError,
+  externalNotice,
+  dirty,
+  saving,
+  sourceFormat,
+  showBlamePaused,
+  showHtmlUnsaved,
+  onSave,
+  onDiscard,
+  onReloadFromDisk,
+  onDismissExternalNotice,
+  getCopyText,
+  copyNotice,
+}: Pick<
+  BodyProps,
+  | 'conflict'
+  | 'saveError'
+  | 'externalNotice'
+  | 'dirty'
+  | 'saving'
+  | 'sourceFormat'
+  | 'onSave'
+  | 'onDiscard'
+  | 'onReloadFromDisk'
+  | 'onDismissExternalNotice'
+  | 'getCopyText'
+  | 'copyNotice'
+> & {
+  /** True while active Git blame is paused during editing in source mode. */
+  showBlamePaused?: boolean;
+  /** True while HTML Preview is displayed with unsaved edits in the buffer. */
+  showHtmlUnsaved?: boolean;
+}) {
+  const { message } = AntApp.useApp();
+  const { copy, manualDialog } = useCopyText();
+
+  async function handleCopyDraft() {
+    if (await copy(getCopyText())) {
+      void message.success({ key: copyNotice, content: fileNoticeLabels.copiedContents });
+    }
+  }
+
+  return (
+    <>
+      {manualDialog}
+      <EditorNotices
+        conflict={conflict}
+        saveError={saveError}
+        externalNotice={externalNotice}
+        dirty={dirty}
+        saving={saving}
+        format={sourceFormat}
+        reloadLabel={fileNoticeLabels.reloadFromDisk}
+        onSave={onSave}
+        onReload={onReloadFromDisk}
+        onDismissExternalNotice={onDismissExternalNotice}
+      />
+      {(externalNotice === 'removed' || externalNotice === 'unsupported') && (
+        <div className="sf-editor-banner" data-tone="warning" role="alert">
+          <div className="sf-editor-banner-main">
+            <WarningOutlined aria-hidden />
+            <span>
+              {externalNotice === 'unsupported'
+                ? fileNoticeLabels.unsupportedOnDisk
+                : fileNoticeLabels.removedOnDisk}
+            </span>
+          </div>
+          <div className="sf-editor-banner-actions">
+            <Button size="small" onClick={() => void handleCopyDraft()}>
+              {fileNoticeLabels.copyContents}
+            </Button>
+            <Button size="small" danger onClick={onDiscard}>
+              {fileNoticeLabels.discard}
+            </Button>
+          </div>
+        </div>
+      )}
+      {showBlamePaused && (
+        <div className="sf-editor-banner" role="status">
+          <div className="sf-editor-banner-main">
+            <InfoCircleOutlined aria-hidden />
+            <span>
+              {conflict ? fileNoticeLabels.blamePausedConflict : fileNoticeLabels.blamePaused}
+            </span>
+          </div>
+        </div>
+      )}
+      {showHtmlUnsaved && (
+        <div className="sf-editor-banner" data-tone="warning" role="status">
+          <div className="sf-editor-banner-main">
+            <InfoCircleOutlined aria-hidden />
+            <span>{fileNoticeLabels.htmlPreviewUnsaved}</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Coordinates native CM6 Git blame gutter, accessible current-line trigger, and BlamePopover. */
+function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
+  const {
+    file,
+    sourceDoc,
+    sourceFormat,
+    externalSyncVersion,
+    stale,
+    blame,
+    blameDiagnostic,
+    onRetryBlame,
+    selectedRange,
+    copyNotice,
+    highlightLocator,
+    onSelectRange,
+    lineStart,
+    lineEnd,
+    scrollNonce,
+    registeredBase,
+    onDocChange,
+    onSave,
+  } = props;
+  const sourceHandleRef = useRef<CodeSourceHandle | null>(null);
+  const a11yTriggerRef = useRef<HTMLButtonElement>(null);
+  const [activeLine, setActiveLine] = useState(lineStart ?? 1);
+  const [blamePopup, setBlamePopup] = useState<{
+    entry: BlameLineEntry;
+    origin: HTMLElement;
+    point?: { left: number; top: number };
+    blameRef: WebFileBlameResponse;
+  } | null>(null);
+
+  const blameIndex = useMemo(() => (blame ? indexFileBlame(blame) : undefined), [blame]);
+  const openPopup = blame && blamePopup?.blameRef === blame ? blamePopup : null;
+  if (blamePopup && !openPopup) setBlamePopup(null);
+
+  const handleSelectBlameLine = useCallback(
+    (entry: BlameLineEntry, target: HTMLElement) => {
+      if (!blame) return;
+      const rect = target.getBoundingClientRect();
+      setBlamePopup((current) =>
+        current && current.blameRef === blame && current.entry.line === entry.line
+          ? null
+          : {
+              entry,
+              origin: target,
+              point: rect.width || rect.height ? { left: rect.right, top: rect.bottom } : undefined,
+              blameRef: blame,
+            },
+      );
+    },
+    [blame],
+  );
+
+  const blameExtensions = useMemo(
+    () =>
+      blameIndex
+        ? [
+            createBlameGutterExtension({
+              index: blameIndex,
+              activeBlock: openPopup ? openPopup.entry.blockIndex : null,
+              onSelectLine: handleSelectBlameLine,
+            }),
+          ]
+        : undefined,
+    [blameIndex, openPopup, handleSelectBlameLine],
+  );
+
+  const currentLineEntry = blameIndex?.lineAt(activeLine);
+
+  return (
+    <>
+      {blameDiagnostic !== undefined && (
+        <BlameErrorBar diagnostic={blameDiagnostic} onRetry={onRetryBlame} />
+      )}
+      {currentLineEntry && (
+        <div className="sf-blame-a11y-bar">
+          <button
+            ref={a11yTriggerRef}
+            type="button"
+            className="sf-blame-a11y-trigger"
+            onClick={(event) => handleSelectBlameLine(currentLineEntry, event.currentTarget)}
+          >
+            {fileNoticeLabels.blameDetailsButton(currentLineEntry.line)}
+          </button>
+        </div>
+      )}
+      <CodeSourceSurface
+        doc={sourceDoc}
+        externalSyncVersion={externalSyncVersion}
+        eol={sourceFormat.eol}
+        language={file.preview_kind === 'markdown' ? 'markdown' : file.language}
+        filename={file.name}
+        editable={!stale}
+        selectedRange={selectedRange}
+        highlightLocator={highlightLocator}
+        lineStart={lineStart}
+        lineEnd={lineEnd}
+        scrollNonce={scrollNonce}
+        reference={{ absPath: file.path, baseDir: registeredBase }}
+        copyNotice={copyNotice}
+        extensions={blameExtensions}
+        className={blameIndex ? 'sf-cm-has-blame' : undefined}
+        onDocChange={onDocChange}
+        onSave={() => onSave()}
+        onSelectRange={onSelectRange}
+        onActiveLineChange={setActiveLine}
+        handleRef={sourceHandleRef}
+      />
+      {openPopup && (
+        <BlamePopover
+          commit={openPopup.entry.commit}
+          line={openPopup.entry.line}
+          origin={openPopup.origin}
+          point={openPopup.point}
+          fallbackFocus={() => {
+            if (a11yTriggerRef.current?.isConnected) {
+              a11yTriggerRef.current.focus({ preventScroll: true });
+            } else {
+              sourceHandleRef.current?.focus();
+            }
+          }}
+          copyNotice={copyNotice}
+          onClose={() => setBlamePopup(null)}
+        />
+      )}
+    </>
+  );
+}
+
 // Displays the applicable preview, raw source, or inspection fallback.
 export function FileViewerBody(props: BodyProps) {
   const { file, error, stale, isBrowserOpen, onRetry } = props;
   if (!error || (stale && file))
     return (
       <>
-        {stale && (
+        {stale && !props.externalNotice && (
           <div
             className="sf-html-preview-actions"
             role="alert"
@@ -210,30 +502,23 @@ export function FileViewerBody(props: BodyProps) {
 }
 
 /** Renders the last authorized file snapshot. */
-function FileContent({
-  file,
-  blame,
-  blameDiagnostic,
-  onRetryBlame,
-  generation,
-  mediaRevision,
-  inspectFrame,
-  frameMounted,
-  stale,
-  isBrowserOpen,
-  selectedRange,
-  copyNotice,
-  highlightLocator,
-  onSelectRange,
-  mode,
-  refreshingPreview,
-  lineStart,
-  lineEnd,
-  scrollNonce,
-  onDownloadFailure,
-  onNavigateFile,
-  registeredBase,
-}: BodyProps) {
+function FileContent(props: BodyProps) {
+  const {
+    file,
+    generation,
+    mediaRevision,
+    inspectFrame,
+    frameMounted,
+    stale,
+    isBrowserOpen,
+    mode,
+    refreshingPreview,
+    onDownloadFailure,
+    onNavigateFile,
+    registeredBase,
+    dirty,
+    markdownDraftText,
+  } = props;
   if (!file)
     return (
       <div className="sf-empty-pad">
@@ -241,49 +526,42 @@ function FileContent({
       </div>
     );
   const kind = file.preview_kind;
-  if ((frameMounted || kind === 'html') && mode === 'preview') {
+  const isHtmlPreview = (frameMounted || kind === 'html') && mode === 'preview';
+  if (isHtmlPreview && refreshingPreview) {
     // Do not fetch a frame using the old grant while inspection is pending.
-    return refreshingPreview ? (
+    return (
       <div className="sf-empty-pad">
         <Spin delay={previewSpinnerDelay} />
       </div>
-    ) : (
-      <HtmlPreviewFrame
-        file={file}
-        generation={generation}
-        stale={!!stale}
-        inspect={inspectFrame}
-      />
     );
   }
-  if (kind === 'markdown' && mode === 'preview') {
-    return (
-      <MarkdownPreview
-        file={file}
-        onNavigateFile={onNavigateFile}
-        registeredBase={registeredBase}
-      />
-    );
-  }
-  if (showsSource(kind, mode)) {
+  const isMarkdownPreview = !isHtmlPreview && kind === 'markdown' && mode === 'preview';
+  const isSource = !isHtmlPreview && !isMarkdownPreview && showsSource(kind, mode);
+  if (isHtmlPreview || isMarkdownPreview || isSource) {
     return (
       <>
-        {blameDiagnostic !== undefined && (
-          <BlameErrorBar diagnostic={blameDiagnostic} onRetry={onRetryBlame} />
-        )}
-        <CodeViewer
-          text={file.text ?? ''}
-          language={kind === 'markdown' ? 'markdown' : file.language}
-          lineStart={lineStart}
-          lineEnd={lineEnd}
-          scrollNonce={scrollNonce}
-          highlightLocator={highlightLocator}
-          selectedRange={selectedRange}
-          reference={{ absPath: file.path, baseDir: registeredBase }}
-          copyNotice={copyNotice}
-          onSelectRange={file.text ? onSelectRange : undefined}
-          blame={blame}
+        <FileEditorNotices
+          {...props}
+          showBlamePaused={isSource && props.blamePaused}
+          showHtmlUnsaved={isHtmlPreview && dirty}
         />
+        {isHtmlPreview ? (
+          <HtmlPreviewFrame
+            file={file}
+            generation={generation}
+            stale={!!stale}
+            inspect={inspectFrame}
+          />
+        ) : isMarkdownPreview ? (
+          <MarkdownPreview
+            file={file}
+            draftText={dirty ? markdownDraftText : undefined}
+            onNavigateFile={onNavigateFile}
+            registeredBase={registeredBase}
+          />
+        ) : (
+          <SourceEditorWithBlame {...props} file={file} />
+        )}
       </>
     );
   }

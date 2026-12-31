@@ -25,23 +25,60 @@ function installCheckout(
     if (url.pathname.endsWith('/changes')) return Response.json(checkout);
     if (url.pathname.endsWith('/diff')) {
       reads.push(url);
-      return Response.json(
-        {
-          file: {
-            path: url.searchParams.get('path'),
-            preview: 'text',
-            index: { status: '' },
-            worktree: { status: '' },
-          },
-          index: 'staged only patch',
-          worktree: 'working copy patch',
-          committed: ['commit', 'committed'].includes(url.searchParams.get('layer') ?? '')
-            ? 'example patch'
-            : undefined,
-          committed_layer: { status: 'A', lines: { added: 5, removed: 0 } },
+      const reqLayer = url.searchParams.get('layer') ?? 'local';
+      const reqPath = url.searchParams.get('path') ?? '';
+      const sections =
+        reqLayer === 'staged'
+          ? [
+              {
+                section: 'staged',
+                kind: 'metadata',
+                editable: false,
+                plain_patch: 'staged only patch',
+              },
+            ]
+          : reqLayer === 'unstaged'
+            ? [
+                {
+                  section: 'unstaged',
+                  kind: 'metadata',
+                  editable: false,
+                  plain_patch: 'working copy patch',
+                },
+              ]
+            : reqLayer === 'commit' || reqLayer === 'committed'
+              ? [
+                  {
+                    section: reqLayer,
+                    kind: 'metadata',
+                    editable: false,
+                    plain_patch: 'example patch',
+                  },
+                ]
+              : [
+                  {
+                    section: 'staged',
+                    kind: 'metadata',
+                    editable: false,
+                    plain_patch: 'staged only patch',
+                  },
+                  {
+                    section: 'unstaged',
+                    kind: 'metadata',
+                    editable: false,
+                    plain_patch: 'working copy patch',
+                  },
+                ];
+      return Response.json({
+        file: {
+          path: reqPath,
+          preview: 'text',
+          index: { status: '' },
+          worktree: { status: '' },
         },
-        { headers: { 'Subfleet-Patch-Version': 'fixture-version' } },
-      );
+        sections,
+        committed_layer: { status: 'A', lines: { added: 5, removed: 0 } },
+      });
     }
     if (url.pathname.includes('/git/') && init?.method === 'POST') {
       requests.push({

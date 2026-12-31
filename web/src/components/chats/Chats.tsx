@@ -3,6 +3,7 @@ import { App as AntApp, Button, Spin } from 'antd';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { useChatCheckout } from '../../state/useChatCheckout';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
@@ -323,12 +324,15 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     }),
     [copyPath, copyReference, lifecycle, onNewChat],
   );
+  const { confirmNavigation } = useDirtyGuard();
   const selectTask = useCallback(
     (taskId: string) => {
-      void navigate(taskDestination(taskId, routeSearch));
-      onSelect?.();
+      confirmNavigation(() => {
+        void navigate(taskDestination(taskId, routeSearch));
+        onSelect?.();
+      });
     },
-    [navigate, routeSearch, onSelect],
+    [confirmNavigation, navigate, routeSearch, onSelect],
   );
   const {
     list,

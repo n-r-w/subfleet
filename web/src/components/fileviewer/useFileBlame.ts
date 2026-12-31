@@ -5,8 +5,8 @@ import type { WebFileResponse, WorkspaceTarget } from '../../api/types';
 import { fileBlameKey, fileBlameStatusKey } from '../../state/fileQueries';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
+import { countSourceLines } from '../codeeditor/textFormat';
 import { belongsToFilesCheckout, blameButtonState } from './blame';
-import { countSourceLines } from './highlight';
 import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
 
@@ -33,6 +33,8 @@ interface FileBlameOptions {
   gitFilesTarget?: WorkspaceTarget;
   /** Whether the owning file inspection is still reading. */
   inspecting: boolean;
+  /** True while the local source buffer has unsaved edits; pauses active blame until clean. */
+  dirty?: boolean;
   /** Path resolution rules for a browser open. */
   browserScope?: 'project' | 'host';
   /** Known checkout directory for other granted paths. */
@@ -53,6 +55,7 @@ export function useFileBlame({
   revokedToken,
   gitFilesTarget,
   inspecting,
+  dirty = false,
   browserScope,
   registeredBase,
   reinspect,
@@ -123,8 +126,14 @@ export function useFileBlame({
     status: status.isError ? undefined : status.data?.status,
   });
   const waitingForStatus = (status.isPending && !statusBlocked) || toggle?.rechecking;
+  const paused = enabled && dirty && canProbe;
   const canBlame =
-    canProbe && enabled && !waitingForStatus && button !== 'hidden' && button.kind === 'enabled';
+    canProbe &&
+    enabled &&
+    !dirty &&
+    !waitingForStatus &&
+    button !== 'hidden' &&
+    button.kind === 'enabled';
   const query = useQuery({
     queryKey: blameKey,
     enabled: canBlame && !blameBlocked,
@@ -183,18 +192,32 @@ export function useFileBlame({
     if (!availability) return;
     const previous = lastHeadOIDRef.current;
     lastHeadOIDRef.current = { token, hash, oid: head };
-    if (
-      canBlame &&
-      hasBlame &&
-      head &&
+    const headChanged =
+      Boolean(head) &&
       previous?.token === token &&
       previous.hash === hash &&
       previous.oid !== head &&
-      (previous.oid || query.data)
-    ) {
+      Boolean(previous.oid || query.data);
+    if (!headChanged) return;
+    if (canBlame && hasBlame) {
       setHeadRefresh((prior) => ({ key: snapshotKey, generation: (prior?.generation ?? 0) + 1 }));
+    } else if (!canBlame && enabled) {
+      // Evict stale cached attribution while paused so undo or discard fetches fresh blame for the new HEAD.
+      client.removeQueries({ queryKey: blameKey, exact: true });
     }
-  }, [availability, canBlame, hasBlame, head, hash, query.data, snapshotKey, token]);
+  }, [
+    availability,
+    blameKey,
+    canBlame,
+    client,
+    enabled,
+    hasBlame,
+    head,
+    hash,
+    query.data,
+    snapshotKey,
+    token,
+  ]);
   useMonitorRead(
     snapshotKey,
     headRefresh?.key === snapshotKey ? headRefresh.generation : 0,
@@ -302,14 +325,16 @@ export function useFileBlame({
   return {
     button,
     enabled,
+    paused,
     loading:
       canProbe &&
       enabled &&
+      !dirty &&
       !blame &&
       !diagnostic &&
       (!!waitingForStatus || query.isFetching || mismatchedHash),
-    blame,
-    diagnostic,
+    blame: dirty ? undefined : blame,
+    diagnostic: dirty ? undefined : diagnostic,
     retryBlame,
     toggleBlame,
   };

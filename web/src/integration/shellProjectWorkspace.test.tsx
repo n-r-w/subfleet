@@ -80,9 +80,19 @@ function daemon(
       });
     if (url.pathname.endsWith('/diff'))
       return Response.json({
-        root: cwd,
         file: change,
-        worktree: '--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old\n+new\n',
+        sections: [
+          {
+            section: 'unstaged',
+            kind: 'text',
+            editable: true,
+            old_name: 'guide.md',
+            new_name: 'guide.md',
+            old_content: 'old\n',
+            new_content: 'new\n',
+            content_hash: 'h1',
+          },
+        ],
       });
     if (url.pathname.endsWith('/terminals'))
       return Response.json({

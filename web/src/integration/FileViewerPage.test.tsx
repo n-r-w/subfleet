@@ -75,7 +75,11 @@ describe('standalone viewer', () => {
     );
     expect(location.pathname).toBe('/files/grant');
     // Act and assert: the selected-line menu uses the same standalone host and line.
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Line 2' }), { button: 2 });
+    const line2Gutter = Array.from(
+      document.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement'),
+    ).find((el) => el.style.visibility !== 'hidden' && el.textContent?.trim() === '2');
+    if (!line2Gutter) throw new Error('Expected line 2 gutter element');
+    fireEvent.contextMenu(line2Gutter, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in VS Code' }));
     expect(clicked).toHaveBeenCalledTimes(2);
     expect(clicked.mock.contexts.at(-1)).toHaveAttribute(
@@ -122,7 +126,7 @@ describe('standalone viewer', () => {
     fireEvent.click(copyButton);
     expect(writeText).toHaveBeenCalledWith(file.text);
     fireEvent.click(screen.getByText('Raw'));
-    expect(screen.getAllByRole('row')).toHaveLength(4);
+    expect(screen.getByRole('textbox').querySelectorAll('.cm-line')).toHaveLength(4);
     expect(screen.getByRole('button', { name: 'Copy file contents' })).toBe(copyButton);
     fireEvent.click(copyButton);
     expect(writeText).toHaveBeenLastCalledWith(file.text);
@@ -169,7 +173,9 @@ describe('standalone viewer', () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const text = 'before\r\n  alpha\r\n\rbeta\nafter\n';
     open(Response.json({ ...file, preview_kind: 'text', text }), '#L2-L4');
-    const source = await screen.findByRole('cell', { name: 'alpha' });
+    const textbox = await screen.findByRole('textbox');
+    const source = textbox.querySelectorAll<HTMLElement>('.cm-line')[1];
+    if (!source) throw new Error('Expected second CM6 line');
     const node = source.firstChild as Text;
     const range = document.createRange();
     range.setStart(node, 2);
@@ -187,7 +193,7 @@ describe('standalone viewer', () => {
     expect(screen.getByRole('button', { name: 'L2-4' })).toBeVisible();
     expect(screen.queryByRole('menu')).toBeNull();
 
-    // Act elsewhere in the source cell.
+    // Act elsewhere in the source line.
     expect(fireEvent.contextMenu(source, { button: 2, clientX: 45, clientY: 15 })).toBe(false);
     // Assert only the absolute reference is eligible.
     const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute line reference' });
@@ -198,11 +204,14 @@ describe('standalone viewer', () => {
     expect(writeText).toHaveBeenLastCalledWith(`${file.path}#L2-L4`);
 
     // Act through the gutter with clipboard access denied.
-    const gutter = screen.getByRole('button', { name: 'Line 2' });
+    const gutter = Array.from(
+      document.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement'),
+    ).find((el) => el.style.visibility !== 'hidden' && el.textContent?.trim() === '2');
+    if (!gutter) throw new Error('Expected line 2 gutter element');
     fireEvent.contextMenu(gutter, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
     // Assert the fallback retains complete lines after menu dismissal.
-    expect(writeText).toHaveBeenLastCalledWith('  alpha\r\n\rbeta');
+    expect(writeText).toHaveBeenLastCalledWith('  alpha\n\nbeta');
     const field = await screen.findByRole('textbox', { name: 'Text to copy' });
     expect(field).toHaveValue('  alpha\n\nbeta');
   });
@@ -241,7 +250,9 @@ describe('standalone viewer', () => {
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(
       '/files/next?base=%2Ftmp#L1-L2',
     );
-    expect(screen.getAllByRole('row')[1]).toHaveClass('sf-line-target');
+    expect(screen.getByRole('textbox').querySelectorAll('.cm-line')[1]).toHaveClass(
+      'sf-line-target',
+    );
     window.history.back();
     expect(await screen.findByRole('link', { name: 'next' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/files/grant');
@@ -249,98 +260,55 @@ describe('standalone viewer', () => {
   });
 
   it('opens line locators in raw mode and jumps back from preview on demand', async () => {
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
     open(Response.json(file), '#L2-L3');
-    const rows = await screen.findAllByRole('row');
+    const textbox = await screen.findByRole('textbox');
+    const lines = [...textbox.querySelectorAll('.cm-line')];
     expect(screen.queryByRole('navigation')).toBeNull();
-    expect(rows.map((row) => row.classList.contains('sf-line-target'))).toEqual([
+    expect(lines.map((row) => row.classList.contains('sf-line-target'))).toEqual([
       false,
       true,
       true,
       false,
     ]);
-    expect(scroll.mock.instances.at(-1)).toBe(rows[1]);
     expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull();
     fireEvent.click(screen.getByText('Preview'));
     expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();
-    scroll.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'L2-3' }));
-    expect(scroll.mock.instances.at(-1)).toBe(screen.getAllByRole('row')[1]);
-    fireEvent.click(screen.getByRole('button', { name: 'L2-3' }));
-    expect(scroll).toHaveBeenCalledTimes(2);
+    const rawLines = [...screen.getByRole('textbox').querySelectorAll('.cm-line')];
+    expect(rawLines[1]).toHaveClass('sf-line-target');
+    expect(rawLines[2]).toHaveClass('sf-line-target');
     window.history.pushState({}, '', '/files/grant');
     fireEvent(window, new PopStateEvent('popstate'));
     expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
   });
 
-  it('pages dense source around an absolute line target and jumps back to it', async () => {
-    // Arrange a late target with more than a page on either side.
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
-    const text = Array.from({ length: 7200 }, (_, i) => String(i + 1)).join('\n');
-    const rows = () => [...document.querySelectorAll('tbody tr')];
-    const numbers = () => rows().map((row) => Number(row.querySelector('th')?.textContent));
+  it('renders dense source continuously without pagination and recovers on download refresh', async () => {
+    // Arrange a 5,000-line file opened at a deep line range without manual pagination.
+    const text = Array.from({ length: 5000 }, (_, i) => `row-${i + 1}`).join('\n');
+    const { fetcher } = open(
+      Response.json({ ...file, preview_kind: 'text', text }),
+      '#L4201–L4202',
+    );
 
-    // Act by opening the standalone route at the line range.
-    open(Response.json({ ...file, preview_kind: 'text', text }), '#L5001–L5002');
-    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
-
-    // Assert a bounded window with the correct absolute source and highlight.
-    expect(rows().length).toBeLessThanOrEqual(2000);
-    expect(numbers()).toEqual(Array.from({ length: 2000 }, (_, i) => i + 4001));
-    const target = () => document.querySelectorAll('.sf-line-target');
-    expect([...target()].map((row) => row.querySelector('td')?.textContent)).toEqual([
-      '5001',
-      '5002',
-    ]);
-    expect(scroll.mock.instances.at(-1)).toBe(target()[0]);
-
-    // Act and assert adjacent pages have no gaps, including the partial final page.
-    const next = screen.getByRole('button', { name: 'Next' });
-    const previous = screen.getByRole('button', { name: 'Previous' });
-    fireEvent.click(next);
-    expect(numbers()).toEqual(Array.from({ length: 1200 }, (_, i) => i + 6001));
-    expect(next).toBeDisabled();
-    fireEvent.click(previous);
-    expect(numbers()[0]).toBe(4001);
-    fireEvent.click(previous);
-    expect(numbers().at(-1)).toBe(4000);
-    expect(target()).toHaveLength(0);
-
-    // Act and assert jumping restores and scrolls the target into view.
-    scroll.mockClear();
-    fireEvent.click(screen.getByTitle('Jump to line'));
-    expect(target()).toHaveLength(2);
-    expect(scroll.mock.instances.at(-1)).toBe(target()[0]);
-  });
-
-  it('displays the whole shorter source when a failed download probe refreshes a paged file', async () => {
-    // Arrange a file just over the page limit without a locator.
-    const source = { ...file, preview_kind: 'text', text: 'line\n'.repeat(2001) };
-    const { fetcher } = open(Response.json(source));
-    const next = await screen.findByRole('button', { name: 'Next' });
-    const rows = document.querySelectorAll('tbody th');
-    expect(rows[0]?.textContent).toBe('1');
-    expect(rows[rows.length - 1]?.textContent).toBe('2000');
-    fireEvent.click(next);
-    expect(document.querySelectorAll('tbody th')).toHaveLength(1);
-    expect(document.querySelector('th')?.textContent).toBe('2001');
-    expect(next).toBeDisabled();
+    // Assert the line chip reflects the deep locator with zero manual pagination buttons.
+    expect(await screen.findByRole('button', { name: 'L4201-4202' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
 
     // Act on a failed HEAD after the file was truncated.
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     fetcher
       .mockRejectedValueOnce(new TypeError('offline'))
-      .mockResolvedValueOnce(Response.json({ ...source, text: 'short' }));
+      .mockResolvedValueOnce(Response.json({ ...file, preview_kind: 'text', text: 'short' }));
     fireEvent.click(screen.getByRole('link', { name: 'Download' }));
 
-    // Assert the refreshed small file has no stale page offset or controls.
-    expect(await screen.findByText('short')).toBeInTheDocument();
+    // Assert the refreshed short file replaces the document and resumes native download.
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('short'));
     expect(click).toHaveBeenCalledTimes(1);
     expect(click.mock.instances[0]).toHaveAttribute(
       'href',
       '/api/v1/web/files/grant/content?download=true',
     );
-    expect(screen.queryByRole('navigation')).toBeNull();
   });
 
   // HTML opens as an isolated frame, with direct rendered navigation and raw copy.
@@ -370,7 +338,7 @@ describe('standalone viewer', () => {
 
     // Assert switching to Raw uses the inspected source without fetching again.
     expect(frame).not.toBeInTheDocument();
-    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.getByRole('textbox').querySelectorAll('.cm-line')).toHaveLength(2);
     expect(writeText).toHaveBeenCalledWith(html.text);
     expect(fetcher).toHaveBeenCalledTimes(1);
 
@@ -429,7 +397,7 @@ describe('standalone viewer', () => {
     fireEvent.load(screen.getByTitle(htmlFrame));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull());
     fireEvent.click(screen.getByText('Raw'));
-    expect(screen.getByRole('row')).toHaveTextContent('Second update');
+    expect(screen.getByRole('textbox')).toHaveTextContent('Second update');
   });
 
   // A hidden cold tab has no retained data to reconcile after its first read.
@@ -546,7 +514,6 @@ describe('standalone viewer', () => {
   // Line-reference navigation uses current inspection data after refreshing the preview.
   it('starts on referenced HTML lines and jumps to the refreshed source', async () => {
     // Arrange an HTML line reference and pause the next inspection after an edit.
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const { fetcher } = open(Response.json(html), '#L2');
@@ -556,10 +523,9 @@ describe('standalone viewer', () => {
     const refresh = new Promise<Response>((resolve) => {
       settle = resolve;
     });
-    const rows = await screen.findAllByRole('row');
+    const textbox = await screen.findByRole('textbox');
     fetcher.mockReturnValueOnce(refresh);
-    expect(rows[1]).toHaveClass('sf-line-target');
-    expect(scroll.mock.instances.at(-1)).toBe(rows[1]);
+    expect(textbox.querySelectorAll('.cm-line')[1]).toHaveClass('sf-line-target');
     expect(screen.queryByTitle(htmlFrame)).toBeNull();
 
     // Act by switching to Preview before the inspection completes.
@@ -577,16 +543,14 @@ describe('standalone viewer', () => {
     settle(Response.json(edited));
     await screen.findByTitle(htmlFrame);
     expect(busy()).toBeNull();
-    scroll.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'L2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
 
     // Assert the latest size and source are shown and the jump makes no request.
     expect(screen.getByTitle(`${edited.size} bytes`)).toBeInTheDocument();
-    const updated = screen.getAllByRole('row')[1];
+    const updated = screen.getByRole('textbox').querySelectorAll('.cm-line')[1];
     expect(updated).toHaveClass('sf-line-target');
     expect(updated).toHaveTextContent('Updated line');
-    expect(scroll.mock.instances.at(-1)).toBe(updated);
     expect(writeText).toHaveBeenCalledWith(edited.text);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
@@ -597,7 +561,7 @@ describe('standalone viewer', () => {
     async (kind) => {
       // Arrange valid HTML whose next inspection reports an error or non-previewable data.
       const { fetcher } = open(Response.json(html), '#L2');
-      await screen.findAllByRole('row');
+      await screen.findByRole('textbox');
       const readable = kind === 'oversized' || kind === 'binary';
       fetcher.mockResolvedValueOnce(
         readable

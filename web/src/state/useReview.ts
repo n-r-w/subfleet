@@ -210,7 +210,7 @@ function createReviewRoute(
     visit(location.pathname, params, replace, undefined, replace ? 0 : 1);
   }
   function nestedFile(target: FileTarget) {
-    if (!target.rawTarget) return;
+    if (!target.rawTarget || files.at(-1) === target.rawTarget) return;
     const params = new URLSearchParams(query);
     params.append('file', target.rawTarget);
     visit(location.pathname, params, false, undefined, fileDepth + 1);

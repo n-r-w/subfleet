@@ -282,7 +282,8 @@ describe('HTML in the inspection stage', () => {
 
     // Act by following the Markdown link onto the referenced raw lines.
     fireEvent.click(await screen.findByRole('link', { name: 'demo' }));
-    expect((await screen.findAllByRole('row'))[1]).toHaveClass('sf-line-target');
+    const textbox = await screen.findByRole('textbox');
+    expect(textbox.querySelectorAll('.cm-line')[1]).toHaveClass('sf-line-target');
 
     // Assert Raw mode with an active line range still uses ExportOutlined and opens the rendered HTML page.
     const rawTab = screen.getByRole('link', { name: 'Open in new tab' });
@@ -319,7 +320,7 @@ describe('HTML in the inspection stage', () => {
         .mockResolvedValueOnce(sourceResponse(htmlLink))
         .mockResolvedValueOnce(Response.json(html));
       open();
-      await screen.findAllByRole('row');
+      await screen.findByRole('textbox');
       fetcher.mockResolvedValueOnce(expired());
       if (phase === 'replacement') fetcher.mockResolvedValueOnce(sourceResponse(replacement));
       fetcher.mockImplementationOnce(held.request);
@@ -334,7 +335,9 @@ describe('HTML in the inspection stage', () => {
 
       // Assert cancellation reached HTTP and the old source is still visible.
       expect(held.request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-      expect(screen.getAllByRole('row')[1]).toHaveTextContent('Line two');
+      expect(screen.getByRole('textbox').querySelectorAll('.cm-line')[1]).toHaveTextContent(
+        'Line two',
+      );
 
       // Act by attempting Preview again; assert renewal can now publish the replacement.
       fetcher
@@ -370,7 +373,7 @@ describe('HTML in the inspection stage', () => {
       .mockResolvedValueOnce(sourceResponse(htmlLink))
       .mockResolvedValueOnce(Response.json(html));
     open();
-    await screen.findAllByRole('row');
+    await screen.findByRole('textbox');
     fetcher
       .mockResolvedValueOnce(expired())
       .mockResolvedValueOnce(sourceResponse({ ...htmlLink, token: 'refreshed' }))
@@ -401,7 +404,7 @@ describe('HTML in the inspection stage', () => {
         .mockResolvedValueOnce(sourceResponse(htmlLink))
         .mockResolvedValueOnce(Response.json(html));
       open();
-      await screen.findAllByRole('row');
+      await screen.findByRole('textbox');
       const failedHead = new Response(null, { status: 404 });
       if (first === 'Download') fetcher.mockResolvedValueOnce(failedHead);
       fetcher

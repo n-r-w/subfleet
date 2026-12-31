@@ -1,0 +1,328 @@
+/* Feature-local styles for unified CodeMirror 6 source and diff surfaces, dirty notices, and conflict banners. */
+
+/* CodeMirror owns scrolling so banners stay pinned and gutters/virtualization stay viewport-bounded. */
+.sf-viewer-body-code {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sf-code-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--sf-code-bg);
+}
+
+.sf-code-surface-host {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sf-code-surface .cm-editor {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.sf-code-surface .cm-scroller {
+  overflow: auto;
+}
+
+.sf-code-surface .cm-lineNumbers .cm-gutterElement {
+  cursor: pointer;
+}
+
+.sf-code-surface .cm-lineNumbers .cm-gutterElement:hover {
+  color: var(--sf-text);
+}
+
+/* Selected or located source lines. */
+.sf-code-surface .cm-line.sf-line-target {
+  background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
+}
+
+.sf-code-surface .cm-line.sf-line-target-edge {
+  box-shadow: inset 2px 0 0 var(--sf-accent);
+}
+
+/* Unified and Split CodeMirror 6 diff surface. */
+.sf-diff-surface {
+  --sf-diff-add-bg: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent);
+  --sf-diff-add-word: color-mix(in srgb, var(--sf-hl-addition) 28%, transparent);
+  --sf-diff-del-bg: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent);
+  --sf-diff-del-word: color-mix(in srgb, var(--sf-hl-keyword) 28%, transparent);
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--sf-code-bg);
+}
+
+:root[data-theme="light"] .sf-diff-surface {
+  --sf-diff-add-bg: color-mix(in srgb, var(--sf-hl-addition) 12%, transparent);
+  --sf-diff-add-word: color-mix(in srgb, var(--sf-hl-addition) 16%, transparent);
+  --sf-diff-del-bg: color-mix(in srgb, var(--sf-hl-keyword) 11%, transparent);
+  --sf-diff-del-word: color-mix(in srgb, var(--sf-hl-keyword) 22%, transparent);
+}
+
+.sf-diff-surface .cm-mergeView {
+  width: 100%;
+  overflow: auto;
+}
+
+.sf-diff-surface .cm-mergeViewEditors {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.sf-diff-surface .cm-mergeViewEditor {
+  flex: 1 1 50%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.sf-diff-surface .cm-mergeViewEditor + .cm-mergeViewEditor {
+  border-inline-start: 1px solid var(--sf-border);
+}
+
+.sf-diff-surface .cm-editor {
+  background: var(--sf-code-bg);
+}
+
+/* Split merge highlights: A side shows deletions, B side shows insertions. */
+.sf-diff-surface .cm-merge-a .cm-changedLine {
+  background-color: var(--sf-diff-del-bg);
+}
+
+.sf-diff-surface .cm-merge-a .cm-changedText {
+  background: var(--sf-diff-del-word);
+}
+
+.sf-diff-surface .cm-merge-b .cm-changedLine {
+  background-color: var(--sf-diff-add-bg);
+}
+
+.sf-diff-surface .cm-merge-b .cm-changedText {
+  background: var(--sf-diff-add-word);
+}
+
+/* Unified merge highlights: inserted lines and read-only deleted blocks. */
+.sf-diff-surface .cm-merge-unified .cm-changedLine {
+  background-color: var(--sf-diff-add-bg);
+}
+
+.sf-diff-surface .cm-merge-unified .cm-changedText {
+  background: var(--sf-diff-add-word);
+}
+
+.sf-diff-surface .cm-deletedChunk {
+  background-color: var(--sf-diff-del-bg);
+  padding: 2px 12px 2px 10px;
+}
+
+.sf-diff-surface .cm-deletedChunk .cm-deletedText {
+  background: var(--sf-diff-del-word);
+}
+
+.sf-diff-surface .cm-deletedChunk del {
+  text-decoration: none;
+}
+
+.sf-diff-surface .cm-changeGutter {
+  width: 4px;
+  padding: 0;
+}
+
+.sf-diff-surface .cm-merge-a .cm-changedLineGutter {
+  background: var(--sf-hl-keyword);
+}
+
+.sf-diff-surface .cm-merge-b .cm-changedLineGutter,
+.sf-diff-surface .cm-merge-unified .cm-changedLineGutter {
+  background: var(--sf-hl-addition);
+}
+
+.sf-diff-surface .cm-collapsedLines {
+  padding: 4px 12px;
+  background: var(--sf-surface);
+  border-block: 1px solid color-mix(in srgb, var(--sf-border) 75%, transparent);
+  color: var(--sf-text-muted);
+  font-family: var(--sf-font-sans);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sf-diff-surface .cm-collapsedLines:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+
+/* Virtualized read-only view for wholly deleted files in Unified layout. */
+.sf-diff-surface.sf-cm-deleted-file .cm-line {
+  background-color: var(--sf-diff-del-bg);
+}
+
+.sf-diff-surface.sf-cm-deleted-file .cm-gutters {
+  border-inline-end-color: color-mix(in srgb, var(--sf-hl-keyword) 45%, var(--sf-border));
+}
+
+/* Inline non-blocking editor notices (save error, conflict, external change, mixed EOL, paused blame). */
+.sf-editor-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  color: var(--sf-text);
+  font-size: 12px;
+}
+
+.sf-editor-banner[data-tone="warning"] {
+  border-bottom-color: color-mix(in srgb, var(--sf-hl-warning) 38%, var(--sf-border));
+  background: color-mix(in srgb, var(--sf-hl-warning) 10%, var(--sf-surface));
+}
+
+.sf-editor-banner[data-tone="error"] {
+  border-bottom-color: color-mix(in srgb, var(--sf-hl-keyword) 42%, var(--sf-border));
+  background: color-mix(in srgb, var(--sf-hl-keyword) 10%, var(--sf-surface));
+}
+
+.sf-editor-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.sf-editor-banner-main .anticon {
+  flex: none;
+}
+
+.sf-editor-banner[data-tone="warning"] .sf-editor-banner-main .anticon {
+  color: var(--sf-hl-warning);
+}
+
+.sf-editor-banner[data-tone="error"] .sf-editor-banner-main .anticon {
+  color: var(--sf-hl-keyword);
+}
+
+.sf-editor-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* Restore solid high-contrast danger fill for primary danger banner actions overridden by global small-danger styles. */
+.sf-editor-banner .ant-btn.ant-btn-sm.ant-btn-primary.ant-btn-dangerous {
+  background: color-mix(in srgb, var(--sf-err-border) 84%, #000000);
+  border-color: color-mix(in srgb, var(--sf-err-border) 84%, #000000);
+  color: #ffffff;
+}
+
+.sf-editor-banner .ant-btn.ant-btn-sm.ant-btn-primary.ant-btn-dangerous:not(:disabled):hover {
+  background: var(--sf-err-border);
+  border-color: var(--sf-err-border);
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .sf-editor-banner .ant-btn.ant-btn-sm.ant-btn-primary.ant-btn-dangerous {
+  background: var(--sf-err-border);
+  border-color: var(--sf-err-border);
+}
+
+/* Subtle dirty indicator dot beside filename in FileViewerHeader and DiffView. */
+.sf-dirty-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--sf-accent);
+}
+
+/* Compact primary Save action shown strictly while dirty. */
+.sf-dirty-save-btn.ant-btn.ant-btn-sm {
+  height: 26px;
+  padding-inline: 10px;
+  font-size: 12px;
+  flex: none;
+}
+
+.sf-dirty-save-btn.sf-dirty-save-compact.ant-btn.ant-btn-sm {
+  width: 26px;
+  min-width: 26px;
+  padding-inline: 0;
+}
+
+/* Labeled Discard button on wide headers matching quiet-danger header chrome. */
+.sf-dirty-discard-btn.ant-btn.ant-btn-sm.ant-btn-text {
+  height: 26px;
+  padding-inline: 8px;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  flex: none;
+}
+
+.sf-dirty-discard-btn.ant-btn.ant-btn-sm.ant-btn-text:hover:not(:disabled) {
+  color: var(--sf-hl-keyword);
+  background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+}
+
+/* Accessible current-line Git blame details button outside CM6 aria-hidden gutters, shown on keyboard focus. */
+.sf-blame-a11y-bar {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 5;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sf-blame-a11y-bar:focus-within {
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  padding: 2px 4px;
+  border: 1px solid var(--sf-accent);
+  border-radius: 5px;
+  background: var(--sf-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--sf-text) 16%, transparent);
+}
+
+.sf-blame-a11y-trigger {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sf-link);
+  font: 11.5px / 1.4 var(--sf-font-sans);
+  cursor: pointer;
+}
+
+.sf-blame-a11y-trigger:is(:hover, :focus-visible) {
+  background: var(--sf-surface-hover);
+  text-decoration: underline;
+  text-underline-offset: var(--sf-link-underline-offset);
+}

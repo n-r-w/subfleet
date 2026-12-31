@@ -411,8 +411,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(dialog.querySelector('.ant-spin')).not.toBeNull();
       resolveRefresh(Response.json({ ...snapshot, history: transcriptHistory([entry('fresh')]) }));
       if (success) {
-        const rows = await within(dialog).findAllByRole('row');
-        expect(rows[1]).toHaveClass('sf-line-target');
+        const textbox = await within(dialog).findByRole('textbox');
+        expect(textbox.querySelectorAll('.cm-line')[1]).toHaveClass('sf-line-target');
         expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute(
           'href',
           '/api/v1/web/files/fresh/content?download=true',

@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { buildDiffRoute, diffViewKey } from '../../state/diffRoute';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
@@ -126,7 +127,13 @@ export function CenterInspectionStage({
   /** Toggles full-width inspection. */
   onToggleFocus?: () => void;
 }) {
+  const { confirmNavigation } = useDirtyGuard();
   const [positions] = useState(() => new Map<string, number>());
+  const [sameFileLocator, setSameFileLocator] = useState<{
+    key: string;
+    lineStart?: number;
+    lineEnd?: number;
+  }>();
   const client = useQueryClient();
   const { query, files } = review;
   const origin = readOrigin(query, taskId, sessionId);
@@ -175,8 +182,8 @@ export function CenterInspectionStage({
   }, [loadedIdentity, onLoadedPath]);
 
   const nested = files.length > 1;
-  const linkBack = nested ? review.back : review.closeFiles;
-  const linkClose = nested ? review.closeFiles : undefined;
+  const linkBack = () => confirmNavigation(nested ? review.back : review.closeFiles);
+  const linkClose = nested ? () => confirmNavigation(review.closeFiles) : undefined;
   const focus = { focusExpanded, canToggleFocus, onToggleFocus };
   const linkFallbackNavigation = (
     <ViewHeader
@@ -187,7 +194,10 @@ export function CenterInspectionStage({
     />
   );
   const diffNavigation = (
-    <ViewHeader heading={<strong>{titles.diff}</strong>} onBack={() => review.closeDiff()} />
+    <ViewHeader
+      heading={<strong>{titles.diff}</strong>}
+      onBack={() => confirmNavigation(() => review.closeDiff())}
+    />
   );
   const hostedNavigation = hosted && (
     <ViewHeader heading={<strong>{titles.hosted}</strong>} onBack={hosted.close} />
@@ -207,14 +217,27 @@ export function CenterInspectionStage({
                 scrollKey={key}
                 {...focus}
                 token={data.token}
-                lineStart={data.line_start}
-                lineEnd={data.line_end}
+                lineStart={
+                  sameFileLocator?.key === key ? sameFileLocator.lineStart : data.line_start
+                }
+                lineEnd={sameFileLocator?.key === key ? sameFileLocator.lineEnd : data.line_end}
                 gitFilesTarget={gitFilesTarget}
                 registeredBase={registeredBase}
                 onLoadedPath={onLoadedPath}
                 onClose={linkClose}
                 onBack={linkBack}
-                onNavigateFile={review.nestedFile}
+                onNavigateFile={(next) => {
+                  if (next.token === data.token) {
+                    // Stay on the mounted file for same-token jumps so live unsaved edits are preserved.
+                    setSameFileLocator({
+                      key,
+                      lineStart: next.lineStart,
+                      lineEnd: next.lineEnd,
+                    });
+                    return;
+                  }
+                  confirmNavigation(() => review.nestedFile(next));
+                }}
                 recoverGrant={async (signal) => (await resolve(signal, true)).token}
               />
             </Suspense>
@@ -260,8 +283,10 @@ export function CenterInspectionStage({
                 {...focus}
                 selection={selection}
                 exposed={exposed}
-                selectDiff={review.diff}
-                onBack={() => review.closeDiff()}
+                selectDiff={(nextRoot, nextPath, scope) =>
+                  confirmNavigation(() => review.diff(nextRoot, nextPath, scope))
+                }
+                onBack={() => confirmNavigation(() => review.closeDiff())}
                 onOpenStandalone={() =>
                   window.open(
                     buildDiffRoute(diff.target, {

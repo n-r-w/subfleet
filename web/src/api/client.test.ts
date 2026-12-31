@@ -194,21 +194,37 @@ describe('Project checkout Inspector API', () => {
     }
   });
 
-  // Patch and contents reads bind the same project checkout to the version header.
-  it('passes patch versions in headers without putting them in the URL', async () => {
-    // Arrange a patch response and a successful full-content response.
+  // Diff reads return bounded sections directly, and diff saves bind checkout selectors and structured errors.
+  it('reads bounded diff sections and saves working-tree diff files with conflict/size errors', async () => {
+    // Arrange a bounded diff response, a successful save, a 409 conflict, and a 413 size error.
     const signal = new AbortController().signal;
-    const diff = { index: 'patch' };
+    const diff = {
+      file: { path: 'a + b.ts', preview: 'text', index: { status: 'M' }, worktree: { status: '' } },
+      sections: [
+        {
+          section: 'staged',
+          kind: 'text',
+          editable: false,
+          old_content: '',
+          new_content: 'new',
+        },
+      ],
+    };
     const fetch = vi
       .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(diff))
+      .mockResolvedValueOnce(Response.json({ content_hash: 'h2', size: 7 }))
       .mockResolvedValueOnce(
-        Response.json(diff, { headers: { 'Subfleet-Patch-Version': 'token' } }),
+        Response.json(
+          { code: 'conflict', error: 'File changed on disk', current_hash: 'h3' },
+          { status: 409 },
+        ),
       )
       .mockResolvedValueOnce(
-        Response.json({ preview: 'text', old_content: '', new_content: 'new' }),
+        Response.json({ code: 'payload_too_large', error: 'Exceeds 1 MiB limit' }, { status: 413 }),
       );
     try {
-      // Act by reading the patch, then requesting its concrete section.
+      // Act by fetching the diff and exercising save success, conflict, and payload-too-large paths.
       const result = await workspace.fetchDiff(
         target,
         '/root',
@@ -216,29 +232,90 @@ describe('Project checkout Inspector API', () => {
         { layer: 'staged' },
         signal,
       );
-      const full = await workspace.fetchDiffContents(
+      const saved = await workspace.saveDiffFile(
         target,
-        '/root',
-        'a + b.ts',
-        { layer: 'staged', section: 'staged' },
-        result.version,
+        { root: '/root', path: 'a + b.ts', content: 'updated', expected_hash: 'h1' },
         signal,
       );
-      // Assert transport parameters and preservation of empty text.
-      expect(result).toEqual({ diff, version: 'token' });
-      expect(full.old_content).toBe('');
+      // Assert direct WebDiff return and PUT serialization with worktree_id.
+      expect(result).toEqual(diff);
+      expect(result.sections[0]?.old_content).toBe('');
+      expect(saved).toEqual({ content_hash: 'h2', size: 7 });
       const [input, init] = fetch.mock.calls[1] ?? [];
-      const url = new URL(String(input), 'http://localhost');
-      expect(url.pathname).toBe(`${rootUrl}/diff/contents`);
-      expect(Object.fromEntries(url.searchParams)).toEqual({
+      expect(String(input)).toBe(`${rootUrl}/diff/file`);
+      expect(init).toMatchObject({ method: 'PUT', cache: 'no-store', signal });
+      expect(JSON.parse(String(init?.body))).toEqual({
         root: '/root',
         path: 'a + b.ts',
-        layer: 'staged',
-        section: 'staged',
         worktree_id: 'w:y',
+        content: 'updated',
+        expected_hash: 'h1',
       });
-      expect(new Headers(init?.headers).get('Subfleet-Patch-Version')).toBe('token');
-      expect(init).toMatchObject({ cache: 'no-store', signal });
+      await expect(
+        workspace.saveDiffFile(target, {
+          root: '/root',
+          path: 'a + b.ts',
+          content: 'updated',
+          expected_hash: 'h1',
+        }),
+      ).rejects.toMatchObject({
+        name: 'WebFileApiError',
+        status: 409,
+        code: 'conflict',
+        currentHash: 'h3',
+      });
+      await expect(
+        workspace.saveDiffFile(target, {
+          root: '/root',
+          path: 'a + b.ts',
+          content: 'big',
+          expected_hash: 'h3',
+        }),
+      ).rejects.toMatchObject({
+        name: 'WebFileApiError',
+        status: 413,
+        code: 'payload_too_large',
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  // Grant-based file saves send PUT with expected_hash and expose conflict currentHash on 409.
+  it('saves granted web files via PUT and preserves conflict currentHash', async () => {
+    // Arrange a 200 save response followed by a 409 conflict envelope.
+    const signal = new AbortController().signal;
+    const updatedFile = { token: 't/1', name: 'a.ts', content_hash: 'h2', size: 5, text: 'hello' };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(updatedFile))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: 'conflict', error: 'Modified externally', current_hash: 'h9' },
+          { status: 409 },
+        ),
+      );
+    try {
+      // Act by saving and then triggering a conflict.
+      const saved = await workspace.saveWebFile(
+        't/1',
+        { content: 'hello', expected_hash: 'h1' },
+        signal,
+      );
+      // Assert URL encoding, method, payload, and conflict metadata.
+      expect(saved).toEqual(updatedFile);
+      const [url, init] = fetch.mock.calls[0] ?? [];
+      expect(url).toBe('/api/v1/web/files/t%2F1');
+      expect(init).toMatchObject({ method: 'PUT', cache: 'no-store', signal });
+      expect(JSON.parse(String(init?.body))).toEqual({ content: 'hello', expected_hash: 'h1' });
+      await expect(
+        workspace.saveWebFile('t/1', { content: 'hello', expected_hash: 'h1' }),
+      ).rejects.toMatchObject({
+        name: 'WebFileApiError',
+        status: 409,
+        code: 'conflict',
+        currentHash: 'h9',
+      });
     } finally {
       fetch.mockRestore();
     }

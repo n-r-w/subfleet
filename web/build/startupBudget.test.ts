@@ -14,7 +14,7 @@ const TEST_POLICY: StartupBundlePolicy = {
   maxTotalStartupBrotliBytes: 550 * 1024,
   deferredCssSelectors: ['.sf-board-grid', '.sf-swimlane'],
   deferredModules: [
-    { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
+    { label: '@codemirror/merge', pattern: /(^|\/)node_modules\/@codemirror\/merge\// },
     { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
   ],
 };
@@ -54,7 +54,7 @@ function createValidFixture(): {
       imports: [],
       moduleIds: [
         '/repo/web/src/components/fileviewer/FileViewer.tsx',
-        '/repo/web/node_modules/highlight.js/lib/core.js',
+        '/repo/web/node_modules/@codemirror/merge/dist/index.js',
       ],
     },
     'assets/index-entry.css': {
@@ -136,9 +136,27 @@ describe('verifyStartupBundle', () => {
     },
   );
 
+  // Code surface, diff engine, and syntax-language packs stay off the cold startup graph.
+  it.each([
+    ['/repo/web/node_modules/@codemirror/merge/dist/index.js', '@codemirror/merge'],
+    ['/repo/web/node_modules/@codemirror/language-data/dist/index.js', '@codemirror/language-data'],
+    ['/repo/web/node_modules/@codemirror/lang-go/dist/index.js', '@codemirror/lang-*'],
+    ['/repo/web/node_modules/@codemirror/legacy-modes/mode/shell.js', '@codemirror/legacy-modes'],
+    ['/repo/web/src/components/codeeditor/CodeSourceSurface.tsx', 'Unified code editor'],
+  ])('rejects deferred code editor module %s in the startup graph', (moduleId, label) => {
+    // Arrange a startup chunk that accidentally imports a lazy code editor or language dependency.
+    const { bundle, sizes } = createValidFixture();
+    const entry = bundle['assets/index-entry.js'];
+    if (entry?.type !== 'chunk') throw new Error('Missing fixture entry');
+    bundle[entry.fileName] = { ...entry, moduleIds: [moduleId] };
+
+    // Act and assert that the production policy rejects the eager import.
+    expect(() => verifyStartupBundle(bundle, sizes, STARTUP_BUNDLE_POLICY)).toThrow(label);
+  });
+
   // Statically importing a deferred dependency anywhere in the startup graph fails the build.
   it('rejects deferred modules leaked into statically reachable startup chunks', () => {
-    // Arrange a vendor chunk reached statically from the entry that accidentally pulls in highlight.js.
+    // Arrange a vendor chunk reached statically from the entry that accidentally pulls in @codemirror/merge.
     const { bundle, sizes } = createValidFixture();
     bundle['assets/vendor-core.js'] = {
       type: 'chunk',
@@ -147,14 +165,14 @@ describe('verifyStartupBundle', () => {
       imports: [],
       moduleIds: [
         '/repo/web/node_modules/react/index.js',
-        '/repo/web/node_modules/highlight.js/lib/core.js',
-        '/repo/web/node_modules/highlight.js/lib/languages/go.js',
+        '/repo/web/node_modules/@codemirror/merge/dist/index.js',
+        '/repo/web/node_modules/@codemirror/merge/dist/diff.js',
       ],
     };
 
     // Act and Assert the validator rejects the leak once per chunk and rule label.
     expect(() => verifyStartupBundle(bundle, sizes, TEST_POLICY)).toThrowError(
-      /Deferred module "highlight\.js" leaked into startup chunk "assets\/vendor-core\.js"/,
+      /Deferred module "@codemirror\/merge" leaked into startup chunk "assets\/vendor-core\.js"/,
     );
   });
 

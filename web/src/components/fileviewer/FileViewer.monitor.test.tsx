@@ -168,7 +168,7 @@ it('clears retained attribution after an incompatible refresh', async () => {
   head = 'head-b';
   await switchSourceMode('Raw');
   await waitFor(() => expect(blame).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Git blame for line 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Git blame details (Line 1)' }));
   // Assert the previous attribution is interactive while the refresh is pending.
   expect(await screen.findByRole('dialog', { name: 'Commit details' })).toBeInTheDocument();
   // Act by returning a compatibility failure from the refresh.
@@ -183,9 +183,11 @@ it('clears retained attribution after an incompatible refresh', async () => {
 
   // Assert the diagnostic replaces the gutter and its open details, not the source.
   expect(await screen.findByRole('alert')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Git blame for line 1' })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Git blame details (Line 1)' }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog', { name: 'Commit details' })).not.toBeInTheDocument();
-  expect(screen.getByText('# Heading')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('# Heading');
 
   // Act by retrying explicitly.
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -287,4 +289,57 @@ it('preserves activation and replaces a canceled refresh when returning to Raw',
   expect(await toggle()).toHaveAttribute('aria-pressed', 'true');
   expect(blame).toHaveBeenCalledTimes(3);
   await act(() => pending.resolve(Response.json(committedAttribution('Bea'))));
+});
+
+/** HEAD changes observed while blame is paused dirty invalidate cached attribution before undo/discard resumes. */
+it('refetches fresh blame after undo/discard when HEAD changed while dirty', async () => {
+  // Arrange a tracked file with active blame and a live workspace monitor.
+  const monitor = renderHook(useLiveWorkspace).result.current;
+  let head = 'head-a';
+  const status = vi.fn(() => Response.json({ status: 'available', head_oid: head }));
+  const blame = vi.fn(() =>
+    Response.json(head === 'head-a' ? committedAttribution('Ada') : committedAttribution('Grace')),
+  );
+  const request = fileRequests(status, blame, () => Response.json(file));
+  openViewer(monitor);
+  act(() => monitor.ready({ connection_id: 'monitor' }));
+
+  const textbox = await screen.findByRole('textbox');
+  fireEvent.click(await toggle());
+  expect(await screen.findByText('Ada')).toBeVisible();
+  expect(blame).toHaveBeenCalledOnce();
+
+  // Act: edit the file so blame pauses, then advance HEAD via a git monitor hint while still dirty.
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const x = 999;';
+  });
+  await waitFor(() => expect(screen.getByText(/Git blame paused while editing/)).toBeVisible());
+
+  const demandBody = JSON.parse(
+    String(
+      request.mock.calls.filter(([url]) => String(url).endsWith('/monitor/demand')).at(-1)?.[1]
+        ?.body,
+    ),
+  ) as MonitorDemand;
+  const gitInterest = demandBody.interests.find((item) => item.kind === 'git');
+  if (!gitInterest) throw new Error('Expected git monitor interest');
+  head = 'head-b';
+  act(() =>
+    monitor.update({
+      revision: demandBody.revision,
+      items: [{ key: gitInterest.key, state: 'ready', dirty: true }],
+    }),
+  );
+  await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+
+  // Act: revert text back to the saved snapshot (undo-to-clean) on the same content_hash.
+  act(() => {
+    line.textContent = file.text ?? '';
+  });
+
+  // Assert fresh blame for head-b loads instead of reusing stale Ada cache.
+  expect(await screen.findByText('Grace')).toBeVisible();
+  expect(blame).toHaveBeenCalledTimes(2);
 });

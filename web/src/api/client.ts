@@ -15,9 +15,7 @@ import type {
   Changes,
   ConversationFindQuery,
   CreateWorkStageRequest,
-  DiffContentSection,
-  DiffContents,
-  DiffResult,
+  Diff,
   FileBrowserErrorCode,
   HostEntriesResponse,
   Intent,
@@ -45,6 +43,8 @@ import type {
   TaskWorkStageResult,
   UpdateWorkStageRequest,
   WebConversationFindResponse,
+  WebDiffFileSaveRequest,
+  WebDiffFileSaveResponse,
   WebFileAvailability,
   WebFileBlameErrorCode,
   WebFileBlameErrorDetail,
@@ -52,6 +52,7 @@ import type {
   WebFileBlameStatusResponse,
   WebFileErrorCode,
   WebFileResponse,
+  WebFileSaveRequest,
   WebMemoryRebuildResponse,
   WebMemorySearchResponse,
   WebMemoryStatusResponse,
@@ -382,60 +383,57 @@ export function fetchChanges(
   );
 }
 
-/** Reads a single-file patch without changing the selected checkout. */
-export async function fetchDiff(
+/** Reads bounded layer-exact comparison sections for one file without changing the selected checkout. */
+export function fetchDiff(
   target: WorkspaceTarget,
   root: string,
   path: string,
   scope?: DiffOptions,
   signal?: AbortSignal,
-): Promise<DiffResult> {
-  const query = queryString({
-    root,
-    path,
-    base: scope?.base,
-    commit: scope?.commit,
-    layer: scope?.layer,
-    ...workspaceCheckoutParams(target),
-    automatic: scope?.automatic || undefined,
-  });
-  const response = await requestResponse(
-    `${workspaceUrl(target)}/diff${query}`,
-    { signal, cache: 'no-store' },
-    'review',
+): Promise<Diff> {
+  return reviewRead<Diff>(
+    target,
+    'diff',
+    {
+      root,
+      path,
+      base: scope?.base,
+      commit: scope?.commit,
+      layer: scope?.layer,
+      ...workspaceCheckoutParams(target),
+      automatic: scope?.automatic || undefined,
+    },
+    signal,
   );
-  return { diff: await response.json(), version: response.headers.get(patchVersionHeader) ?? '' };
 }
 
-/** Binds a deferred content read to the patch the operator is viewing. */
-const patchVersionHeader = 'Subfleet-Patch-Version';
-
-/** Reads full before/after text only for the specified version and concrete section. */
-export function fetchDiffContents(
+/** Conditionally and atomically writes UTF-8 text to an existing working-tree file in a verified checkout. */
+export function saveDiffFile(
   target: WorkspaceTarget,
-  root: string,
-  path: string,
-  scope: DiffOptions & { layer: NonNullable<DiffOptions['layer']>; section: DiffContentSection },
-  version: string,
+  request: Omit<WebDiffFileSaveRequest, 'session_id' | 'worktree_id'>,
   signal?: AbortSignal,
-) {
-  const query = queryString({
-    root,
-    path,
-    layer: scope.layer,
-    section: scope.section,
-    base: scope.base,
-    commit: scope.commit,
+): Promise<WebDiffFileSaveResponse> {
+  const body: WebDiffFileSaveRequest = {
+    ...request,
     ...workspaceCheckoutParams(target),
-  });
-  return requestJson<DiffContents>(
-    `${workspaceUrl(target)}/diff/contents${query}`,
-    {
-      signal,
-      cache: 'no-store',
-      headers: { [patchVersionHeader]: version },
+  };
+  return requestJson<WebDiffFileSaveResponse>(
+    `${workspaceUrl(target)}/diff/file`,
+    { ...jsonBody(body, 'PUT'), signal, cache: 'no-store' },
+    (status, detail) => {
+      if (
+        (status === 409 && detail.code === 'conflict') ||
+        status === 413 ||
+        detail.code === 'file_not_found' ||
+        detail.code === 'permission_denied' ||
+        detail.code === 'protected_path' ||
+        detail.code === 'non_regular_file' ||
+        detail.code === 'payload_too_large'
+      ) {
+        return new WebFileApiError(status, detail);
+      }
+      return undefined;
     },
-    'review',
   );
 }
 
@@ -872,27 +870,29 @@ export function fetchSessionDetail(
   );
 }
 
-/** HTTP or network failure when opening or inspecting a file. */
+/** HTTP or network failure when opening, inspecting, or saving a file. */
 export class WebFileApiError extends ApiError {
   /** Stable file error category when supplied by the daemon. */
-  readonly code?: WebFileErrorCode;
+  readonly code?: WebFileErrorCode | 'conflict';
   /** Requested host path when available. */
   readonly path?: string;
   /** Conversation to return to when available. */
   readonly origin?: WebFileResponse['origin'];
+  /** Lowercase hex SHA-256 currently observed on disk on a 409 save conflict. */
+  readonly currentHash?: string;
 
   // A zero status means the daemon could not be reached.
   constructor(status: number, detail: ParsedError) {
     super(status, detail.error);
     this.name = 'WebFileApiError';
-    this.code = detail.code as WebFileErrorCode | undefined;
+    this.code = detail.code as WebFileErrorCode | 'conflict' | undefined;
     this.path = detail.path;
     this.origin = detail.origin;
+    this.currentHash = typeof detail.current_hash === 'string' ? detail.current_hash : undefined;
   }
 }
 
-/** Shared error type for browser opens and existing grant inspections. */
-
+/** Checks which existing file grants are still available for inline transcript links. */
 export function fetchAvailableFiles(tokens: string[], signal: AbortSignal) {
   const params = new URLSearchParams();
   for (const token of tokens) params.append('token', token);
@@ -926,6 +926,19 @@ export function buildFileViewerRoute(
 /** Inspects a file from an existing grant. */
 export function fetchWebFile(token: string, signal?: AbortSignal): Promise<WebFileResponse> {
   return readWebFile(fileUrl(token), { signal });
+}
+
+/** Conditionally and atomically writes UTF-8 text to an existing authorized file grant. */
+export function saveWebFile(
+  token: string,
+  request: WebFileSaveRequest,
+  signal?: AbortSignal,
+): Promise<WebFileResponse> {
+  return readWebFile(fileUrl(token), {
+    ...jsonBody(request, 'PUT'),
+    signal,
+    cache: 'no-store',
+  });
 }
 
 // Both file endpoints use the viewer error envelope and preserve aborted reads as cancellation.

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { browse } from '../test/shell';
 import { peer } from '../test/workbench';
 
-vi.mock('@pierre/diffs/react', () => {
+vi.mock('../components/codeeditor/CodeDiffSurface', () => {
   throw new Error('Diff chunk unavailable');
 });
 
@@ -18,7 +18,18 @@ describe('Managed workbench', () => {
       if (path.startsWith('tasks/orch-alpha/diff?'))
         return Response.json({
           file,
-          worktree: '--- a/src/Header.tsx\n+++ b/src/Header.tsx\n@@ -1 +1 @@\n-old\n+new',
+          sections: [
+            {
+              section: 'unstaged',
+              kind: 'text',
+              editable: true,
+              old_name: 'src/Header.tsx',
+              new_name: 'src/Header.tsx',
+              old_content: 'old\n',
+              new_content: 'new\n',
+              content_hash: 'h1',
+            },
+          ],
         });
     });
     browse('/tasks/orch-alpha');

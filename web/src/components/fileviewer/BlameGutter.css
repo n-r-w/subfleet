@@ -1,32 +1,52 @@
-.sf-source th {
-  z-index: 1;
+/* Feature-local styles for native CodeMirror 6 Git blame gutter, popover, and inline error bar. */
+
+.sf-code-surface.sf-cm-has-blame {
+  container-type: inline-size;
 }
 
-.sf-source .sf-blame-cell {
-  position: relative;
+/* Keep .cm-gutters sticky while scrolling the blame column off-screen so line numbers anchor at x = 0. */
+.sf-code-surface.sf-cm-has-blame .cm-gutters {
+  left: -188px;
+}
+
+.sf-cm-blame-gutter {
   width: 188px;
   min-width: 188px;
   max-width: 188px;
-  padding: 0;
   border-right: 1px solid var(--sf-border);
   background: var(--sf-surface);
   font: 11.5px / 1 var(--sf-font-sans);
-  white-space: normal;
-  vertical-align: middle;
   user-select: none;
 }
 
-.sf-source tr:not(:first-child) .sf-blame-cell.block-start {
+.sf-cm-blame-gutter .cm-gutterElement {
+  padding: 0;
+  position: relative;
+}
+
+.sf-cm-blame-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 188px;
+  min-width: 188px;
+  max-width: 188px;
+  height: 100%;
+  background: var(--sf-surface);
+  font: 11.5px / 1 var(--sf-font-sans);
+  user-select: none;
+}
+
+.sf-cm-blame-gutter .cm-gutterElement:not(:first-child) .sf-cm-blame-cell.block-start {
   box-shadow: inset 0 1px color-mix(in srgb, var(--sf-border) 65%, transparent);
 }
 
 .sf-blame-btn {
-  position: absolute;
-  inset: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
+  height: 100%;
   padding: 0 8px 0 9px;
   border: 0;
   background: none;
@@ -41,7 +61,7 @@
   outline-offset: -2px;
 }
 
-.sf-blame-cell::before {
+.sf-cm-blame-cell::before {
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
@@ -50,51 +70,51 @@
   content: "";
 }
 
-.sf-blame-cell[data-age="recent"] {
+.sf-cm-blame-cell[data-age="recent"] {
   --blame-bar: color-mix(in srgb, var(--sf-accent) 62%, transparent);
 }
-.sf-blame-cell[data-age="mid"] {
+.sf-cm-blame-cell[data-age="mid"] {
   --blame-bar: color-mix(in srgb, var(--sf-accent) 28%, transparent);
 }
-.sf-blame-cell[data-age="old"] {
+.sf-cm-blame-cell[data-age="old"] {
   --blame-bar: color-mix(in srgb, var(--sf-text-muted) 22%, transparent);
 }
 
-.sf-source .sf-blame-cell.group-hover {
+.sf-cm-blame-cell.group-hover {
   background: var(--sf-surface-hover);
 }
-.sf-source .sf-blame-cell.group-active {
+.sf-cm-blame-cell.group-active {
   background: var(--sf-surface-active);
 }
-:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-hover:not(.is-uncommitted) {
+:root:not([data-theme="light"]) .sf-cm-blame-cell.group-hover:not(.is-uncommitted) {
   background: color-mix(in srgb, var(--sf-text) 7%, var(--sf-surface));
 }
-:root:not([data-theme="light"]) .sf-source .sf-blame-cell.group-active:not(.is-uncommitted) {
+:root:not([data-theme="light"]) .sf-cm-blame-cell.group-active:not(.is-uncommitted) {
   background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
 }
-.sf-blame-cell:is(.group-hover, .group-active) .sf-blame-btn {
+.sf-cm-blame-cell:is(.group-hover, .group-active) .sf-blame-btn {
   color: var(--sf-text);
 }
 
-.sf-source .sf-blame-cell.is-uncommitted {
+.sf-cm-blame-cell.is-uncommitted {
   --blame-bar: var(--sf-hl-warning);
   background: color-mix(in srgb, var(--sf-hl-warning) 9%, var(--sf-surface));
 }
 
-.sf-source .sf-blame-cell.is-uncommitted.group-hover {
+.sf-cm-blame-cell.is-uncommitted.group-hover {
   background: color-mix(in srgb, var(--sf-hl-warning) 16%, var(--sf-surface));
 }
 
-.sf-source .sf-blame-cell.is-uncommitted.group-active {
+.sf-cm-blame-cell.is-uncommitted.group-active {
   background: color-mix(in srgb, var(--sf-hl-warning) 22%, var(--sf-surface));
 }
 
-.sf-blame-cell.is-uncommitted .sf-blame-btn {
+.sf-cm-blame-cell.is-uncommitted .sf-blame-btn {
   color: var(--sf-hl-warning);
   font-style: italic;
 }
 
-:root[data-theme="light"] .sf-blame-cell.is-uncommitted .sf-blame-btn {
+:root[data-theme="light"] .sf-cm-blame-cell.is-uncommitted .sf-blame-btn {
   color: color-mix(in srgb, var(--sf-hl-warning) 62%, var(--sf-text));
 }
 
@@ -122,7 +142,11 @@
 }
 
 @container (max-width: 640px) {
-  .sf-source .sf-blame-cell {
+  .sf-code-surface.sf-cm-has-blame .cm-gutters {
+    left: -108px;
+  }
+  .sf-cm-blame-gutter,
+  .sf-cm-blame-cell {
     width: 108px;
     min-width: 108px;
     max-width: 108px;
@@ -248,6 +272,5 @@
   background: color-mix(in srgb, var(--sf-hl-warning) 6%, var(--sf-surface));
   color: var(--sf-text-muted);
   font: 11.5px / 1.45 var(--sf-font-mono);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

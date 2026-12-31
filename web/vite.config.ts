@@ -30,7 +30,7 @@ const VENDOR_GROUPS = [
   { name: 'vendor-antd', test: /node_modules\/(antd|@ant-design|@rc-component|@emotion|stylis)\// },
   {
     name: 'vendor-editor',
-    test: /node_modules\/(@codemirror|@lezer|@marijn|style-mod|w3c-keyname)\//,
+    test: /node_modules\/(@codemirror\/(autocomplete|commands|state|view)|@marijn|style-mod|w3c-keyname)\//,
   },
   { name: 'vendor-xterm', test: /node_modules\/@xterm\// },
   { name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)\// },

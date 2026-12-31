@@ -12,6 +12,7 @@ import type {
   WebMemorySearchHit,
   WebMemorySearchResponse,
 } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { nextReadSequence } from '../../state/readSequence';
@@ -193,11 +194,14 @@ export default function GlobalSearchOverlay({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const { confirmNavigation } = useDirtyGuard();
   function onHit(hit: WebMemorySearchHit) {
-    onSelect();
     const task = `/tasks/${encodeURIComponent(hit.task_id)}`;
     const path = hit.session_id ? `${task}/sessions/${encodeURIComponent(hit.session_id)}` : task;
-    void navigate(path, { state: { memoryJump: memoryJump(hit, nextReadSequence()) } });
+    confirmNavigation(() => {
+      onSelect();
+      void navigate(path, { state: { memoryJump: memoryJump(hit, nextReadSequence()) } });
+    });
   }
   const results = useRef<HTMLElement>(null);
   const defaultProjectKey = initialProject?.key ?? currentProject?.key;

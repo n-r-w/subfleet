@@ -9,9 +9,11 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type MenuProps, Segmented, Spin, Tooltip } from 'antd';
+import { App as AntApp, Button, type MenuProps, Segmented, Spin, Tooltip } from 'antd';
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,8 +21,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ApiError, fetchDiff, fetchDiffContents } from '../../api/client';
-import type { Changes, DiffContentSection, DiffResult, WorkspaceTarget } from '../../api/types';
+import { ApiError, fetchDiff, saveDiffFile, WebFileApiError } from '../../api/client';
+import type { Changes, Diff, WebDiffSection, WorkspaceTarget } from '../../api/types';
+import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import type { ThemeMode } from '../../state/theme';
 import { monitorOwner } from '../../state/useLiveWorkspace';
@@ -28,6 +31,15 @@ import { usePreference } from '../../state/usePreference';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import { detachedCheckoutLabel } from '../../utils/format';
+import {
+  createDiscardOverflowItem,
+  DIRTY_ACTION_WIDTHS,
+  DirtyHeaderActions,
+  DirtyIndicatorDot,
+} from '../codeeditor/DirtyActions';
+import { EditorNotices } from '../codeeditor/EditorNotices';
+import { parseDiskText } from '../codeeditor/textFormat';
+import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
@@ -58,7 +70,6 @@ import {
   projectFileTarget,
   showInFilesLabels,
 } from './changeFiles';
-import { PatchPart, patchSections } from './DiffPatchPart';
 import {
   checkoutReference,
   Layers,
@@ -68,6 +79,13 @@ import {
   type useCheckout,
 } from './useCheckout';
 import './changes.css';
+
+/** Loads the CodeMirror merge diff surface lazily and isolates chunk failures in ChunkErrorBoundary. */
+const LazyCodeDiffSurface = lazy(() =>
+  import('../codeeditor/CodeDiffSurface').then(({ CodeDiffSurface }) => ({
+    default: CodeDiffSurface,
+  })),
+);
 
 /** Minimum diff body width for legible split columns. */
 const splitMinWidth = 760;
@@ -83,13 +101,19 @@ const diffHeaderSteppersCountedWidth = 96;
 const diffHeaderSteppersBareWidth = 58;
 const diffHeaderChangesToggleWidth = 44;
 const diffHeaderDirMinWidth = 460;
+const diffHeaderSaveFullMinWidth = 540;
 /** Failure and recovery labels for the diff surface. */
 const unavailable = 'Checkout or file changed. Return to Changes and select again.';
 const outOfDate = 'This comparison is out of date.';
-const missingVersion =
-  'Unmodified lines are unavailable because the patch version was not returned.';
 const rendererFailure = 'The diff preview could not be loaded.';
-/** Labels for the file-level display controls. */
+/** Section titles when a combined local comparison renders both Staged and Unstaged sections. */
+const sectionLabels: Record<WebDiffSection['section'], string> = {
+  staged: 'Staged',
+  unstaged: 'Unstaged',
+  committed: 'Committed',
+  commit: 'Commit',
+};
+/** Labels for the file-level display and working-tree editing controls. */
 const displayLabels = {
   wrap: 'Word wrap',
   wrapOn: 'Word wrap: on (switch to scroll)',
@@ -100,7 +124,12 @@ const displayLabels = {
   collapse: 'Collapse unmodified lines',
   refresh: 'Refresh diff',
   openTab: 'Open in new tab',
+  reloadDiff: 'Reload diff',
+  changedOnDisk: 'Working-tree diff changed on disk.',
+  previewUnavailable: 'Preview unavailable.',
+  previewUnavailableWithReason: (reason: string) => `Preview unavailable: ${reason}`,
 };
+
 /** Distinguishes wrapping from text alignment in the display toolbar. */
 const wrapIcon = (
   <svg
@@ -143,11 +172,11 @@ function contextIcon(expanded: boolean) {
   );
 }
 
-/** Displays a selected patch and its metadata without coupling to Workbench routing. */
+/** Displays a selected comparison and optional working-tree editor without coupling to Workbench routing. */
 interface DiffViewProps extends DiffHostNavigation {
   /** Checkout owner against which reads are authorized. */ target: WorkspaceTarget;
   /** Live checkout verification and list. */ checkout: ReturnType<typeof useCheckout>;
-  /** Color scheme used by the patch renderer. */ theme: ThemeMode;
+  /** Color scheme used by the diff surface. */ theme: ThemeMode;
   /** Changes path filter also applied to paging. */ search?: string;
   /** Checkout is a registered linked worktree. */ linkedRoot?: boolean;
   /** Hidden or covered viewers do not capture keyboard shortcuts. */ exposed?: boolean;
@@ -162,14 +191,53 @@ function accessLost(error: unknown) {
   return error instanceof ApiError && [403, 404, 422].includes(error.status);
 }
 
+/** Identifies save-side definitive access or checkout loss while keeping write-only permission errors recoverable inline. */
+function isSaveAccessLoss(error: unknown): error is ApiError {
+  if (!(error instanceof ApiError)) return false;
+  if (error instanceof WebFileApiError) {
+    if (error.code === 'protected_path' || error.code === 'grant_invalid') return true;
+    if (error.code === 'permission_denied' || error.code === 'file_not_found') return false;
+  }
+  return [403, 404, 422].includes(error.status);
+}
+
 /** Distinguishes ambiguous stale responses from ordinary read failures. */
 function isStale(error: unknown) {
   return error instanceof ApiError && error.status === 409 && error.review?.code === 'stale';
 }
 
-/** Normalizes unexpected rejections for the error view. */
-function asError(reason: unknown) {
-  return reason instanceof Error ? reason : Error(String(reason));
+/** Renders a single read-only text diff section with memoized logical LF documents. */
+function ReadOnlyTextSection({
+  section,
+  layout,
+  lineWrap,
+  expandUnchanged,
+}: {
+  /** Bounded non-editable text section from WebDiff. */
+  section: WebDiffSection;
+  /** Active Split or Unified presentation. */
+  layout: 'split' | 'unified';
+  /** Soft line wrapping toggle. */
+  lineWrap: boolean;
+  /** Whether unchanged lines are expanded. */
+  expandUnchanged: boolean;
+}) {
+  const deletedFile = section.new_content === undefined && section.old_content !== undefined;
+  const oldDoc = useMemo(() => parseDiskText(section.old_content ?? '').doc, [section.old_content]);
+  const newDoc = useMemo(() => parseDiskText(section.new_content ?? '').doc, [section.new_content]);
+  return (
+    <LazyCodeDiffSurface
+      oldDoc={oldDoc}
+      newDoc={newDoc}
+      oldName={section.old_name}
+      newName={section.new_name}
+      editable={false}
+      layout={layout}
+      deletedFile={deletedFile}
+      lineWrap={lineWrap}
+      expandUnchanged={expandUnchanged}
+    />
+  );
 }
 
 /** Resets all presentation and request state on a new selection or checkout. */
@@ -182,12 +250,11 @@ export function DiffView(props: DiffViewProps) {
   );
 }
 
-/** Manages one authorized comparison, retaining its renderer across same-version refreshes. */
+/** Manages one authorized comparison, working-tree editing lifecycle, and live refresh reconciliation. */
 function SelectedDiff({
   selection,
   checkout,
   target,
-  theme,
   search,
   linkedRoot,
   exposed = true,
@@ -200,6 +267,7 @@ function SelectedDiff({
   onToggleFocus,
   changesToggle,
 }: DiffViewProps & { /** Stable selected comparison. */ selection: DiffSelection }) {
+  const { modal } = AntApp.useApp();
   const { root, path, layer, commit, baseDir, uncommitted } = selection;
   // The standalone URL also carries the list base, which is not an input to local patches.
   const base = layer === 'committed' ? selection.base : undefined;
@@ -227,64 +295,63 @@ function SelectedDiff({
   const present = available.some(selectedFile);
   const files = search ? available.filter((file) => matchesPath(file.path, search)) : available;
   const index = files.findIndex(selectedFile);
-  const [retained, setRetained] = useState<DiffResult>();
-  const [contentLoss, setContentLoss] = useState<Error>();
-  const [verifiedAt, setVerifiedAt] = useState<number>();
-  const [contentStale, setContentStale] = useState(false);
+
+  const [retained, setRetained] = useState<Diff>();
   const [binding, setBinding] = useState<'checking' | 'valid' | 'lost'>();
-  const [presentationVersion, setPresentationVersion] = useState<string>();
+  const [saveLostError, setSaveLostError] = useState<Error>();
+  const [reloadError, setReloadError] = useState<string>();
+  const [reloadingDiff, setReloadingDiff] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [collapse, setCollapse] = useState(0);
-  const [failures, setFailures] = useState<Partial<Record<DiffContentSection, Error>>>({});
-  const [hydrating, setHydrating] = useState(0);
-  const changeHydrating = useCallback(
-    (delta: 1 | -1) => setHydrating((count) => count + delta),
-    [],
-  );
   const [generation, setGeneration] = useState(dataUpdatedAt);
-  const queryKey = ['diff', identity, generation];
+  const diffQueryKey = useCallback(
+    (diffGeneration: number) => ['diff', identity, diffGeneration] as const,
+    [identity],
+  );
+  const queryKey = diffQueryKey(generation);
   const visible = useWorkspaceVisible();
   const bindingMismatch = !!data && !isPlaceholderData && data.root !== root;
   const authorized =
-    exposed &&
-    visible &&
-    confirmed &&
-    present &&
-    !contentLoss &&
-    !contentStale &&
-    binding !== 'checking' &&
-    binding !== 'lost';
+    exposed && visible && confirmed && present && binding !== 'checking' && binding !== 'lost';
+
   useLayoutEffect(() => {
     if (!authorized) void client.cancelQueries({ queryKey: ['diff', identity] });
   }, [authorized, client, identity]);
+
+  const explicitDiffScope = useMemo(
+    () => (layer === 'local' && !base && !commit ? undefined : { layer, base, commit }),
+    [layer, base, commit],
+  );
+  const diffScope = useMemo(
+    () => (automatic ? { layer, base, commit, automatic: true } : explicitDiffScope),
+    [automatic, explicitDiffScope, layer, base, commit],
+  );
+  const buildDiffQueryFn = useCallback(
+    (scope: typeof diffScope) =>
+      ({ signal }: { signal: AbortSignal }) =>
+        fetchDiff(target, root, path, scope, signal),
+    [target, root, path],
+  );
+  const diffQueryFn = useMemo(() => buildDiffQueryFn(diffScope), [buildDiffQueryFn, diffScope]);
+
   const patch = useQuery({
     queryKey,
-    queryFn: async ({ signal }) => {
-      const scope =
-        layer === 'local' && !base && !commit && !automatic
-          ? undefined
-          : { layer, base, commit, automatic };
-      const first = await fetchDiff(target, root, path, scope, signal);
-      return first.version || signal.aborted || !workspaceVisible()
-        ? first
-        : fetchDiff(target, root, path, scope, signal);
-    },
+    queryFn: diffQueryFn,
     enabled: authorized && generation === dataUpdatedAt,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
   });
+
   const directLoss =
+    saveLostError ||
     (accessLost(checkoutError) && checkoutError) ||
     (accessLost(patch.error) && patch.error) ||
-    contentLoss ||
     (confirmed && data.restricted && !present ? Error(unavailable) : undefined);
   const needsBindingCheck =
-    !!(patch.data ?? retained) &&
-    !directLoss &&
-    (bindingMismatch || contentStale || isStale(patch.error));
+    !!(patch.data ?? retained) && !directLoss && (bindingMismatch || isStale(patch.error));
   const checking = binding === 'checking' || (needsBindingCheck && !binding);
   const lost = directLoss || (binding === 'lost' ? Error(unavailable) : undefined);
+
   useEffect(() => {
     if (
       !exposed ||
@@ -304,7 +371,6 @@ function SelectedDiff({
         result.data.root === root &&
         (!result.data.restricted || listedFiles(result.data).some(selectedFile));
       setBinding(valid ? 'valid' : 'lost');
-      if (valid) setContentStale(false);
     });
   }, [
     visible,
@@ -317,65 +383,317 @@ function SelectedDiff({
     selectedFile,
     checkout.isFetching,
   ]);
+
   useEffect(() => {
-    if (
-      patch.isSuccess &&
-      generation === dataUpdatedAt &&
-      !contentStale &&
-      !checking &&
-      binding === 'valid'
-    )
+    if (patch.isSuccess && generation === dataUpdatedAt && !checking && binding === 'valid')
       setBinding(undefined);
-  }, [binding, checking, contentStale, dataUpdatedAt, generation, patch.isSuccess]);
+  }, [binding, checking, dataUpdatedAt, generation, patch.isSuccess]);
+
   const purged = !!lost;
   useEffect(() => {
     if (purged) {
       setRetained(undefined);
       void client.cancelQueries({ queryKey: ['diff', identity] });
     } else if (patch.data && !checking) {
-      setRetained((last) =>
-        last?.version && last.version === patch.data.version ? last : patch.data,
-      );
+      setRetained(patch.data);
     }
   }, [checking, client, identity, patch.data, purged]);
+
   useEffect(() => {
     // Let the same selection finish transferring, then reconcile only the newest checkout.
     if (patch.fetchStatus === 'idle' && generation !== dataUpdatedAt) setGeneration(dataUpdatedAt);
   }, [dataUpdatedAt, generation, patch.fetchStatus]);
-  useEffect(() => {
-    // Contents denial invalidates even a successful query. Eviction must not refetch it.
-    if (contentLoss) client.removeQueries({ queryKey: ['diff', identity] });
-  }, [client, contentLoss, identity]);
-  useEffect(() => {
-    // Wait for the observer to publish the fresh checkout before enabling its patch key.
-    if (verifiedAt === undefined || dataUpdatedAt < verifiedAt || checkout.isFetching) return;
-    setVerifiedAt(undefined);
-    if (confirmed) setContentLoss(undefined);
-  }, [checkout.isFetching, confirmed, dataUpdatedAt, verifiedAt]);
-  // Keep the existing object and React subtree when only the checkout timestamp changed.
-  const result =
-    retained?.version && retained.version === patch.data?.version
-      ? retained
-      : (patch.data ?? retained);
-  const parts = useMemo(
-    () => (result?.diff.file.preview === 'text' ? patchSections(result.diff, layer) : []),
-    [result, layer],
-  );
-  const version = result?.version;
-  // Reset on acceptance, not by masking old intent: a deterministic version can recur after undo.
-  const presentation = lost ? undefined : version;
-  if (presentation !== presentationVersion) {
-    setPresentationVersion(presentation);
-    setExpanded(false);
-    setCollapse(0);
-    setFailures({});
-  }
-  const hasExpandableParts = parts.some((part) => part.expandable);
-  const canExpand = parts.some((part) => part.expandable && !failures[part.section]);
-  const expandAll = expanded && canExpand;
+
   const historyError =
     !present && (layer === 'committed' || layer === 'commit') && data?.git_state?.history_error;
   const vanished = !!retained && confirmed && !present && !historyError;
+
+  // Separate retained display data from a verified current-generation response so refreshes never revert edits.
+  const result = patch.data ?? retained;
+  const authoritativePatch =
+    !lost &&
+    !checking &&
+    !vanished &&
+    patch.isSuccess &&
+    !patch.isPlaceholderData &&
+    patch.dataUpdatedAt > 0 &&
+    generation === dataUpdatedAt
+      ? patch.data
+      : undefined;
+  const liveEditableSection = authoritativePatch?.sections.find(
+    (s) => s.kind === 'text' && s.editable,
+  );
+  const [pinnedEditableSection, setPinnedEditableSection] = useState<WebDiffSection>();
+  const buffer = useDocumentBuffer();
+  const initializedEditableRef = useRef(false);
+  const lastEditableUpdateRef = useRef<number>(0);
+  const lastVanishedUpdateRef = useRef<number>(0);
+
+  // Sync working-tree editable buffer strictly from verified current-generation responses while preserving dirty drafts.
+  useLayoutEffect(() => {
+    if (lost) {
+      initializedEditableRef.current = false;
+      setPinnedEditableSection(undefined);
+      return;
+    }
+    if (liveEditableSection) {
+      const hash = liveEditableSection.content_hash ?? '';
+      const raw = liveEditableSection.new_content ?? '';
+      if (!initializedEditableRef.current) {
+        initializedEditableRef.current = true;
+        lastEditableUpdateRef.current = patch.dataUpdatedAt;
+        setPinnedEditableSection(liveEditableSection);
+        buffer.reloadFromDisk(raw, hash);
+        return;
+      }
+      if (patch.dataUpdatedAt !== lastEditableUpdateRef.current) {
+        lastEditableUpdateRef.current = patch.dataUpdatedAt;
+        const outcome = buffer.reconcileDiskSnapshot(raw, hash);
+        // Update baseline section metadata (e.g. old_content after index change) cleanly.
+        if (
+          outcome !== 'dirty-conflict' ||
+          liveEditableSection.old_content !== pinnedEditableSection?.old_content
+        ) {
+          setPinnedEditableSection(liveEditableSection);
+        }
+      }
+      return;
+    }
+    if (authoritativePatch && initializedEditableRef.current) {
+      // Current response succeeded with no editable working-tree section (e.g., staged away or became non-text).
+      if (buffer.isDirty()) {
+        if (patch.dataUpdatedAt !== lastEditableUpdateRef.current) {
+          lastEditableUpdateRef.current = patch.dataUpdatedAt;
+          buffer.markExternallyChanged();
+        }
+      } else {
+        initializedEditableRef.current = false;
+        setPinnedEditableSection(undefined);
+      }
+      return;
+    }
+    if (vanished && initializedEditableRef.current) {
+      if (buffer.isDirty()) {
+        if (dataUpdatedAt !== lastVanishedUpdateRef.current) {
+          lastVanishedUpdateRef.current = dataUpdatedAt;
+          buffer.markExternallyChanged();
+        }
+      } else {
+        initializedEditableRef.current = false;
+        setPinnedEditableSection(undefined);
+      }
+    }
+  }, [
+    lost,
+    liveEditableSection,
+    authoritativePatch,
+    vanished,
+    dataUpdatedAt,
+    patch.dataUpdatedAt,
+    buffer.reloadFromDisk,
+    buffer.reconcileDiskSnapshot,
+    buffer.markExternallyChanged,
+    buffer.isDirty,
+    pinnedEditableSection?.old_content,
+  ]);
+
+  const activeEditableSection = lost
+    ? undefined
+    : (liveEditableSection ??
+      (pinnedEditableSection && (buffer.dirty || (!vanished && !authoritativePatch))
+        ? pinnedEditableSection
+        : undefined));
+  const editableOldDoc = useMemo(
+    () => parseDiskText(activeEditableSection?.old_content ?? '').doc,
+    [activeEditableSection?.old_content],
+  );
+
+  // Build displayed sections with a single stable key for the active working draft, never duplicating keys.
+  const displayedSections = useMemo(() => {
+    const sections = result ? result.sections : [];
+    const entries = sections.map((section, sectionIndex) => {
+      const isWorking = Boolean(
+        activeEditableSection &&
+          section.kind === 'text' &&
+          section.editable &&
+          section.section === activeEditableSection.section,
+      );
+      return {
+        section,
+        isWorking,
+        key: isWorking
+          ? `${section.section}:working`
+          : `${section.section}:${section.kind}:${sectionIndex}`,
+      };
+    });
+    if (activeEditableSection && !entries.some((entry) => entry.isWorking)) {
+      entries.push({
+        section: activeEditableSection,
+        isWorking: true,
+        key: `${activeEditableSection.section}:working`,
+      });
+    }
+    return entries;
+  }, [result, activeEditableSection]);
+
+  const refreshDiff = useCallback(async () => {
+    setBinding(undefined);
+    await refetch();
+  }, [refetch]);
+
+  // When undo or Discard returns to clean after an unresolved conflict/vanished divergence, sync with disk.
+  useEffect(() => {
+    if (lost || buffer.dirty || !buffer.state.diskDiverged) return;
+    void refreshDiff();
+  }, [lost, buffer.dirty, buffer.state.diskDiverged, refreshDiff]);
+
+  const handleSave = useCallback(
+    async (overrideExpectedHash?: string): Promise<boolean> => {
+      if (lost || !activeEditableSection) return false;
+      if (!overrideExpectedHash && buffer.state.conflict) return false;
+      setReloadError(undefined);
+      const ok = await buffer.submitSave(
+        async (content, expectedHash) => {
+          const saved = await saveDiffFile(target, {
+            root,
+            path,
+            content,
+            expected_hash: expectedHash,
+          });
+          return { contentHash: saved.content_hash };
+        },
+        {
+          overrideExpectedHash,
+          onError: (error) => {
+            if (isSaveAccessLoss(error)) setSaveLostError(error);
+          },
+        },
+      );
+      if (ok) void refetch();
+      return ok;
+    },
+    [
+      lost,
+      activeEditableSection,
+      buffer.state.conflict,
+      buffer.submitSave,
+      target,
+      root,
+      path,
+      refetch,
+    ],
+  );
+
+  const handleDiscard = useCallback(() => {
+    setReloadError(undefined);
+    const hadDivergence = buffer.state.diskDiverged && !buffer.state.pendingDiskSnapshot;
+    buffer.discard();
+    if (!liveEditableSection && (vanished || authoritativePatch)) {
+      initializedEditableRef.current = false;
+      setPinnedEditableSection(undefined);
+    }
+    if (hadDivergence) void refreshDiff();
+  }, [
+    buffer.discard,
+    buffer.state.diskDiverged,
+    buffer.state.pendingDiskSnapshot,
+    liveEditableSection,
+    vanished,
+    authoritativePatch,
+    refreshDiff,
+  ]);
+
+  const handleReloadDiff = useCallback(async () => {
+    if (reloadingDiff || buffer.state.saving) return;
+    setReloadingDiff(true);
+    setReloadError(undefined);
+    const priorGeneration = dataUpdatedAt;
+    try {
+      setBinding(undefined);
+      const checkoutResult = await refetch();
+      if (!checkoutResult.isSuccess || checkoutResult.isPlaceholderData) {
+        setReloadError(
+          checkoutResult.error instanceof Error ? checkoutResult.error.message : unavailable,
+        );
+        return;
+      }
+      if (
+        checkoutResult.data.root !== root ||
+        (checkoutResult.data.restricted && !listedFiles(checkoutResult.data).some(selectedFile))
+      ) {
+        setBinding('lost');
+        return;
+      }
+      const stillPresent = listedFiles(checkoutResult.data).some(selectedFile);
+      if (!stillPresent) {
+        buffer.discard();
+        initializedEditableRef.current = false;
+        setPinnedEditableSection(undefined);
+        return;
+      }
+      const freshGeneration = checkoutResult.dataUpdatedAt;
+      const freshKey = diffQueryKey(freshGeneration);
+      // Share the observed query key/fn so an overlapping refresh joins one GET, reusing cache only for this fresh generation.
+      const freshDiff = await client.fetchQuery({
+        queryKey: freshKey,
+        queryFn: buildDiffQueryFn(explicitDiffScope),
+        staleTime: freshGeneration !== priorGeneration ? Infinity : 0,
+        retry: false,
+      });
+      setRetained(freshDiff);
+      setGeneration(freshGeneration);
+      const nextEditable = freshDiff.sections.find((s) => s.kind === 'text' && s.editable);
+      if (nextEditable) {
+        initializedEditableRef.current = true;
+        lastEditableUpdateRef.current =
+          client.getQueryState(freshKey)?.dataUpdatedAt ?? freshGeneration;
+        setPinnedEditableSection(nextEditable);
+        buffer.reloadFromDisk(nextEditable.new_content ?? '', nextEditable.content_hash ?? '');
+      } else {
+        buffer.discard();
+        initializedEditableRef.current = false;
+        setPinnedEditableSection(undefined);
+      }
+    } catch (error) {
+      if (isSaveAccessLoss(error)) {
+        setSaveLostError(error);
+      } else {
+        setReloadError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setReloadingDiff(false);
+    }
+  }, [
+    reloadingDiff,
+    buffer.state.saving,
+    buffer.discard,
+    buffer.reloadFromDisk,
+    dataUpdatedAt,
+    refetch,
+    root,
+    listedFiles,
+    selectedFile,
+    diffQueryKey,
+    buildDiffQueryFn,
+    explicitDiffScope,
+    client,
+  ]);
+
+  const slash = path.lastIndexOf('/') + 1;
+  const filename = path.slice(slash);
+  const guardHandler = useMemo(
+    () =>
+      !lost && activeEditableSection
+        ? {
+            isDirty: buffer.isDirty,
+            save: () => handleSave(),
+            discard: handleDiscard,
+            label: filename,
+          }
+        : null,
+    [lost, activeEditableSection, buffer.isDirty, handleSave, handleDiscard, filename],
+  );
+  useDirtyGuardRegistration(guardHandler, Boolean(!lost && activeEditableSection && buffer.dirty));
   const patchError = useRetainedQueryError(identity, patch);
   const live = confirmed && present && !patchError && !lost && !checking;
   const pending =
@@ -402,10 +720,10 @@ function SelectedDiff({
   const deleted = !!data && knownDeletedPaths(data).has(path);
   const absentUntracked =
     vanished &&
-    result?.diff.file.worktree.status === '?' &&
-    !result.diff.file.index.status &&
+    result?.file.worktree.status === '?' &&
+    !result.file.index.status &&
     !data?.files.some((entry) => entry.path === path);
-  const editorPath = live && !contentStale && !deleted ? reference?.absPath : undefined;
+  const editorPath = live && !deleted ? reference?.absPath : undefined;
   const showTarget = onShowInFiles
     ? reference && !absentUntracked
       ? projectFileTarget({ absPath: reference.absPath, baseDir, deleted })
@@ -414,6 +732,7 @@ function SelectedDiff({
           shortReason: showInFilesLabels.unavailableShort,
         }
     : undefined;
+
   const body = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLElement>(null);
   const closeOverflow = useRef<(() => void) | null>(null);
@@ -421,14 +740,17 @@ function SelectedDiff({
   const narrowPane = isBelowWidth(paneWidth, splitMinWidth);
   const [style, setStyle] = usePreference('subfleet:diff-style', 'split', 'unified');
   const [overflow, setOverflow] = usePreference('subfleet:diff-wrap', 'wrap', 'scroll');
+
   useLayoutEffect(() => {
     focus.current?.focus({ preventScroll: true });
   }, []);
+
   const stepping = exposed && live && index >= 0;
   const page = (offset: number) => {
     const file = files[index + offset];
     if (stepping && file) selectDiff(root, file.path, file);
   };
+
   useEffect(() => {
     if (!stepping) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -461,6 +783,7 @@ function SelectedDiff({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [stepping, files, index, root, selectDiff]);
+
   const resolvedBase = data?.committed?.base_ref;
   const heading =
     layer === 'staged'
@@ -474,42 +797,10 @@ function SelectedDiff({
           : layer === 'commit' && data?.selected_commit
             ? `${data.selected_commit.short_oid} ${data.selected_commit.subject}`
             : undefined;
-  const read =
-    exposed && visible && live && !contentStale && binding !== 'valid' && version
-      ? (section: DiffContentSection, signal: AbortSignal) =>
-          fetchDiffContents(target, root, path, { layer, section, base, commit }, version, signal)
-      : undefined;
-  const failExpansion = (section: DiffContentSection, reason: unknown) => {
-    const error = asError(reason);
-    if (accessLost(reason)) {
-      setContentLoss(error);
-      return;
-    }
-    if (isStale(reason)) {
-      setContentStale(true);
-      setExpanded(false);
-    }
-    setFailures((previous) => ({ ...previous, [section]: error }));
-  };
-  const refreshDiff = async () => {
-    // Unlock failed sections without replaying the toggle against the retained patch.
-    if (Object.keys(failures).length) {
-      setExpanded(false);
-      setFailures({});
-    }
-    setContentStale(false);
-    setBinding(undefined);
-    const fresh = await refetch();
-    if (contentLoss && fresh.isSuccess && !fresh.isPlaceholderData && fresh.data.root === root)
-      setVerifiedAt(fresh.dataUpdatedAt);
-  };
-  const slash = path.lastIndexOf('/') + 1;
+
   const refreshBusy = checkout.isFetching || patch.isFetching;
   const handleToggleWrap = () => setOverflow(overflow === 'wrap' ? 'scroll' : 'wrap');
-  const handleToggleContext = () => {
-    setExpanded(!expandAll);
-    if (expandAll) setCollapse((previous) => previous + 1);
-  };
+  const handleToggleContext = () => setExpanded((previous) => !previous);
   const handleRefresh = () => {
     if (checkout.removed || refreshBusy) return;
     void refreshDiff();
@@ -519,11 +810,21 @@ function SelectedDiff({
     isDir: false,
     onAction: () => closeOverflow.current?.(),
   });
-  const hasDisplayControls = parts.length > 0 && !lost;
+
+  const dirty = Boolean(!lost && activeEditableSection && buffer.dirty);
+  const hasTextSections = displayedSections.some((entry) => entry.section.kind === 'text');
+  const hasCollapsibleText = displayedSections.some(
+    ({ section }) =>
+      section.kind === 'text' &&
+      !(section.new_content === undefined && section.old_content !== undefined),
+  );
+  const hasDisplayControls = hasTextSections && !lost;
   const showLayoutToggle = hasDisplayControls && !narrowPane;
-  const hasContextControl = hasDisplayControls && live && Boolean(version) && hasExpandableParts;
+  const hasContextControl = hasDisplayControls && hasCollapsibleText;
+
   // Partition diff header actions by priority based on the controls active for this comparison.
   const priorityActions: PriorityAction[] = [];
+  if (dirty) priorityActions.push({ key: 'discard', width: ICON_ACTION_WIDTH });
   if (editorMenu.item) priorityActions.push({ key: 'editor', width: COMPACT_EDITOR_WIDTH });
   if (hasDisplayControls) priorityActions.push({ key: 'wrap', width: ICON_ACTION_WIDTH });
   if (hasContextControl) priorityActions.push({ key: 'context', width: ICON_ACTION_WIDTH });
@@ -535,19 +836,49 @@ function SelectedDiff({
   if (onOpenStandalone && !lost) {
     priorityActions.push({ key: 'standalone', width: ICON_ACTION_WIDTH });
   }
+  const compactSave = dirty && isBelowWidth(paneWidth, diffHeaderSaveFullMinWidth);
+  const saveReserveWidth = dirty
+    ? compactSave
+      ? DIRTY_ACTION_WIDTHS.saveCompact
+      : DIRTY_ACTION_WIDTHS.save
+    : 0;
   const reservedHeaderWidth =
     diffHeaderBaseWidth +
     (onBack ? diffHeaderBackWidth : 0) +
     diffHeaderIconWidth +
+    (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     diffHeaderTitleMinWidth +
     (reference ? diffHeaderPathCopyWidth : 0) +
+    saveReserveWidth +
+    (dirty ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (showLayoutToggle ? diffHeaderLayoutToggleWidth : 0) +
     (hasDisplayControls ? diffHeaderDisplayDividerWidth : 0) +
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
     (changesToggle ? diffHeaderChangesToggleWidth : 0);
   const overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
+  const effectiveCompactSave = compactSave || (dirty && overflowKeys.size > 0);
+  const extraDiscardLabelWidth = DIRTY_ACTION_WIDTHS.discardFull - ICON_ACTION_WIDTH;
+  const showFullDiscard =
+    dirty &&
+    !effectiveCompactSave &&
+    !overflowKeys.has('discard') &&
+    (paneWidth === 0 ||
+      selectOverflowActions(
+        paneWidth,
+        reservedHeaderWidth + extraDiscardLabelWidth,
+        priorityActions,
+      ).size === 0);
   const hideDirectory = overflowKeys.size > 0 || isBelowWidth(paneWidth, diffHeaderDirMinWidth);
   const overflowItems: NonNullable<MenuProps['items']> = [];
+  if (dirty && overflowKeys.has('discard')) {
+    overflowItems.push(
+      createDiscardOverflowItem({
+        saving: buffer.state.saving,
+        onDiscard: handleDiscard,
+        confirm: modal.confirm,
+      }),
+    );
+  }
   if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
   if (hasDisplayControls) {
     if (overflowKeys.has('wrap')) {
@@ -561,9 +892,8 @@ function SelectedDiff({
     if (hasContextControl && overflowKeys.has('context')) {
       overflowItems.push({
         key: 'context',
-        icon: contextIcon(expandAll),
-        label: expandAll ? displayLabels.collapse : displayLabels.expand,
-        disabled: !read || !canExpand || hydrating > 0,
+        icon: contextIcon(expanded),
+        label: expanded ? displayLabels.collapse : displayLabels.expand,
         onClick: handleToggleContext,
       });
     }
@@ -619,6 +949,7 @@ function SelectedDiff({
   const showInlineWrap = hasDisplayControls && !overflowKeys.has('wrap');
   const showInlineContext = hasContextControl && !overflowKeys.has('context');
   const showDisplayDivider = showLayoutToggle || showInlineWrap || showInlineContext;
+  const activeLayout: 'split' | 'unified' = narrowPane ? 'unified' : style;
   const fileSteppers = (
     <>
       <IconButton
@@ -640,6 +971,7 @@ function SelectedDiff({
       />
     </>
   );
+
   return (
     <section className="sf-diff" aria-label="Diff" tabIndex={-1} ref={paneRef}>
       <ViewHeader
@@ -648,18 +980,31 @@ function SelectedDiff({
         lifecycle={changesToggle || undefined}
         heading={
           <>
-            <FileTypeIcon kind="file" name={path.slice(slash)} size={16} />
+            <FileTypeIcon kind="file" name={filename} size={16} />
             <strong title={reference?.absPath ?? path}>
               {!!slash && !hideDirectory && (
                 <span className="sf-diff-directory">{path.slice(0, slash)}</span>
               )}
-              <span className="sf-diff-filename">{path.slice(slash)}</span>
+              <span className="sf-diff-filename">{filename}</span>
             </strong>
+            {dirty && <DirtyIndicatorDot />}
             {reference && <PathCopyMenu {...reference} />}
           </>
         }
         tools={
           <>
+            {dirty && (
+              <DirtyHeaderActions
+                saving={buffer.state.saving}
+                saveDisabled={Boolean(buffer.state.conflict)}
+                compactSave={effectiveCompactSave}
+                showInlineDiscard={!overflowKeys.has('discard')}
+                showFullDiscard={showFullDiscard}
+                onSave={() => void handleSave()}
+                onDiscard={handleDiscard}
+              />
+            )}
+            {dirty && <span className="sf-view-header-divider" aria-hidden="true" />}
             {!overflowKeys.has('editor') && (
               <OpenInEditorButton absPath={editorPath} isDir={false} compact />
             )}
@@ -688,10 +1033,9 @@ function SelectedDiff({
                 )}
                 {showInlineContext && (
                   <IconButton
-                    icon={contextIcon(expandAll)}
-                    label={expandAll ? displayLabels.collapse : displayLabels.expand}
-                    aria-pressed={expandAll}
-                    disabled={!read || !canExpand || hydrating > 0}
+                    icon={contextIcon(expanded)}
+                    label={expanded ? displayLabels.collapse : displayLabels.expand}
+                    aria-pressed={expanded}
                     onClick={handleToggleContext}
                   />
                 )}
@@ -766,20 +1110,47 @@ function SelectedDiff({
         {!pending && problem && <Problem error={problem} />}
         {!lost && result && (
           <div hidden={pending || !!problem}>
-            {vanished && (
+            {vanished && !dirty && (
               <div className="sf-diff-stale" role="alert">
                 <WarningOutlined aria-hidden="true" />
                 {outOfDate}
               </div>
             )}
+            <EditorNotices
+              conflict={buffer.state.conflict}
+              saveError={buffer.state.saveError}
+              externalNotice={buffer.state.externalNotice}
+              dirty={dirty}
+              saving={buffer.state.saving}
+              format={buffer.state.format}
+              reloadLabel={displayLabels.reloadDiff}
+              changedOnDiskMessage={displayLabels.changedOnDisk}
+              reloading={reloadingDiff}
+              onSave={(overrideHash) => void handleSave(overrideHash)}
+              onReload={() => void handleReloadDiff()}
+              onDismissExternalNotice={buffer.dismissExternalNotice}
+            />
+            {!buffer.state.saveError && reloadError && (
+              <div className="sf-editor-banner" data-tone="error" role="alert">
+                <div className="sf-editor-banner-main">
+                  <WarningOutlined aria-hidden />
+                  <span>{reloadError}</span>
+                </div>
+                <div className="sf-editor-banner-actions">
+                  <Button
+                    size="small"
+                    loading={reloadingDiff}
+                    onClick={() => void handleReloadDiff()}
+                  >
+                    {displayLabels.reloadDiff}
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="sf-diff-meta-bar">
               {heading && <h4 title={resolvedBase}>{heading}</h4>}
-              {result.diff.file.original && <span>From {result.diff.file.original}</span>}
-              <Layers
-                file={result.diff.file}
-                layer={layer}
-                committed={result.diff.committed_layer}
-              />
+              {result.file.original && <span>From {result.file.original}</span>}
+              <Layers file={result.file} layer={layer} committed={result.committed_layer} />
               {branch && (
                 <span className="sf-pill sf-diff-checkout" title={branch}>
                   {linkedRoot || (target.kind === 'task' && target.sessionId) ? (
@@ -790,32 +1161,59 @@ function SelectedDiff({
                 </span>
               )}
             </div>
-            {result.diff.file.diagnostic && <div role="alert">{result.diff.file.diagnostic}</div>}
-            {result.diff.file.preview !== 'text' ? (
-              <p>Preview unavailable: {previews[result.diff.file.preview].toLowerCase()}</p>
-            ) : (
-              <>
-                {!result.version && <div role="alert">{missingVersion}</div>}
-                <ChunkErrorBoundary errorTitle={rendererFailure}>
-                  {parts.map((part) => (
-                    <PatchPart
-                      key={JSON.stringify([part.section, result.version])}
-                      part={part}
-                      theme={theme}
-                      style={narrowPane ? 'unified' : style}
-                      overflow={overflow}
-                      read={read}
-                      path={path}
-                      failure={failures[part.section]}
-                      expandAll={expandAll}
-                      collapse={collapse}
-                      onHydrationChange={changeHydrating}
-                      onFailure={failExpansion}
-                    />
-                  ))}
-                </ChunkErrorBoundary>
-              </>
-            )}
+            {result.file.diagnostic && <div role="alert">{result.file.diagnostic}</div>}
+            <ChunkErrorBoundary errorTitle={rendererFailure}>
+              <Suspense fallback={<Spin />}>
+                {displayedSections.map(({ section, isWorking, key }) => {
+                  const showSectionTitle = displayedSections.length > 1;
+                  return (
+                    <section key={key} className="sf-diff-section" data-section={section.section}>
+                      {showSectionTitle && (
+                        <h5 className="sf-diff-section-title">{sectionLabels[section.section]}</h5>
+                      )}
+                      {section.metadata_note && (
+                        <div className="sf-diff-meta-note">{section.metadata_note}</div>
+                      )}
+                      {section.kind === 'text' ? (
+                        isWorking ? (
+                          <LazyCodeDiffSurface
+                            oldDoc={editableOldDoc}
+                            newDoc={buffer.state.currentDoc}
+                            externalSyncVersion={buffer.state.externalSyncVersion}
+                            oldName={section.old_name ?? path}
+                            newName={section.new_name ?? path}
+                            editable
+                            layout={activeLayout}
+                            lineWrap={overflow === 'wrap'}
+                            expandUnchanged={expanded}
+                            onDocChange={buffer.applyDocChange}
+                            onSave={() => void handleSave()}
+                          />
+                        ) : (
+                          <ReadOnlyTextSection
+                            section={section}
+                            layout={activeLayout}
+                            lineWrap={overflow === 'wrap'}
+                            expandUnchanged={expanded}
+                          />
+                        )
+                      ) : section.kind === 'metadata' ? (
+                        <pre className="sf-diff-plain-patch">{section.plain_patch ?? ''}</pre>
+                      ) : (
+                        <p className="sf-diff-unavailable">
+                          {section.diagnostic ??
+                            (result.file.preview !== 'text'
+                              ? displayLabels.previewUnavailableWithReason(
+                                  previews[result.file.preview].toLowerCase(),
+                                )
+                              : displayLabels.previewUnavailable)}
+                        </p>
+                      )}
+                    </section>
+                  );
+                })}
+              </Suspense>
+            </ChunkErrorBoundary>
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ import { type ComponentProps, useContext, useEffect, useRef, useState } from 're
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import {
   buildDiffRoute,
   type DiffSelection,
@@ -71,6 +72,7 @@ function StandaloneDiff({
 }) {
   const theme = useContext(ThemeModeContext);
   const navigate = useNavigate();
+  const { confirmNavigation } = useDirtyGuard();
   const { base, commit, root, uncommitted, baseDir } = selection;
   const checkout = useCheckout(target, undefined, true, 0, { base, commit });
   const [search, setSearch] = useState('');
@@ -116,9 +118,14 @@ function StandaloneDiff({
       uncommitted,
       baseDir,
     };
-    if (narrow) setCollapsed(true);
-    if (diffViewKey(target, next) === diffViewKey(target, selection)) return;
-    void navigate(buildDiffRoute(target, next));
+    if (diffViewKey(target, next) === diffViewKey(target, selection)) {
+      if (narrow) setCollapsed(true);
+      return;
+    }
+    confirmNavigation(() => {
+      if (narrow) setCollapsed(true);
+      void navigate(buildDiffRoute(target, next));
+    });
   };
   return (
     <ExternalEditorProvider hostUser={changes?.host_user}>

@@ -1,10 +1,12 @@
 import type { StartupBundlePolicy } from './startupBudget';
 
 // Cold-load transfer limits and lazy-load boundaries enforced on every production build.
+// Total cap accounts for shared single-file CodeMirror ESM exports in immutable vendor-editor
+// and React Router's data-router useBlocker in vendor-router-query while entry stays <= 140 KiB.
 export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
   minCompressBytes: 1024,
   maxEntryBrotliBytes: 140 * 1024,
-  maxTotalStartupBrotliBytes: 550 * 1024,
+  maxTotalStartupBrotliBytes: 600 * 1024,
   deferredCssSelectors: [
     '.sf-board-grid',
     '.sf-swimlane',
@@ -23,6 +25,8 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-terminal-pane',
     '.sf-project-workspace',
     '.xterm',
+    '.sf-code-surface',
+    '.sf-cm-blame-gutter',
   ],
   deferredModules: [
     {
@@ -63,9 +67,18 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       pattern:
         /(^|\/)node_modules\/(mermaid|@mermaid-js|@plantuml\/core|@viz-js\/viz|@d2lang\/d2|nomnoml|katex)\//,
     },
-    { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
-    { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
-    { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
+    { label: '@codemirror/merge', pattern: /(^|\/)node_modules\/@codemirror\/merge\// },
+    {
+      label: '@codemirror/language-data',
+      pattern: /(^|\/)node_modules\/@codemirror\/language-data\//,
+    },
+    { label: '@codemirror/lang-*', pattern: /(^|\/)node_modules\/@codemirror\/lang-[^/]+\// },
+    {
+      label: '@codemirror/legacy-modes',
+      pattern: /(^|\/)node_modules\/@codemirror\/legacy-modes\//,
+    },
+    { label: '@lezer/lr', pattern: /(^|\/)node_modules\/@lezer\/lr\// },
+    { label: 'Unified code editor', pattern: /(^|\/)src\/components\/codeeditor\// },
     {
       label: 'File viewer and interactive preview',
       pattern: /(^|\/)src\/components\/fileviewer\/(FileViewer|HtmlPreview)\.tsx(\?|$)/,

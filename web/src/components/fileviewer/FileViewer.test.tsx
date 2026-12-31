@@ -1,7 +1,9 @@
 import { defaultScheduler, notifyManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { stubElementWidth } from '../../test/layout';
+import * as textFormat from '../codeeditor/textFormat';
 import {
   attribution,
   file,
@@ -26,7 +28,7 @@ it.each(['available', 'transient failure'])(
     fileRequests(() => pending.promise, blame);
     openViewer();
     const button = await toggle();
-    expect(screen.getByText('const x = 1;')).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
     // Act by activating before the probe resolves.
     fireEvent.click(button);
     // Assert immediate intent without starting attribution early.
@@ -112,7 +114,7 @@ it.each([
     fileRequests(probe, blame, inspect);
     openViewer();
     const button = await toggle();
-    expect(screen.getByText('const x = 1;')).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
 
     // Act by delivering the denial on the chosen route.
     if (route === 'blame') fireEvent.click(button);
@@ -130,7 +132,7 @@ it.each([
     notifyManager.setScheduler(queueMicrotask);
     try {
       await act(async () => reinspection.resolve(Response.json(file)));
-      expect(screen.getByText('const x = 1;')).toBeVisible();
+      expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
 
       // Assert the denied route was not automatically retried after reinspection.
       const deniedRead = route === 'probe' ? probe : blame;
@@ -176,7 +178,7 @@ it('shows the full blame diagnostic and retries without reinspecting the file', 
   fireEvent.click(alert.getByRole('button', { name: 'Details' }));
   // Assert the complete diagnostic and continued access to the source.
   expect(alert.getByText(diagnostic, { normalizer: (text) => text })).toBeVisible();
-  expect(screen.getByText('const x = 1;')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
   expect(blame).toHaveBeenCalledOnce();
   // Act by retrying explicitly.
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -208,7 +210,7 @@ it('reinspects after a hash mismatch and attributes the matching source', async 
   );
   // Assert the viewer computes attribution against the new snapshot key.
   expect(await screen.findByText('Uncommitted')).toBeVisible();
-  expect(screen.getByText('const x = 2;')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 2;');
   expect(blame).toHaveBeenCalledTimes(2);
 });
 
@@ -247,7 +249,7 @@ it('retains stale source after blame reports a missing file', async () => {
   // Assert the stale source stays visible but the blame toggle explains why it cannot run.
   expect(disabled).toHaveAttribute('aria-disabled', 'true');
   expect(await screen.findByRole('tooltip')).toHaveTextContent('File is out of date');
-  expect(screen.getByText('const x = 1;')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
   expect(inspect).toHaveBeenCalledTimes(2);
 });
 
@@ -296,7 +298,7 @@ it('stops automatic reconciliation after two unchanged inspections', async () =>
   fireEvent.click(await toggle());
   // Assert recovery stops at an actionable error while keeping the source readable.
   expect(await screen.findByRole('alert')).toBeVisible();
-  expect(screen.getByText('const x = 1;')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 1;');
   expect(screen.queryByText('Uncommitted')).not.toBeInTheDocument();
   expect(inspect).toHaveBeenCalledTimes(3);
   expect(blame).toHaveBeenCalledOnce();
@@ -311,7 +313,7 @@ it('collapses secondary file tools into More actions on narrow widths and preser
     () => Response.json(attribution),
   );
   openViewer();
-  expect(await screen.findByText('const x = 1;')).toBeVisible();
+  expect(await screen.findByRole('textbox')).toHaveTextContent('const x = 1;');
 
   // Assert secondary tools left the bar and More actions is visible.
   expect(screen.queryByRole('button', { name: 'Git blame' })).toBeNull();
@@ -340,7 +342,7 @@ it('keeps plain text tools inline at 480px without an overflow trigger', async (
     () => Response.json(attribution),
   );
   openViewer();
-  expect(await screen.findByText('const x = 1;')).toBeVisible();
+  expect(await screen.findByRole('textbox')).toHaveTextContent('const x = 1;');
 
   // Assert plain text keeps every action inline without an overflow trigger.
   expect(screen.getByRole('button', { name: 'Git blame' })).toBeVisible();
@@ -384,4 +386,369 @@ it('folds only lower-priority markdown actions into More actions at intermediate
     expect(screen.getByRole('menuitem', { name: 'Open in new tab' })).toBeVisible();
   });
   expect(screen.queryByRole('menuitem', { name: 'Copy file contents' })).toBeNull();
+});
+
+/** Direct editing shows dirty controls, pauses active Git blame, saves via PUT, and resumes blame on clean. */
+it('edits source directly, pauses active blame while dirty, saves via PUT, and resumes blame', async () => {
+  // Arrange a tracked source file with PUT save support.
+  const saveBodies: { content: string; expected_hash: string }[] = [];
+  let currentHash = 'first';
+  let currentText = 'const x = 1;';
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status'))
+      return Response.json({ status: 'available', head_oid: 'head' });
+    if (url.endsWith('/blame'))
+      return Response.json({ ...attribution, content_hash: currentHash, line_count: 1 });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body)) as { content: string; expected_hash: string };
+      saveBodies.push(body);
+      currentText = body.content;
+      currentHash = 'second';
+      return Response.json({
+        ...file,
+        text: currentText,
+        content_hash: currentHash,
+        size: currentText.length,
+      });
+    }
+    if (url.endsWith('/files/file'))
+      return Response.json({ ...file, text: currentText, content_hash: currentHash });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  const textbox = await screen.findByRole('textbox');
+  expect(textbox).toHaveTextContent('const x = 1;');
+
+  // Act: enable Git blame, then edit text inside the CM6 surface.
+  fireEvent.click(await toggle());
+  expect(await screen.findByText('Uncommitted')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+
+  // Dispatch an edit through the CM6 DOM input.
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const x = 42;';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+
+  // Assert blame paused with inline notice while dirty.
+  expect(screen.getByText(/Git blame paused while editing/)).toBeVisible();
+  expect(screen.queryByText('Uncommitted')).toBeNull();
+
+  // Act: click Save and verify PUT payload and resumed blame on new content_hash.
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(saveBodies).toEqual([{ content: 'const x = 42;', expected_hash: 'first' }]),
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+  expect(await screen.findByText('Uncommitted')).toBeVisible();
+});
+
+/** 409 save conflict preserves local edits, disables header Save, updates paused blame copy, and retries against conflict.current_hash. */
+it('handles 409 conflict with Reload or Overwrite using conflict.current_hash', async () => {
+  // Arrange a file with active Git blame whose first PUT returns 409 conflict and second PUT succeeds against current_hash.
+  const saveCalls: { content: string; expected_hash: string }[] = [];
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status'))
+      return Response.json({ status: 'available', head_oid: 'head' });
+    if (url.endsWith('/blame'))
+      return Response.json({ ...attribution, content_hash: 'first', line_count: 1 });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body)) as { content: string; expected_hash: string };
+      saveCalls.push(body);
+      if (saveCalls.length === 1) {
+        return Response.json(
+          {
+            code: 'conflict',
+            error: 'file changed on disk before save',
+            current_hash: 'disk-hash',
+          },
+          { status: 409 },
+        );
+      }
+      return Response.json({ ...file, text: body.content, content_hash: 'final-hash' });
+    }
+    if (url.endsWith('/files/file')) return Response.json(file);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  const textbox = await screen.findByRole('textbox');
+  fireEvent.click(await toggle());
+  expect(await screen.findByText('Uncommitted')).toBeVisible();
+
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const x = 99;';
+  });
+  const saveButton = await screen.findByRole('button', { name: 'Save' });
+  expect(saveButton).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveTextContent('Discard');
+  expect(document.querySelector('.sf-viewer-header .sf-view-header-divider')).not.toBeNull();
+
+  // Act: Save hits 409 conflict, then click Overwrite with my changes.
+  fireEvent.click(saveButton);
+  expect(
+    await screen.findByText(
+      'File changed on disk since you opened it. Reload to discard your edits, or overwrite the disk version.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByText('Git blame paused until conflict is resolved.')).toBeVisible();
+  const overwriteBtn = screen.getByRole('button', { name: 'Overwrite with my changes' });
+  expect(overwriteBtn).toHaveClass('ant-btn-primary');
+  expect(overwriteBtn).toHaveClass('ant-btn-dangerous');
+  fireEvent.click(overwriteBtn);
+
+  // Assert second save used conflict.current_hash and cleared dirty state.
+  await waitFor(() =>
+    expect(saveCalls).toEqual([
+      { content: 'const x = 99;', expected_hash: 'first' },
+      { content: 'const x = 99;', expected_hash: 'disk-hash' },
+    ]),
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+});
+
+/** Switching dirty Markdown from Raw to Preview renders live draft text, mixed-EOL notice, and Save controls. */
+it('renders live draft in Markdown Preview while dirty and preserves Save controls', async () => {
+  // Arrange a mixed-EOL Markdown file.
+  fileRequests(
+    () => Response.json({ status: 'not_in_repository' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'NOTES.md',
+        path: '/repo/NOTES.md',
+        preview_kind: 'markdown',
+        text: '# Original Heading\r\nbody\n',
+      }),
+  );
+  openViewer();
+  expect(await screen.findByRole('heading', { name: 'Original Heading' })).toBeVisible();
+
+  // Act: switch to Raw, edit heading, then switch back to Preview.
+  fireEvent.click(screen.getByRole('radio', { name: 'Raw' }));
+  const textbox = await screen.findByRole('textbox');
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = '# Draft Heading';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+  fireEvent.click(screen.getByRole('radio', { name: 'Preview' }));
+
+  // Assert live draft and mixed-EOL notice rendered in Markdown Preview and Save remains visible.
+  expect(await screen.findByRole('heading', { name: 'Draft Heading' })).toBeVisible();
+  expect(screen.getByText(/This file has mixed line endings/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+});
+
+/** HTML Preview exposes shared conflict/error recovery without rendering a duplicate secondary Save button. */
+it('shows conflict recovery and single header Save in HTML Preview while dirty', async () => {
+  // Arrange an HTML file whose PUT returns 409 conflict.
+  const htmlFile = {
+    ...file,
+    name: 'page.html',
+    path: '/repo/page.html',
+    preview_kind: 'html' as const,
+    text: '<h1>Hello</h1>\r\n<p>Body</p>\n',
+  };
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      return Response.json(
+        { code: 'conflict', error: 'file changed on disk before save', current_hash: 'html-h2' },
+        { status: 409 },
+      );
+    }
+    if (url.endsWith('/files/file')) return Response.json(htmlFile);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+
+  // Act: edit in Raw, switch to HTML Preview, and trigger header Save.
+  fireEvent.click(await screen.findByRole('radio', { name: 'Raw' }));
+  const textbox = await screen.findByRole('textbox');
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = '<h1>Updated</h1>';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+  fireEvent.click(screen.getByRole('radio', { name: 'Preview' }));
+
+  // Assert only one Save button exists (in header), and mixed-EOL + HTML preview notice appear.
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1));
+  expect(screen.getByText(/Preview shows the last saved HTML/)).toBeVisible();
+  expect(screen.getByText(/This file has mixed line endings/)).toBeVisible();
+
+  // Act: click header Save in Preview and verify conflict recovery actions appear right in Preview.
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(
+    await screen.findByText(
+      'File changed on disk since you opened it. Reload to discard your edits, or overwrite the disk version.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Overwrite with my changes' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Reload from disk' })).toBeVisible();
+});
+
+/** Recoverable refresh failure or binary replacement while dirty preserves the draft, Copy/Discard, and beforeunload. */
+it('preserves dirty draft, guard, and Copy/Discard when disk changes to binary or refresh transiently fails', async () => {
+  // Arrange a source file whose next reinspection returns binary.
+  let inspection = file;
+  const monitor = renderHook(useLiveWorkspace).result.current;
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/monitor/demand')) return new Response(null, { status: 204 });
+    if (url.endsWith('/files/file') && init?.method !== 'PUT') return Response.json(inspection);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer(monitor);
+  act(() => monitor.ready({ connection_id: 'monitor' }));
+  const textbox = await screen.findByRole('textbox');
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const draft = 123;';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+
+  // Act: simulate external replacement with binary content and trigger monitor refresh.
+  inspection = {
+    ...file,
+    preview_kind: 'binary',
+    text: undefined,
+    content_hash: undefined,
+    media_type: 'application/octet-stream',
+  };
+  await waitFor(() =>
+    expect(request.mock.calls.some(([url]) => String(url).endsWith('/monitor/demand'))).toBe(true),
+  );
+  const demandBody = JSON.parse(
+    String(
+      request.mock.calls.filter(([url]) => String(url).endsWith('/monitor/demand')).at(-1)?.[1]
+        ?.body,
+    ),
+  ) as { revision: number; interests: { key: string; kind: string; token?: string }[] };
+  const fileInterest = demandBody.interests.find((item) => item.kind === 'file');
+  if (!fileInterest) throw new Error('Expected file monitor interest');
+  act(() =>
+    monitor.update({
+      revision: demandBody.revision,
+      items: [{ key: fileInterest.key, state: 'ready', dirty: true }],
+    }),
+  );
+
+  // Assert draft remains open with disabled Save, active Copy/Discard, notice, and active beforeunload.
+  expect(
+    await screen.findByText(/File on disk changed to a non-text or oversized file/),
+  ).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const draft = 123;');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Copy contents' })).toBeVisible();
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
+  // Act: click Discard inside the banner -> binary fallback card appears and unload clears.
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('No preview is available for this format.')).toBeVisible();
+  const cleanUnload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(cleanUnload);
+  expect(cleanUnload.defaultPrevented).toBe(false);
+});
+
+/** Definitive save access loss gates stale metadata while write-only permission_denied stays recoverable inline. */
+it('gates viewer on grant_invalid save loss while keeping write-only permission_denied recoverable inline', async () => {
+  // Arrange a file whose first save fails with permission_denied and second fails with grant_invalid.
+  let putCount = 0;
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      putCount += 1;
+      if (putCount === 1) {
+        return Response.json(
+          { code: 'permission_denied', error: 'read-only file on disk' },
+          { status: 403 },
+        );
+      }
+      return Response.json(
+        { code: 'grant_invalid', error: 'The file link is no longer available.' },
+        { status: 404 },
+      );
+    }
+    if (url.endsWith('/files/file')) return Response.json(file);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  const textbox = await screen.findByRole('textbox');
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'const x = 7;';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+
+  // Act: first Save returns write-only permission_denied -> stays inline with Retry save.
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('read-only file on disk')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Retry save' })).toBeVisible();
+  expect(screen.getByRole('textbox')).toBeVisible();
+
+  // Act: Retry save returns grant_invalid -> enters denial card and removes stale editor/Save.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+  expect(await screen.findByText('Expired or invalid file link')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+/** Typing in a dirty source file does not invoke serializeDiskText during render; Copy serializes on click. */
+it('avoids serializing the full draft on keystrokes and serializes only when Copy is clicked', async () => {
+  // Arrange a CRLF source file with a spy on serializeDiskText and mocked clipboard.
+  const serializeSpy = vi.spyOn(textFormat, 'serializeDiskText');
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  fileRequests(
+    () => Response.json({ status: 'not_in_repository' }),
+    () => Response.json(attribution),
+    () => Response.json({ ...file, text: 'line1\r\nline2\r\n' }),
+  );
+  openViewer();
+  const textbox = await screen.findByRole('textbox');
+
+  // Act: edit the document twice while header renders dirty controls.
+  const line = textbox.querySelector('.cm-line');
+  if (!line) throw new Error('Expected CM6 line element');
+  act(() => {
+    line.textContent = 'line1-edit';
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+  act(() => {
+    const currentLine = textbox.querySelector('.cm-line');
+    if (currentLine) currentLine.textContent = 'line1-edit-2';
+  });
+  await waitFor(() => expect(textbox).toHaveTextContent('line1-edit-2'));
+  // Let CM6's DOM mutation observer commit the second edit to React state before copying.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  // Assert zero serializeDiskText calls occurred during typing/rendering.
+  expect(serializeSpy).not.toHaveBeenCalled();
+
+  // Act: click Copy file contents.
+  fireEvent.click(screen.getByRole('button', { name: 'Copy file contents' }));
+
+  // Assert serialization ran on click and copied exact CRLF draft text.
+  await waitFor(() => expect(serializeSpy).toHaveBeenCalledOnce());
+  expect(writeText).toHaveBeenCalledWith('line1-edit-2\r\nline2\r\n');
 });

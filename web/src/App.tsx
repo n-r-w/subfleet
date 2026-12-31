@@ -1,16 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
-import { lazy, Suspense, useMemo } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { createContext, lazy, Suspense, useContext, useMemo } from 'react';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
-import { ThemeModeContext, useThemeMode } from './state/theme';
+import { DirtyGuardProvider } from './state/DirtyGuardContext';
+import { type ThemeMode, ThemeModeContext, useThemeMode } from './state/theme';
 
+/** System sans-serif stack for Workbench chrome and prose. */
 const SYSTEM_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+/** Monospace stack for code, diffs, and terminal output. */
 const MONO_FONT_STACK =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
+/** Context supplying theme mode and toggle callback into the stable router tree. */
+interface ShellThemeContextValue {
+  /** Active color theme mode. */
+  mode: ThemeMode;
+  /** Switches between dark and light themes without recreating the router. */
+  toggleTheme: () => void;
+}
+
+/** Internal context bridging App theme controls into MonitorShellRoute. */
+const ShellThemeContext = createContext<ShellThemeContextValue>({
+  mode: 'dark',
+  toggleTheme: () => {},
+});
 
 // Standalone viewer code is only requested when its route matches.
 const FileViewerPage = lazy(() =>
@@ -48,7 +65,22 @@ function LazyFileViewerRoute() {
   );
 }
 
-// Composes the workbench and standalone viewer under the same providers.
+/** Connects MonitorShell to App's live theme state without recreating routes on theme toggle. */
+function MonitorShellRoute() {
+  const { mode, toggleTheme } = useContext(ShellThemeContext);
+  return <MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />;
+}
+
+/** Root data-router layout hosting DirtyGuardProvider so useBlocker guards all SPA transitions. */
+function RootLayout() {
+  return (
+    <DirtyGuardProvider>
+      <Outlet />
+    </DirtyGuardProvider>
+  );
+}
+
+// Composes the workbench and standalone viewer under the same providers and data router.
 export function App() {
   const { mode, toggleTheme } = useThemeMode();
   const queryClient = useMemo(
@@ -63,6 +95,26 @@ export function App() {
       }),
     [],
   );
+  const router = useMemo(
+    () =>
+      createBrowserRouter([
+        {
+          element: <RootLayout />,
+          children: [
+            { path: '/', element: <MonitorShellRoute /> },
+            { path: '/tasks/:taskId/sessions?/:sessionId?', element: <MonitorShellRoute /> },
+            { path: '/projects/:projectKey', element: <MonitorShellRoute /> },
+            { path: '/sessions/:sessionId', element: <MonitorShellRoute /> },
+            { path: '/files/:token', element: <LazyFileViewerRoute /> },
+            { path: '/tasks/:taskId/diff', element: <LazyDiffViewerRoute /> },
+            { path: '/projects/:projectKey/diff', element: <LazyDiffViewerRoute /> },
+            { path: '*', element: <Navigate to="/" replace /> },
+          ],
+        },
+      ]),
+    [],
+  );
+  const shellTheme = useMemo(() => ({ mode, toggleTheme }), [mode, toggleTheme]);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -78,32 +130,11 @@ export function App() {
         }}
       >
         <ThemeModeContext value={mode}>
-          <FeedbackProvider>
-            <BrowserRouter>
-              <Routes>
-                <Route
-                  path="/"
-                  element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
-                />
-                <Route
-                  path="/tasks/:taskId/sessions?/:sessionId?"
-                  element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
-                />
-                <Route
-                  path="/projects/:projectKey"
-                  element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
-                />
-                <Route
-                  path="/sessions/:sessionId"
-                  element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
-                />
-                <Route path="/files/:token" element={<LazyFileViewerRoute />} />
-                <Route path="/tasks/:taskId/diff" element={<LazyDiffViewerRoute />} />
-                <Route path="/projects/:projectKey/diff" element={<LazyDiffViewerRoute />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </BrowserRouter>
-          </FeedbackProvider>
+          <ShellThemeContext.Provider value={shellTheme}>
+            <FeedbackProvider>
+              <RouterProvider router={router} />
+            </FeedbackProvider>
+          </ShellThemeContext.Provider>
         </ThemeModeContext>
       </ConfigProvider>
     </QueryClientProvider>

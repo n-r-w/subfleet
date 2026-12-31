@@ -1,6 +1,7 @@
 import { type DragEventHandler, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { taskDestination } from '../../state/useReview';
 import { taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
@@ -36,6 +37,8 @@ export function BoardCard({
   onSelect,
 }: BoardCardProps) {
   const { search } = useLocation();
+  const navigate = useNavigate();
+  const { confirmNavigation, hasDirty } = useDirtyGuard();
   const [pickerOpen, setPickerOpen] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const stage = task.work_stage;
@@ -75,8 +78,17 @@ export function BoardCard({
               !event.ctrlKey &&
               !event.altKey &&
               !event.shiftKey
-            )
+            ) {
+              if (hasDirty()) {
+                event.preventDefault();
+                confirmNavigation(() => {
+                  onSelect();
+                  void navigate(taskDestination(task.id, search));
+                });
+                return;
+              }
               onSelect();
+            }
           }}
         >
           <div className="sf-board-card-heading">

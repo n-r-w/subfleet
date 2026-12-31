@@ -235,7 +235,8 @@ export interface paths {
         };
         /** @description Inspect metadata and bounded text, Markdown, or HTML source for a transcript-linked or browser-opened file grant. */
         get: operations["GetWebFile"];
-        put?: never;
+        /** @description Conditionally and atomically save UTF-8 text to an existing authorized file grant. */
+        put: operations["SaveWebFile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -634,15 +635,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/projects/{projectKey}/diff/contents": {
+    "/api/v1/web/projects/{projectKey}/diff/file": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["GetProjectDiffContents"];
-        put?: never;
+        get?: never;
+        /** @description Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified project checkout. */
+        put: operations["SaveProjectDiffFile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1375,15 +1377,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/tasks/{id}/diff/contents": {
+    "/api/v1/web/tasks/{id}/diff/file": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["GetDiffContents"];
-        put?: never;
+        get?: never;
+        /** @description Conditionally and atomically save UTF-8 text to an existing working-tree file in a verified task checkout. */
+        put: operations["SaveTaskDiffFile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2995,23 +2998,64 @@ export interface components {
         };
         WebDiff: {
             file: components["schemas"]["WebChange"];
-            /** @description HEAD to index. */
-            index: string;
-            /** @description Index to working copy, or an untracked addition. */
-            worktree: string;
-            committed?: string;
+            sections: components["schemas"]["WebDiffSection"][];
             committed_layer?: components["schemas"]["WebChangeLayer"];
         };
-        /** @description Bounded before and after text for one section of a patch. */
-        WebDiffContents: {
-            /** @enum {string} */
-            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
-            diagnostic?: string;
-            old_name?: string;
-            old_content?: string;
-            new_name?: string;
-            new_content?: string;
+        /** @description Request body for conditional atomic working-tree file save from DiffView. */
+        WebDiffFileSaveRequest: {
+            /** @description Expected checkout root from Changes, verified against the live checkout. */
+            root: string;
+            /** @description Checkout-relative slash path of an existing regular file to replace. */
+            path: string;
+            /** @description Optional task session selector when saving inside a delegated checkout. */
+            session_id?: string;
+            /** @description Optional registered worktree selector when saving inside a project checkout. */
+            worktree_id?: string;
+            /** @description Complete UTF-8 file contents to write atomically. */
+            content: string;
+            /** @description Lowercase hex SHA-256 expected on disk before replacing the file. */
+            expected_hash: string;
         };
+        /** @description Verification metadata returned after an atomic working-tree diff save. */
+        WebDiffFileSaveResponse: {
+            /** @description Lowercase hex SHA-256 of the exact bytes written to disk. */
+            content_hash: string;
+            /**
+             * Format: int64
+             * @description Exact byte length written to disk.
+             */
+            size: number;
+        };
+        /** @description One bounded layer-exact comparison section returned directly inside WebDiff. */
+        WebDiffSection: {
+            section: components["schemas"]["WebDiffSectionLayer"];
+            kind: components["schemas"]["WebDiffSectionKind"];
+            editable: boolean;
+            old_name?: string;
+            new_name?: string;
+            /** @description Bounded UTF-8 before text when kind is text and the before side exists (empty string preserved). */
+            old_content?: string;
+            /** @description Bounded UTF-8 after text when kind is text and the after side exists (empty string preserved). */
+            new_content?: string;
+            /** @description Lowercase hex SHA-256 of the exact working-tree bytes when editable is true. */
+            content_hash?: string;
+            /** @description Companion metadata summary (for example, mode or rename change alongside text changes). */
+            metadata_note?: string;
+            /** @description Bounded Git patch fallback when kind is metadata. */
+            plain_patch?: string;
+            /** @description Diagnostic explanation when kind is unavailable. */
+            diagnostic?: string;
+        };
+        /**
+         * @description Authoritative rendering representation for one bounded diff section.
+         * @enum {string}
+         */
+        WebDiffSectionKind: "text" | "metadata" | "unavailable";
+        /**
+         * @description Concrete comparison layer represented by one bounded diff section.
+         * @enum {string}
+         */
+        WebDiffSectionLayer: "staged" | "unstaged" | "committed" | "commit";
         WebDirectoryEntry: {
             name: string;
             path: string;
@@ -3125,6 +3169,14 @@ export interface components {
          * @enum {string}
          */
         WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error";
+        /** @description Conflict error returned when the file on disk changed before save. */
+        WebFileConflictError: {
+            /** @enum {string} */
+            code: "conflict";
+            error: string;
+            /** @description Lowercase hex SHA-256 currently observed on disk. */
+            current_hash: string;
+        };
         /** @description Git markers for one admitted visible path. */
         WebFileDecoration: {
             status?: components["schemas"]["WebFileDecorationStatus"];
@@ -3157,7 +3209,7 @@ export interface components {
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
          */
-        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout";
+        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "protected_path" | "non_regular_file" | "payload_too_large" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout";
         /** @description Structured error payload returned by Web Monitor file endpoints. */
         WebFileErrorDetail: {
             code: components["schemas"]["WebFileErrorCode"];
@@ -3205,6 +3257,13 @@ export interface components {
              * @description Preview byte cap reported when preview_kind is oversized.
              */
             preview_limit_bytes?: number;
+        };
+        /** @description Request body for conditional atomic file save via an active FileViewer grant. */
+        WebFileSaveRequest: {
+            /** @description Complete UTF-8 file contents to write atomically. */
+            content: string;
+            /** @description Lowercase hex SHA-256 expected on disk before replacing the file. */
+            expected_hash: string;
         };
         /** @description Daemon-wide active agent summary independent of list filters, archive view, and pagination. */
         WebFleetActivity: {
@@ -3298,11 +3357,6 @@ export interface components {
         WebGitDeleteUntrackedResult: {
             deleted_paths: string[];
         };
-        /**
-         * @description A concrete section with its own pair of sides.
-         * @enum {string}
-         */
-        WebGitDiffContentSection: "staged" | "unstaged" | "committed" | "commit";
         /** @enum {string} */
         WebGitDiffLayer: "local" | "staged" | "unstaged" | "committed" | "commit";
         WebGitDraftCommitRequest: {
@@ -5667,6 +5721,95 @@ export interface operations {
             };
         };
     };
+    SaveWebFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebFileSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileConflictError"] | components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
     GetWebFileBlame: {
         parameters: {
             query?: never;
@@ -7194,10 +7337,9 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Patch with a version for lazy reads of its contents. */
+            /** @description The request has succeeded. */
             200: {
                 headers: {
-                    "Subfleet-Patch-Version": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7269,26 +7411,20 @@ export interface operations {
             };
         };
     };
-    GetProjectDiffContents: {
+    SaveProjectDiffFile: {
         parameters: {
-            query: {
-                root: string;
-                path: string;
-                layer: components["schemas"]["WebGitDiffLayer"];
-                section: components["schemas"]["WebGitDiffContentSection"];
-                worktree_id?: string;
-                base?: string;
-                commit?: string;
-            };
-            header: {
-                "Subfleet-Patch-Version": string;
-            };
+            query?: never;
+            header?: never;
             path: {
                 projectKey: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDiffFileSaveRequest"];
+            };
+        };
         responses: {
             /** @description The request has succeeded. */
             200: {
@@ -7296,7 +7432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebDiffContents"];
+                    "application/json": components["schemas"]["WebDiffFileSaveResponse"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */
@@ -7314,7 +7450,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -7323,7 +7459,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The request conflicts with the current state of the server. */
@@ -7332,7 +7468,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebFileConflictError"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Client error */
@@ -7341,7 +7486,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Server error */
@@ -7350,7 +7495,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Service unavailable. */
@@ -10801,10 +10946,9 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Patch with a version for lazy reads of its contents. */
+            /** @description The request has succeeded. */
             200: {
                 headers: {
-                    "Subfleet-Patch-Version": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10876,26 +11020,20 @@ export interface operations {
             };
         };
     };
-    GetDiffContents: {
+    SaveTaskDiffFile: {
         parameters: {
-            query: {
-                root: string;
-                path: string;
-                layer: components["schemas"]["WebGitDiffLayer"];
-                section: components["schemas"]["WebGitDiffContentSection"];
-                session_id?: string;
-                base?: string;
-                commit?: string;
-            };
-            header: {
-                "Subfleet-Patch-Version": string;
-            };
+            query?: never;
+            header?: never;
             path: {
                 id: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDiffFileSaveRequest"];
+            };
+        };
         responses: {
             /** @description The request has succeeded. */
             200: {
@@ -10903,7 +11041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebDiffContents"];
+                    "application/json": components["schemas"]["WebDiffFileSaveResponse"];
                 };
             };
             /** @description The server could not understand the request due to invalid syntax. */
@@ -10921,7 +11059,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -10930,7 +11068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The request conflicts with the current state of the server. */
@@ -10939,7 +11077,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebFileConflictError"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Client error */
@@ -10948,7 +11095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Server error */
@@ -10957,7 +11104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description Service unavailable. */

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import type { FileTarget } from '../../state/sourceFiles';
 import type { BrowserPreviewEntry } from '../../state/useFileBrowser';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
@@ -42,11 +43,13 @@ export interface BrowserPreviewProps {
 
 /** Renders the active Files preview with consistent navigation while loading or recovering. */
 export function BrowserFilePreview(props: BrowserPreviewProps) {
+  const { confirmNavigation } = useDirtyGuard();
   const entry = props.stack.at(-1);
   if (!entry) return null;
   const nested = props.stack.length > 1;
-  const onBack = nested ? props.onBack : props.onClose;
-  const onClose = nested ? props.onClose : undefined;
+  const onBack = () => confirmNavigation(nested ? props.onBack : props.onClose);
+  const onClose = nested ? () => confirmNavigation(props.onClose) : undefined;
+  const onOpenNested = (target: FileTarget) => confirmNavigation(() => props.onOpenNested(target));
   const navigation = (
     <ViewHeader
       className="sf-viewer-header"
@@ -86,7 +89,7 @@ export function BrowserFilePreview(props: BrowserPreviewProps) {
           focusExpanded={props.focusExpanded}
           canToggleFocus={props.canToggleFocus}
           onToggleFocus={props.onToggleFocus}
-          onNavigateFile={props.onOpenNested}
+          onNavigateFile={onOpenNested}
         />
       </Suspense>
     </ChunkErrorBoundary>

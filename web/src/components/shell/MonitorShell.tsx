@@ -23,6 +23,7 @@ import {
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
@@ -216,6 +217,7 @@ function WorkbenchShell({
   const { taskId, sessionId, projectKey } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { confirmNavigation } = useDirtyGuard();
   const locationKey = location.key;
   const navigationType = useNavigationType();
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
@@ -850,14 +852,18 @@ function WorkbenchShell({
         }
       : undefined;
   function showInFiles(path: string, closeOpenDiff: boolean) {
-    fileBrowser.revealProjectFile(path);
-    if (closeOpenDiff) {
-      setFocusMode('none');
-      route.closeDiff('files');
-    } else {
-      route.tab('files');
-    }
-    activity.open();
+    const run = () => {
+      fileBrowser.revealProjectFile(path);
+      if (closeOpenDiff) {
+        setFocusMode('none');
+        route.closeDiff('files');
+      } else {
+        route.tab('files');
+      }
+      activity.open();
+    };
+    if (closeOpenDiff) confirmNavigation(run);
+    else run();
   }
 
   const diff = checkoutTarget
@@ -911,43 +917,61 @@ function WorkbenchShell({
   // Only deliberate sidebar navigation opens a closed desktop Inspector.
   const selectProject = useCallback(
     (next: TaskCard['project']) => {
-      if (next.key !== projectKey) {
-        clearLocalInspection();
-        void navigate(
-          projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
-        );
-      }
-      if (activity.fixed) activity.open();
-      else dismiss();
+      const run = () => {
+        if (next.key !== projectKey) {
+          clearLocalInspection();
+          void navigate(
+            projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
+          );
+        }
+        if (activity.fixed) activity.open();
+        else dismiss();
+      };
+      if (next.key !== projectKey) confirmNavigation(run);
+      else run();
     },
-    [activity, clearLocalInspection, dismiss, location.search, navigate, projectKey],
+    [
+      activity,
+      clearLocalInspection,
+      confirmNavigation,
+      dismiss,
+      location.search,
+      navigate,
+      projectKey,
+    ],
   );
 
   function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
-    // The browser projects only the stack belonging to the current workspace target.
-    const entry = fileBrowser.previewStack[0];
-    const toggling = entry?.kind === 'browser' && entry.path === path && entry.scope === scope;
-    clearLocalInspection();
-    route.clearInspection();
-    if (!panels.desktop) dismiss(true);
-    if (!toggling) fileBrowser.open(scope, path, name);
+    confirmNavigation(() => {
+      // The browser projects only the stack belonging to the current workspace target.
+      const entry = fileBrowser.previewStack[0];
+      const toggling = entry?.kind === 'browser' && entry.path === path && entry.scope === scope;
+      clearLocalInspection();
+      route.clearInspection();
+      if (!panels.desktop) dismiss(true);
+      if (!toggling) fileBrowser.open(scope, path, name);
+    });
   }
 
   function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
-    clearLocalInspection();
-    fileBrowser.clearProjectSelection();
-    if (!panels.desktop) dismiss(true);
-    route.openFile(request);
+    confirmNavigation(() => {
+      clearLocalInspection();
+      fileBrowser.clearProjectSelection();
+      if (!panels.desktop) dismiss(true);
+      route.openFile(request);
+    });
   }
 
   const selectSessionRoute = route.select;
   const handleSelectSession = useCallback(
     (target: string) => {
-      clearLocalInspection();
-      dismiss();
-      selectSessionRoute(target);
+      confirmNavigation(() => {
+        clearLocalInspection();
+        dismiss();
+        selectSessionRoute(target);
+      });
     },
-    [clearLocalInspection, dismiss, selectSessionRoute],
+    [clearLocalInspection, confirmNavigation, dismiss, selectSessionRoute],
   );
   useRefreshSessionDetail(detail, snapshot, id, sessionId);
   const { refetch } = sessionDetailQuery;
@@ -995,10 +1019,10 @@ function WorkbenchShell({
     else if (focusMode === 'terminal') return;
     else if (focusMode === 'center') setFocusMode('none');
     else if (inspectionKind === 'hosted') setHostedReview(undefined);
-    else if (inspectionKind === 'link') route.back();
-    else if (inspectionKind === 'browser') fileBrowser.back();
-    else if (inspectionKind === 'diff') route.closeDiff();
-    else if (viewingSession) route.close();
+    else if (inspectionKind === 'link') confirmNavigation(() => route.back());
+    else if (inspectionKind === 'browser') confirmNavigation(() => fileBrowser.back());
+    else if (inspectionKind === 'diff') confirmNavigation(() => route.closeDiff());
+    else if (viewingSession) confirmNavigation(() => route.close());
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
@@ -1154,11 +1178,13 @@ function WorkbenchShell({
   );
   const handleSelectActivityTask = useCallback(
     (taskId: string, targetProjectKey: string) => {
-      uncoverSelection();
-      chatList.revealProject(targetProjectKey);
-      void navigate(taskDestination(taskId, location.search));
+      confirmNavigation(() => {
+        uncoverSelection();
+        chatList.revealProject(targetProjectKey);
+        void navigate(taskDestination(taskId, location.search));
+      });
     },
-    [chatList, location.search, navigate, uncoverSelection],
+    [chatList, confirmNavigation, location.search, navigate, uncoverSelection],
   );
   const handleSelectChat = useCallback(() => {
     clearLocalInspection();
@@ -1187,14 +1213,16 @@ function WorkbenchShell({
   const handleSelectInspectorSession = useCallback(
     (target: string) => {
       if (target === sessionId) {
-        clearLocalInspection();
-        dismiss();
-        route.close();
+        confirmNavigation(() => {
+          clearLocalInspection();
+          dismiss();
+          route.close();
+        });
         return;
       }
       handleSelectSession(target);
     },
-    [clearLocalInspection, dismiss, handleSelectSession, route, sessionId],
+    [clearLocalInspection, confirmNavigation, dismiss, handleSelectSession, route, sessionId],
   );
 
   const shell = (
@@ -1331,8 +1359,10 @@ function WorkbenchShell({
                     onSettings={(project) => setProjectDialog({ kind: 'settings', project })}
                     onSelectCheckout={(next) => {
                       if (next === route.checkout) return;
-                      clearLocalInspection();
-                      route.selectCheckout(next);
+                      confirmNavigation(() => {
+                        clearLocalInspection();
+                        route.selectCheckout(next);
+                      });
                     }}
                     onOpenInspector={activity.fixed ? undefined : openProjectInspector}
                   />
@@ -1518,32 +1548,38 @@ function WorkbenchShell({
                     )
                   }
                   openReview={(context) => {
-                    clearLocalInspection();
-                    route.clearInspection();
-                    if (!panels.desktop) dismiss(true);
-                    setHostedReview(context);
+                    confirmNavigation(() => {
+                      clearLocalInspection();
+                      route.clearInspection();
+                      if (!panels.desktop) dismiss(true);
+                      setHostedReview(context);
+                    });
                   }}
                   open={(targetRoot, path, options) => {
-                    clearLocalInspection();
-                    if (!panels.desktop) dismiss(true);
-                    if (
-                      route.diffSelection &&
-                      matchesDiffSelection(
-                        route.diffSelection,
-                        targetRoot,
-                        path,
-                        { ...options, layer: options?.layer ?? 'local' },
-                        true,
-                      )
-                    ) {
-                      route.closeDiff();
-                      return;
-                    }
-                    route.diff(targetRoot, path, options);
+                    confirmNavigation(() => {
+                      clearLocalInspection();
+                      if (!panels.desktop) dismiss(true);
+                      if (
+                        route.diffSelection &&
+                        matchesDiffSelection(
+                          route.diffSelection,
+                          targetRoot,
+                          path,
+                          { ...options, layer: options?.layer ?? 'local' },
+                          true,
+                        )
+                      ) {
+                        route.closeDiff();
+                        return;
+                      }
+                      route.diff(targetRoot, path, options);
+                    });
                   }}
                   select={(target) => {
-                    clearLocalInspection();
-                    route.selectWorktree(target);
+                    confirmNavigation(() => {
+                      clearLocalInspection();
+                      route.selectWorktree(target);
+                    });
                   }}
                   onShowInFiles={(path) => showInFiles(path, false)}
                 />

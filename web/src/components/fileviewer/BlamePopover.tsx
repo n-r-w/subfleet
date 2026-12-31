@@ -23,14 +23,18 @@ const labels = {
 const workingTreeLine = (line: number) =>
   `Line ${line} was modified in the working tree and is not yet attributed to a commit.`;
 
-/** Attribution and the source button that owns its details. */
+/** Attribution and the source element that owns its details. */
 interface PopoverProps {
   /** Commit metadata, absent for local changes. */
   commit?: WebFileBlameCommit;
   /** Original source line that triggered this disclosure. */
   line: number;
-  /** Focus destination after keyboard dismissal. */
-  origin: HTMLButtonElement;
+  /** Focus destination after keyboard dismissal (may unmount if virtualized). */
+  origin?: HTMLElement | null;
+  /** Safe focus fallback when the triggering gutter element unmounts while scrolling. */
+  fallbackFocus?: () => void;
+  /** Optional viewport anchor coordinates for floating placement outside table cells. */
+  point?: { left: number; top: number };
   /** Shared viewer copy feedback slot. */
   copyNotice?: string;
   /** Clears the active attribution. */
@@ -42,20 +46,34 @@ function focusCloseButton(button: HTMLButtonElement | HTMLAnchorElement | null) 
   button?.focus({ preventScroll: true });
 }
 
-/** Anchors one details panel to the active gutter cell without wrapping every source row. */
-export function BlamePopover({ commit, line, origin, copyNotice, onClose }: PopoverProps) {
+/** Anchors one details panel to the active gutter cell or accessible trigger. */
+export function BlamePopover({
+  commit,
+  line,
+  origin,
+  fallbackFocus,
+  point,
+  copyNotice,
+  onClose,
+}: PopoverProps) {
   const { message } = App.useApp();
   const { copy, manualDialog } = useCopyText();
   const [copied, setCopied] = useState(false);
   const content = useRef<HTMLDivElement>(null);
 
   function closeAndRestoreFocus() {
-    origin.focus({ preventScroll: true });
+    if (origin?.isConnected && !origin.closest('[aria-hidden="true"]')) {
+      origin.focus({ preventScroll: true });
+    } else if (fallbackFocus) {
+      fallbackFocus();
+    } else if (origin?.isConnected) {
+      origin.focus({ preventScroll: true });
+    }
     onClose();
   }
   const outside = useEffectEvent((event: PointerEvent) => {
     if (manualDialog || !(event.target instanceof Node)) return;
-    if (!content.current?.contains(event.target) && !origin.contains(event.target)) onClose();
+    if (!content.current?.contains(event.target) && !origin?.contains(event.target)) onClose();
   });
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
     if (manualDialog || event.key !== 'Escape' || event.defaultPrevented) return;
@@ -146,7 +164,22 @@ export function BlamePopover({ commit, line, origin, copyNotice, onClose }: Popo
         </div>
       }
     >
-      <span className="sf-blame-pop-anchor" aria-hidden />
+      <span
+        className="sf-blame-pop-anchor"
+        style={
+          point
+            ? {
+                position: 'fixed',
+                left: point.left,
+                top: point.top,
+                width: 1,
+                height: 1,
+                pointerEvents: 'none',
+              }
+            : undefined
+        }
+        aria-hidden
+      />
     </Popover>
   );
 }

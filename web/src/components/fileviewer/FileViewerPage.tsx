@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { buildFileViewerRoute } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { purgeFileGrantQueries } from '../../state/fileQueries';
 import { isWorkspaceFileQuery, matchesRemovedWorkspace } from '../../state/useFileBrowser';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
@@ -19,7 +20,7 @@ export function FileViewerPage() {
   const target = parseFileViewerRoute(pathname + hash) ?? { token };
   return (
     <MonitoredFile
-      key={pathname + hash}
+      key={pathname}
       target={target}
       positions={positions}
       registeredBase={registeredBase}
@@ -41,6 +42,7 @@ function MonitoredFile({
   registeredBase?: string;
 }) {
   const navigate = useNavigate();
+  const { confirmNavigation } = useDirtyGuard();
   const client = useQueryClient();
   const monitor = useLiveWorkspace();
   const [revoked, setRevoked] = useState<string>();
@@ -70,9 +72,19 @@ function MonitoredFile({
         positions={positions}
         registeredBase={registeredBase}
         {...target}
-        onNavigateFile={(next) =>
-          navigate(buildFileViewerRoute(next.token, next.lineStart, next.lineEnd, registeredBase))
-        }
+        onNavigateFile={(next) => {
+          const dest = buildFileViewerRoute(
+            next.token,
+            next.lineStart,
+            next.lineEnd,
+            registeredBase,
+          );
+          if (next.token === target.token) {
+            void navigate(dest);
+            return;
+          }
+          confirmNavigation(() => void navigate(dest));
+        }}
       />
     </LiveWorkspaceProvider.Provider>
   );

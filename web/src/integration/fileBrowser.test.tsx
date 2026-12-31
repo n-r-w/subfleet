@@ -10,6 +10,7 @@ import {
   notes,
   openFile,
   openWorkbench,
+  queryLine,
   recentKey,
   row,
   switchMode,
@@ -82,11 +83,11 @@ describe('Workbench Files', () => {
         ([url]) => url.includes('/files/browser-grant') && !url.endsWith('/blame/status'),
       ),
     ).toHaveLength(0);
-    // Act on the source cell after selecting lines in reverse order.
+    // Act on the source line after selecting lines in reverse order.
     fireEvent.click(await line(3));
     fireEvent.click(await line(2), { shiftKey: true });
     const gutter = await line(2);
-    const source = within(screen.getByRole('table')).getByText('third');
+    const source = within(stage().getByRole('textbox')).getByText('third');
     expect(fireEvent.contextMenu(source, { button: 2 })).toBe(false);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative line reference' }));
     // Assert the relative reference uses ascending line numbers.
@@ -96,20 +97,14 @@ describe('Workbench Files', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute line reference' }));
     // Assert the absolute reference covers the same lines.
     expect(write).toHaveBeenLastCalledWith(`${base}/src/main.go#L2-L3`);
-    // Act by dismissing a keyboard-opened menu.
-    fireEvent.keyDown(gutter, { key: 'F10', shiftKey: true });
-    fireEvent.keyDown(await screen.findByRole('menu', { name: 'Highlighted line actions' }), {
-      key: 'Escape',
-    });
-    // Assert focus returns to the gutter.
-    expect(screen.queryByRole('menu', { name: 'Highlighted line actions' })).toBeNull();
-    expect(gutter).toHaveFocus();
-    // Act by copying the selection from the keyboard.
-    fireEvent.keyDown(gutter, { key: 'ContextMenu' });
+    // Act by copying the selection from the gutter context menu.
+    fireEvent.contextMenu(gutter, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy contents' }));
     // Assert only the selected lines are copied and remain selected.
     expect(write).toHaveBeenLastCalledWith('second\nthird');
-    expect(gutter).toHaveAttribute('aria-pressed', 'true');
+    const selectedLines = stage().getByRole('textbox').querySelectorAll('.cm-line');
+    expect(selectedLines[1]).toHaveClass('sf-line-target');
+    expect(selectedLines[2]).toHaveClass('sf-line-target');
     expect(fireEvent.contextMenu(await line(1), { button: 2 })).toBe(true);
     // Act through the original toolbar.
     fireEvent.click(stage().getByRole('button', { name: 'Copy file contents' }));
@@ -370,7 +365,8 @@ describe('Workbench Files', () => {
     expect(await screen.findByRole('menuitem', { name: 'Copy relative path' })).toHaveTextContent(
       'src/other.go',
     );
-    expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
+    expect(await line(1)).toBeVisible();
+    expect(document.querySelectorAll('.cm-line.sf-line-target')).toHaveLength(0);
   });
 
   // Markdown switches between rendered and selectable source, and nested navigation stays in one stage.
@@ -397,7 +393,7 @@ describe('Workbench Files', () => {
       });
       await openFile('guide.md');
       const nested = await screen.findByRole('link', { name: 'Nested' });
-      expect(screen.queryByRole('button', { name: 'Line 1' })).toBeNull();
+      expect(queryLine(1)).toBeNull();
 
       // Act and assert: raw source is selectable; returning to Preview clears it.
       fireEvent.click(stage().getByText('Raw', { exact: true }));
@@ -415,14 +411,15 @@ describe('Workbench Files', () => {
       // Assert the incoming locator is an actionable selection and can be cleared.
       const chipText = locator.replace('-L', '-');
       expect(await stage().findByRole('button', { name: chipText })).toBeVisible();
-      expect(await line(3)).toHaveAttribute('aria-pressed', end ? 'true' : 'false');
-      const selected = await line(2);
-      expect(selected).toHaveAttribute('aria-pressed', 'true');
+      const lines = stage().getByRole('textbox').querySelectorAll('.cm-line');
+      if (end) expect(lines[2]).toHaveClass('sf-line-target');
+      else expect(lines[2]).not.toHaveClass('sf-line-target');
+      expect(lines[1]).toHaveClass('sf-line-target');
       await copyHeaderReference('relative', true);
       expect(write).toHaveBeenLastCalledWith(`src/main.go#${locator}`);
       fireEvent.click(stage().getByRole('button', { name: 'Clear line selection' }));
       expect(stage().queryByRole('button', { name: chipText })).toBeNull();
-      expect(selected).toHaveAttribute('aria-pressed', 'false');
+      expect(lines[1]).not.toHaveClass('sf-line-target');
       expect(stage().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
         'href',
         `/files/nested-grant?base=${encodeURIComponent(base)}`,
@@ -554,8 +551,9 @@ describe('Workbench Files', () => {
     fireEvent.click(within(failure).getByRole('button', { name: 'Refresh' }));
     // Assert the replacement opens at whole-file scope, without a stale URL fragment.
     expect(await stage().findByRole('button', { name: 'Copy file path' })).toBeVisible();
-    expect(await line(1)).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByRole('button', { name: 'Line 3' })).toBeNull();
+    expect(await line(1)).toBeVisible();
+    expect(document.querySelectorAll('.cm-line.sf-line-target')).toHaveLength(0);
+    expect(queryLine(3)).toBeNull();
     expect(stage().getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       `/files/browser-grant?base=${encodeURIComponent(base)}`,
@@ -820,8 +818,6 @@ describe('Workbench Files', () => {
         },
       ],
     };
-    const patch =
-      'diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n';
     const fetcher = openWorkbench({
       path: '/tasks/orch-alpha?panel=files',
       override: (url) => {
@@ -829,10 +825,21 @@ describe('Workbench Files', () => {
         if (url.pathname.endsWith('/diff')) {
           const requested = url.searchParams.get('path') ?? 'src/main.go';
           const file = changes.files.find((entry) => entry.path === requested) ?? changes.files[0];
-          return Response.json(
-            { file, index: patch, worktree: patch },
-            { headers: { 'Subfleet-Patch-Version': 'v1' } },
-          );
+          return Response.json({
+            file,
+            sections: [
+              {
+                section: 'unstaged',
+                kind: 'text',
+                editable: true,
+                old_name: requested,
+                new_name: requested,
+                old_content: 'old\n',
+                new_content: 'new\n',
+                content_hash: 'h1',
+              },
+            ],
+          });
         }
         return undefined;
       },

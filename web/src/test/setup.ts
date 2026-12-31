@@ -4,6 +4,10 @@ import { afterEach, vi } from 'vitest';
 
 Element.prototype.scrollIntoView ??= vi.fn();
 Element.prototype.scrollBy ??= vi.fn();
+if (typeof Range !== 'undefined') {
+  Range.prototype.getClientRects ??= vi.fn(() => [] as unknown as DOMRectList);
+  Range.prototype.getBoundingClientRect ??= vi.fn(() => new DOMRect());
+}
 
 afterEach(() => {
   cleanup();
