@@ -19,7 +19,12 @@ import {
 } from 'react';
 import { type ReferenceActionsProps, useReferenceActions } from '../files/ReferenceActions';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
-import { createBaseEditorExtensions, editableExtensions, replaceViewDoc } from './cmShared';
+import {
+  createBaseEditorExtensions,
+  editableExtensions,
+  replaceViewDoc,
+  revealCodeRange,
+} from './cmShared';
 import { loadLanguageSupport } from './languages';
 import { countSourceLines, type LineRange, sourceExcerpt } from './textFormat';
 import './codeEditor.css';
@@ -38,8 +43,8 @@ const lineActionsLabel = 'Highlighted line actions';
 export interface CodeSourceHandle {
   /** Moves keyboard focus into the CodeMirror editor surface. */
   focus: () => void;
-  /** Scrolls a document character range into view and optionally selects it. */
-  revealRange: (from: number, to?: number) => void;
+  /** Scrolls a find match range into view without changing editor selection or line-range chip. */
+  revealMatch: (from: number, to: number) => void;
   /** Returns the underlying CodeMirror EditorView while mounted. */
   getView: () => EditorView | null;
 }
@@ -258,16 +263,10 @@ export function CodeSourceSurface({
     handleRef,
     () => ({
       focus: () => viewRef.current?.focus(),
-      revealRange: (from: number, to?: number) => {
+      revealMatch: (from: number, to: number) => {
         const view = viewRef.current;
         if (!view) return;
-        const max = view.state.doc.length;
-        const start = Math.max(0, Math.min(from, max));
-        const end = Math.max(start, Math.min(to ?? start, max));
-        view.dispatch({
-          selection: { anchor: start, head: end },
-          effects: EditorView.scrollIntoView(start, { y: 'center' }),
-        });
+        revealCodeRange(view, from, to);
       },
       getView: () => viewRef.current,
     }),

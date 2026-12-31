@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { createRef, type ReactNode } from 'react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { createRef, type ReactNode, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { HistoryTarget } from '../stream/historyCoordinates';
 import { useHistorySeek } from '../stream/useHistorySeek';
@@ -110,13 +110,19 @@ it.each([
             field={field}
             taskId="task"
             landing={landing}
+            query=""
+            selected={undefined}
+            onQueryChange={vi.fn()}
+            onSelectedChange={vi.fn()}
+            ownerId="conv-test"
+            isForegroundOwner
             onMatch={vi.fn()}
             onClose={vi.fn()}
           />
         </div>
       </QueryClientProvider>
     );
-    const readRanges = () => [...(highlights.get('sf-conversation-match') ?? [])];
+    const readRanges = () => [...(highlights.get('sf-find-active') ?? [])];
     const rendered = render(view('loading', query));
     try {
       // Assert neither transient body can become the Find landing.
@@ -216,6 +222,12 @@ it('reveals a tool output match in the payload and the transcript once per landi
               token,
               findQuery: query,
             }}
+            query=""
+            selected={undefined}
+            onQueryChange={vi.fn()}
+            onSelectedChange={vi.fn()}
+            ownerId="conv-test"
+            isForegroundOwner
             onMatch={vi.fn()}
             onClose={vi.fn()}
           />
@@ -273,6 +285,34 @@ it('reveals a tool output match in the payload and the transcript once per landi
   }
 });
 
+/** Stateful controlled wrapper matching MonitorShell's ConversationFindBar contract for unit tests. */
+function ControlledConversationFind({
+  field,
+  taskId,
+}: {
+  /** Find input ref. */
+  field: ReturnType<typeof createRef<HTMLInputElement>>;
+  /** Task ID passed to the search endpoint. */
+  taskId: string;
+}) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<number>();
+  return (
+    <ConversationFindBar
+      field={field}
+      taskId={taskId}
+      query={query}
+      selected={selected}
+      onQueryChange={setQuery}
+      onSelectedChange={setSelected}
+      ownerId="conv-pending"
+      isForegroundOwner
+      onMatch={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+}
+
 // Slow in-conversation searches show a held ring spinner after real fetch delay and abort superseded requests immediately.
 it('shows delayed searching indicator in the find counter while a query is pending', async () => {
   // Arrange controlled find fetches recording each request's abort signal.
@@ -289,7 +329,7 @@ it('shows delayed searching indicator in the find counter while a query is pendi
     const field = createRef<HTMLInputElement>();
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ConversationFindBar field={field} taskId="chat" onMatch={vi.fn()} onClose={vi.fn()} />
+        <ControlledConversationFind field={field} taskId="chat" />
       </QueryClientProvider>,
     );
     const input = screen.getByRole('textbox', { name: 'Find in full history' });
@@ -365,5 +405,104 @@ it('shows delayed searching indicator in the find counter while a query is pendi
   } finally {
     vi.useRealTimers();
     fetch.mockRestore();
+  }
+});
+
+// Two-tier conversation highlights tint mounted non-landed rows while emphasizing the landed row, and pause when covered.
+it('paints mounted rows with sf-find-match, landed entry with sf-find-active, and pauses paint when covered', async () => {
+  // Arrange a controlled ConversationFindBar backed by a server match response and highlight registry mock.
+  const field = createRef<HTMLInputElement>();
+  const highlights = new Map<string, Set<Range>>();
+  vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
+  vi.stubGlobal('Highlight', Set);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      total_entries: 2,
+      has_more: false,
+      matches: [
+        {
+          anchor_cursor: 1,
+          anchor_slot: 0,
+          turn_ordinal: 1,
+          block_kind: 'assistant',
+          created_at: '2026-12-10T14:22:05Z',
+          snippet: 'First trace message',
+          match_ranges: [{ start: 6, end: 11 }],
+        },
+        {
+          anchor_cursor: 2,
+          anchor_slot: 0,
+          turn_ordinal: 2,
+          block_kind: 'assistant',
+          created_at: '2026-12-10T14:23:05Z',
+          snippet: 'Landed trace message',
+          match_ranges: [{ start: 7, end: 12 }],
+        },
+      ],
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const landing = {
+    aroundCursor: 2,
+    anchorSlot: 0,
+    expandTool: false,
+    token: 7,
+    findQuery: 'trace',
+  };
+  const renderView = (isForegroundOwner: boolean, query = 'trace') => (
+    <QueryClientProvider client={client}>
+      <div className="sf-stream-body">
+        <div data-find-row="">First trace message</div>
+        <div data-find-row="" className="sf-memory-landed">
+          Landed trace message
+        </div>
+        <ConversationFindBar
+          field={field}
+          taskId="chat"
+          landing={query ? landing : undefined}
+          query={query}
+          selected={1}
+          onQueryChange={vi.fn()}
+          onSelectedChange={vi.fn()}
+          ownerId="conv-owner"
+          isForegroundOwner={isForegroundOwner}
+          onMatch={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </div>
+    </QueryClientProvider>
+  );
+
+  // Act by rendering with an active controlled query, covering the conversation, returning, and clearing query.
+  const rendered = render(renderView(true));
+  try {
+    await waitFor(() =>
+      expect([...(highlights.get('sf-find-match') ?? [])].map((r) => r.toString())).toEqual([
+        'trace',
+      ]),
+    );
+    expect([...(highlights.get('sf-find-active') ?? [])].map((r) => r.toString())).toEqual([
+      'trace',
+    ]);
+
+    rendered.rerender(renderView(false));
+    expect(highlights.has('sf-find-match')).toBe(false);
+    expect(highlights.has('sf-find-active')).toBe(false);
+
+    rendered.rerender(renderView(true));
+    expect([...(highlights.get('sf-find-match') ?? [])].map((r) => r.toString())).toEqual([
+      'trace',
+    ]);
+    expect([...(highlights.get('sf-find-active') ?? [])].map((r) => r.toString())).toEqual([
+      'trace',
+    ]);
+
+    rendered.rerender(renderView(true, ''));
+    expect(highlights.has('sf-find-match')).toBe(false);
+    expect(highlights.has('sf-find-active')).toBe(false);
+  } finally {
+    rendered.unmount();
+    fetchSpy.mockRestore();
+    vi.unstubAllGlobals();
   }
 });

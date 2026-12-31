@@ -1,0 +1,182 @@
+/* Deferred feature styles for the floating find bar, viewport clearance, and two-tier match highlights. */
+
+/* Theme-aware find highlight tokens loaded strictly when a find bar first opens. */
+:root {
+  --sf-find-match-bg: rgba(210, 153, 34, 0.28);
+  --sf-find-active-bg: #d29922;
+  --sf-find-active-fg: #0d1117;
+}
+
+:root[data-theme="light"] {
+  --sf-find-match-bg: rgba(212, 167, 44, 0.32);
+  --sf-find-active-bg: #a05808;
+  --sf-find-active-fg: #ffffff;
+}
+
+/* Active pressed state for header find trigger icons (only applies while a find bar is open). */
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text.sf-find-trigger[aria-pressed="true"]:not(:disabled) {
+  color: var(--sf-text);
+  background: var(--sf-surface-active);
+}
+
+:root:not([data-theme="light"])
+  .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text.sf-find-trigger[aria-pressed="true"]:not(:disabled) {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
+}
+
+/* Keep the bottom line of a bounded conversation payload unobstructed while landed by find. */
+[data-find-match] .sf-payload-fade {
+  display: none;
+}
+
+/* Two-tier DOM Custom Highlight API marks shared by Markdown Preview, plain patches, and Conversations. */
+::highlight(sf-find-match) {
+  background-color: var(--sf-find-match-bg);
+}
+
+::highlight(sf-find-active) {
+  background-color: var(--sf-find-active-bg);
+  color: var(--sf-find-active-fg);
+}
+
+/* Two-tier CodeMirror 6 inline match decorations over syntax colors and diff line tints. */
+.sf-code-surface .cm-line .sf-cm-find-match,
+.sf-diff-surface .cm-editor .cm-line .sf-cm-find-match {
+  background-color: var(--sf-find-match-bg);
+  border-radius: 2px;
+}
+
+.sf-code-surface .cm-line .sf-cm-find-active,
+.sf-diff-surface .cm-editor .cm-line .sf-cm-find-active {
+  background-color: var(--sf-find-active-bg);
+  color: var(--sf-find-active-fg);
+  border-radius: 2px;
+}
+
+.sf-code-surface .cm-line .sf-cm-find-active *,
+.sf-diff-surface .cm-editor .cm-line .sf-cm-find-active * {
+  color: var(--sf-find-active-fg);
+}
+
+/* Reserve pinned top clearance outside scrollable viewports so line 1 and sticky chrome stay visible. */
+.sf-find-viewport.sf-has-find {
+  padding-top: 44px;
+}
+
+.sf-stream-has-find .sf-stream-body {
+  padding-top: 44px;
+}
+
+/* Compact non-modal floating find bar pinned top-right inside its viewport. */
+.sf-findbar {
+  position: absolute;
+  z-index: 6;
+  top: 5px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 3px 5px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+.sf-findbar:has(input:focus-visible) {
+  border-color: var(--sf-hl-value);
+  box-shadow:
+    0 0 0 1px var(--sf-hl-value),
+    0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .sf-findbar {
+  background: var(--sf-surface);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .sf-findbar:has(input:focus-visible) {
+  border-color: var(--sf-accent);
+  box-shadow:
+    0 0 0 1px var(--sf-accent),
+    0 4px 14px rgba(15, 23, 42, 0.12);
+}
+
+@media (max-width: 480px) {
+  .sf-findbar {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}
+
+.sf-find-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 3px;
+  flex: none;
+  color: var(--sf-text-muted);
+}
+
+.sf-find-spinner {
+  width: 12px;
+  height: 12px;
+  color: var(--sf-hl-value);
+}
+
+.sf-findbar input {
+  flex: 1 1 168px;
+  min-width: 72px;
+  width: 168px;
+  background: transparent;
+  color: var(--sf-text);
+  border: 0;
+  padding: 4px;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.sf-findbar input::placeholder {
+  color: var(--sf-text-muted);
+}
+
+.sf-find-count {
+  white-space: nowrap;
+  flex: none;
+  min-width: 5ch;
+  padding: 0 3px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sf-text-muted);
+}
+
+.sf-find-count.is-zero {
+  color: var(--sf-hl-keyword);
+}
+
+.sf-find-error {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  min-width: 14em;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 35%, var(--sf-border));
+  border-radius: 6px;
+  background: var(--sf-bg);
+  color: var(--sf-hl-keyword);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+:root[data-theme="light"] .sf-find-error {
+  background: var(--sf-surface);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}

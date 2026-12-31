@@ -70,6 +70,7 @@
 
 /* Stretch short comparisons through both split panes without limiting long documents. */
 .sf-diff-surface,
+.sf-diff-surface-host,
 .sf-diff-surface .cm-mergeView,
 .sf-diff-surface .cm-mergeViewEditor {
   display: grid;
@@ -193,6 +194,48 @@
 
 .sf-diff-surface.sf-cm-deleted-file .cm-gutters {
   border-inline-end-color: color-mix(in srgb, var(--sf-hl-keyword) 45%, var(--sf-border));
+}
+
+/* Virtualized original-side reveal pane for large elided partial deleted blocks in Unified diff. */
+.sf-diff-original-reveal {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--sf-border);
+  background: var(--sf-code-bg);
+}
+
+.sf-diff-original-reveal-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 10px;
+  border-bottom: 1px solid var(--sf-border);
+  background: color-mix(in srgb, var(--sf-hl-keyword) 10%, var(--sf-surface));
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+}
+
+.sf-diff-original-reveal-body {
+  max-height: min(46vh, 360px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sf-diff-original-reveal-body .cm-editor {
+  max-height: min(46vh, 360px);
+}
+
+.sf-diff-original-reveal-body .cm-scroller {
+  overflow: auto;
+}
+
+.sf-diff-surface .sf-diff-original-reveal-body .cm-line {
+  background-color: var(--sf-diff-del-bg);
 }
 
 /* Inline non-blocking editor notices (save error, conflict, external change, mixed EOL, paused blame). */

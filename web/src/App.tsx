@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { createContext, lazy, Suspense, useContext, useMemo } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
+import { FindShortcutProvider } from './components/find/FindShortcutContext';
 import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
@@ -133,7 +134,9 @@ export function App() {
         <ThemeModeContext value={mode}>
           <ShellThemeContext.Provider value={shellTheme}>
             <FeedbackProvider>
-              <RouterProvider router={router} />
+              <FindShortcutProvider>
+                <RouterProvider router={router} />
+              </FindShortcutProvider>
             </FeedbackProvider>
           </ShellThemeContext.Provider>
         </ThemeModeContext>

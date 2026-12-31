@@ -10,7 +10,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { App as AntApp, Button, type MenuProps, Segmented, Tooltip } from 'antd';
-import { useRef } from 'react';
+import { type MouseEvent, type Ref, useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
@@ -25,6 +25,7 @@ import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { FileTypeIcon } from '../files/FileTypeIcon';
 import { PathCopyMenu } from '../files/PathCopyMenu';
+import { FindTriggerButton } from '../find/FindTrigger';
 import { useCopyText } from '../ui/useCopyText';
 import {
   COMPACT_EDITOR_WIDTH,
@@ -59,6 +60,7 @@ const previewLabel = 'Preview';
 const rawLabel = 'Raw';
 const jumpLabel = 'Jump to line';
 const clearLineLabel = 'Clear line selection';
+const findFileLabel = 'Find in file';
 const fileTitle = 'File viewer';
 /** Fixed layout metrics used to budget inline file tools and Tier 2 header badges. */
 const FILE_HEADER_BASE_WIDTH = 24;
@@ -144,6 +146,16 @@ interface HeaderProps {
   canToggleFocus?: boolean;
   /** Requests full width or restoration of the previous layout. */
   onToggleFocus?: () => void;
+  /** Availability of the pinned in-file find button ('disabled' keeps layout static in HTML Preview). */
+  findButton?: 'hidden' | 'enabled' | 'disabled';
+  /** Tooltip shown when findButton is 'disabled'. */
+  findDisabledReason?: string;
+  /** Pressed state of the header find button while the find bar is open. */
+  findOpen?: boolean;
+  /** Ref attached to the header find trigger for safe focus restoration. */
+  findTriggerRef?: Ref<HTMLButtonElement>;
+  /** Opens or refocuses the in-file find bar. */
+  onFindClick?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export function formatSize(bytes: number) {
@@ -232,6 +244,11 @@ export function FileViewerHeader({
   focusExpanded,
   canToggleFocus,
   onToggleFocus,
+  findButton = 'hidden',
+  findDisabledReason,
+  findOpen = false,
+  findTriggerRef,
+  onFindClick,
 }: HeaderProps) {
   const { message, modal } = AntApp.useApp();
   const closeOverflow = useRef<(() => void) | null>(null);
@@ -300,7 +317,8 @@ export function FileViewerHeader({
   const hasDirtyGroup = Boolean(file && dirty && (onSave || onDiscard));
   const hasOtherTools = Boolean(
     file &&
-      (editorMenu.item ||
+      (findButton !== 'hidden' ||
+        editorMenu.item ||
         copyable ||
         blameButton !== 'hidden' ||
         hasModeToggle ||
@@ -319,6 +337,7 @@ export function FileViewerHeader({
     (label && copyable && !hideLineChip ? FILE_HEADER_LINE_CHIP_WIDTH : 0) +
     saveReserveWidth +
     (showDirtyDivider ? DIRTY_ACTION_WIDTHS.divider : 0) +
+    (file && findButton !== 'hidden' ? ICON_ACTION_WIDTH : 0) +
     (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
     (onClose ? FILE_HEADER_CLOSE_WIDTH : 0);
   const hideSizeBadge =
@@ -508,6 +527,18 @@ export function FileViewerHeader({
                 />
               )}
               {showDirtyDivider && <span className="sf-view-header-divider" aria-hidden="true" />}
+              {frameMounted && !overflowKeys.has('refresh') && (
+                <IconButton icon={<ReloadOutlined />} label={refreshLabel} onClick={onRefresh} />
+              )}
+              {findButton !== 'hidden' && onFindClick && (
+                <FindTriggerButton
+                  ref={findTriggerRef}
+                  label={findFileLabel}
+                  pressed={findOpen}
+                  disabledReason={findButton === 'disabled' ? findDisabledReason : undefined}
+                  onClick={onFindClick}
+                />
+              )}
               {!stale && !overflowKeys.has('editor') && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
               )}
@@ -534,9 +565,6 @@ export function FileViewerHeader({
                   />
                 ))}
               {modeToggle}
-              {frameMounted && !overflowKeys.has('refresh') && (
-                <IconButton icon={<ReloadOutlined />} label={refreshLabel} onClick={onRefresh} />
-              )}
               {copyable && !overflowKeys.has('copy') ? (
                 <IconButton
                   icon={<CopyOutlined />}

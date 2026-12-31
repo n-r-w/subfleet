@@ -4,6 +4,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
+import { FindShortcutProvider } from '../components/find/FindShortcutContext';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { detail, PRIOR_DAY_ISO, page, StubEventSource } from './shell';
@@ -91,18 +92,20 @@ export function renderSession(path = '/sessions/sf-cached-1') {
   render(
     <QueryClientProvider client={client}>
       <FeedbackProvider>
-        <MeasuredStream>
-          <MemoryRouter initialEntries={[path]}>
-            <Link to="/sessions/other">switch session</Link>
-            <Link to="/sessions/sf-cached-1">return to session</Link>
-            <Routes>
-              <Route
-                path="/sessions/:sessionId"
-                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-              />
-            </Routes>
-          </MemoryRouter>
-        </MeasuredStream>
+        <FindShortcutProvider>
+          <MeasuredStream>
+            <MemoryRouter initialEntries={[path]}>
+              <Link to="/sessions/other">switch session</Link>
+              <Link to="/sessions/sf-cached-1">return to session</Link>
+              <Routes>
+                <Route
+                  path="/sessions/:sessionId"
+                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </MeasuredStream>
+        </FindShortcutProvider>
       </FeedbackProvider>
     </QueryClientProvider>,
   );

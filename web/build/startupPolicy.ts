@@ -14,6 +14,11 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.sf-stage-manager-content',
     '.sf-search-modal',
     '.sf-findbar',
+    '.sf-find-trigger',
+    '.sf-find-viewport',
+    '.sf-cm-find-match',
+    '--sf-find-match-bg',
+    '[data-find-match] .sf-payload-fade',
     '.sf-memory-settings',
     '.sf-changes-toolbar',
     '.sf-files-git-marker',
@@ -56,6 +61,11 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
       label: 'Memory and search panels',
       pattern:
         /(^|\/)src\/components\/memory\/(GlobalSearchOverlay|ConversationFindBar|MemorySettingsSection|ProjectMemoryTab)\.tsx(\?|$)/,
+    },
+    {
+      label: 'Unified in-view find bar and engines',
+      pattern:
+        /(^|\/)src\/components\/(find\/(FindBar\.tsx|codeFind\.ts|domFind\.ts)|fileviewer\/FileFindBar\.tsx|changes\/DiffFindBar\.tsx)(\?|$)/,
     },
     {
       label: 'Workspace board and stage manager',

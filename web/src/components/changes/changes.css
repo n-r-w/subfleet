@@ -364,6 +364,7 @@
   flex-direction: column;
   min-width: 0;
   flex: 1;
+  isolation: isolate;
 }
 .sf-standalone-diff > .sf-diff:focus {
   /* The region receives focus on selection; individual controls keep their own focus rings. */
@@ -408,6 +409,19 @@
     width: min(268px, 90vw);
     z-index: 2;
     box-shadow: -4px 0 16px #0003;
+  }
+}
+/* Prevent narrow dirty standalone diff headers from squeezing the filename down to zero width. */
+@media (max-width: 420px) {
+  .sf-diff-head .sf-view-header-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .sf-diff-head .sf-view-header-title {
+    min-width: 112px;
+  }
+  .sf-diff-head .sf-view-header-actions {
+    margin-inline-start: auto;
   }
 }
 .sf-git-frozen-paths {

@@ -1,7 +1,7 @@
 import { InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
-import type { Text } from '@codemirror/state';
+import type { Extension, Text } from '@codemirror/state';
 import { App as AntApp, Button, Spin } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileBlameResponse, WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { Markdown } from '../../markdown/Markdown';
@@ -151,6 +151,10 @@ interface BodyProps {
   /** Display hint carried by native links to other granted documents. */
   registeredBase?: string;
   onNavigateFile: (target: FileTarget) => void;
+  /** Optional deferred CM6 extensions attached while in-file find is open. */
+  findExtensions?: readonly Extension[];
+  /** Imperative CodeSourceSurface handle shared with FileFindBar. */
+  sourceHandleRef: RefObject<CodeSourceHandle | null>;
 }
 
 // Renders the file's Markdown with navigation limited to its currently available grants.
@@ -358,8 +362,9 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
     registeredBase,
     onDocChange,
     onSave,
+    findExtensions,
+    sourceHandleRef,
   } = props;
-  const sourceHandleRef = useRef<CodeSourceHandle | null>(null);
   const a11yTriggerRef = useRef<HTMLButtonElement>(null);
   const [activeLine, setActiveLine] = useState(lineStart ?? 1);
   const [blamePopup, setBlamePopup] = useState<{
@@ -391,19 +396,22 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
     [blame],
   );
 
-  const blameExtensions = useMemo(
-    () =>
-      blameIndex
-        ? [
-            createBlameGutterExtension({
-              index: blameIndex,
-              activeBlock: openPopup ? openPopup.entry.blockIndex : null,
-              onSelectLine: handleSelectBlameLine,
-            }),
-          ]
-        : undefined,
-    [blameIndex, openPopup, handleSelectBlameLine],
-  );
+  const editorExtensions = useMemo(() => {
+    const list: Extension[] = [];
+    if (blameIndex) {
+      list.push(
+        createBlameGutterExtension({
+          index: blameIndex,
+          activeBlock: openPopup ? openPopup.entry.blockIndex : null,
+          onSelectLine: handleSelectBlameLine,
+        }),
+      );
+    }
+    if (findExtensions?.length) {
+      list.push(...findExtensions);
+    }
+    return list.length > 0 ? list : undefined;
+  }, [blameIndex, openPopup, handleSelectBlameLine, findExtensions]);
 
   const currentLineEntry = blameIndex?.lineAt(activeLine);
 
@@ -442,7 +450,7 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
         scrollNonce={scrollNonce}
         reference={{ absPath: file.path, baseDir: registeredBase }}
         copyNotice={copyNotice}
-        extensions={blameExtensions}
+        extensions={editorExtensions}
         className={blameIndex ? 'sf-cm-has-blame' : undefined}
         onDocChange={onDocChange}
         onSave={() => onSave()}

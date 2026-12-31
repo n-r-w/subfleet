@@ -4,6 +4,7 @@ import { ConfigProvider } from 'antd';
 import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { vi } from 'vitest';
+import { FindShortcutProvider } from '../components/find/FindShortcutContext';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 
@@ -103,24 +104,26 @@ export function browse(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <FeedbackProvider>
-          <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-            <Router initialEntries={[path]}>
-              <Routes>
-                <Route
-                  path="/projects/:projectKey"
-                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                />
-                <Route
-                  path="/sessions/:sessionId"
-                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                />
-                <Route
-                  path="/:section?/:taskId?/sessions?/:sessionId?"
-                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                />
-              </Routes>
-            </Router>
-          </VirtuosoMockContext.Provider>
+          <FindShortcutProvider>
+            <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
+              <Router initialEntries={[path]}>
+                <Routes>
+                  <Route
+                    path="/projects/:projectKey"
+                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                  />
+                  <Route
+                    path="/sessions/:sessionId"
+                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                  />
+                  <Route
+                    path="/:section?/:taskId?/sessions?/:sessionId?"
+                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                  />
+                </Routes>
+              </Router>
+            </VirtuosoMockContext.Provider>
+          </FindShortcutProvider>
         </FeedbackProvider>
       </ConfigProvider>
     </QueryClientProvider>,

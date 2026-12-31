@@ -1,10 +1,13 @@
+import { CloseOutlined } from '@ant-design/icons';
 import { history, historyField } from '@codemirror/commands';
 import {
+  type Chunk,
   type DiffConfig,
   getChunks,
   getOriginalDoc,
   MergeView,
   originalDocChangeEffect,
+  uncollapseUnchanged,
   unifiedMergeView,
 } from '@codemirror/merge';
 import {
@@ -16,16 +19,23 @@ import {
   type StateEffect,
   type Text,
 } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { type BlockInfo, BlockType, EditorView } from '@codemirror/view';
 import {
-  type RefObject,
+  type Ref,
   useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
-import { createBaseEditorExtensions, editableExtensions, replaceViewDoc } from './cmShared';
+import { IconButton } from '../ui/ViewHeader';
+import {
+  createBaseEditorExtensions,
+  editableExtensions,
+  replaceViewDoc,
+  revealCodeRange,
+} from './cmShared';
 import { partialChanges, partialDeletions } from './diffHighlights';
 import { loadLanguageSupport } from './languages';
 import './codeEditor.css';
@@ -36,6 +46,81 @@ const DIFF_CONFIG: DiffConfig = { scanLimit: 1000, timeout: 1000 };
 /** Default unchanged-region folding thresholds matching Git diff context. */
 const COLLAPSE_UNCHANGED = { margin: 3, minSize: 4 } as const;
 
+/** Line threshold above which @codemirror/merge unifiedMergeView elides deleted widget lines. */
+const UNIFIED_DELETED_ELISION_LINES = 2000;
+
+/** Label copy for the virtualized original-side reveal pane shown for large elided deletions. */
+const originalRevealLabels = {
+  region: 'Original deleted lines',
+  heading: 'Original (deleted lines)',
+  close: 'Close',
+};
+
+/** Maps a document offset across unchanged regions between Split MergeView siblings A and B. */
+function mapPosAcrossChunks(pos: number, chunks: readonly Chunk[], isA: boolean): number {
+  let startOur = 0;
+  let startOther = 0;
+  for (let i = 0; ; i += 1) {
+    const next = i < chunks.length ? chunks[i] : null;
+    if (!next || (isA ? next.fromA : next.fromB) >= pos) {
+      return startOther + (pos - startOur);
+    }
+    [startOur, startOther] = isA ? [next.toA, next.toB] : [next.toB, next.toA];
+  }
+}
+
+/** Finds an enclosing collapsed unchanged replacement block (ignoring composite WidgetBefore+Text lines). */
+function findCoveringFold(view: EditorView, pos: number): BlockInfo | null {
+  const block = view.lineBlockAt(pos);
+  if (block.type === BlockType.WidgetRange) return block;
+  if (Array.isArray(block.type)) {
+    return (
+      block.type.find(
+        (part) => part.type === BlockType.WidgetRange && part.from <= pos && pos <= part.to,
+      ) ?? null
+    );
+  }
+  return null;
+}
+
+/** Scrolls the enclosing .sf-diff-body so the virtualized original-side reveal header stays visible. */
+function scrollOriginalRevealIntoDiffBody(view: EditorView): void {
+  const outer = view.dom.closest<HTMLElement>('.sf-diff-body');
+  const section = view.dom.closest<HTMLElement>('.sf-diff-original-reveal');
+  if (!outer || !section || outer.scrollHeight <= outer.clientHeight) return;
+  const outerRect = outer.getBoundingClientRect();
+  const sectionRect = section.getBoundingClientRect();
+  if (sectionRect.top < outerRect.top) {
+    outer.scrollTop += sectionRect.top - outerRect.top;
+  } else if (sectionRect.bottom > outerRect.bottom) {
+    outer.scrollTop += sectionRect.bottom - outerRect.bottom;
+  }
+}
+
+/** Aligns a Unified deleted match DOMRect on both vertical (.sf-diff-body) and horizontal (scrollDOM) axes. */
+function scrollDeletedRectIntoView(view: EditorView, targetRect: DOMRect): void {
+  const outer = view.dom.closest<HTMLElement>('.sf-diff-body');
+  if (outer && outer.scrollHeight > outer.clientHeight && targetRect.height > 0) {
+    const outerRect = outer.getBoundingClientRect();
+    if (targetRect.top < outerRect.top + 16 || targetRect.bottom > outerRect.bottom - 16) {
+      const targetTop = outerRect.top + outerRect.height / 2 - targetRect.height / 2;
+      outer.scrollTop += targetRect.top - targetTop;
+    }
+  }
+  const hScroller = view.scrollDOM;
+  if (hScroller.scrollWidth > hScroller.clientWidth && targetRect.width > 0) {
+    const hRect = hScroller.getBoundingClientRect();
+    const gutterRect = view.dom.querySelector<HTMLElement>('.cm-gutters')?.getBoundingClientRect();
+    const minLeft = Math.max(hRect.left, gutterRect ? gutterRect.right : hRect.left) + 12;
+    const maxRight = hRect.right - 16;
+    if (targetRect.left < minLeft || targetRect.width > maxRight - minLeft) {
+      hScroller.scrollLeft += targetRect.left - minLeft;
+    } else if (targetRect.right > maxRight) {
+      hScroller.scrollLeft += targetRect.right - maxRight;
+    }
+  }
+}
+
 /** Internal editor history and selection snapshot preserved across Split <-> Unified layout switches. */
 interface DiffTransferState {
   /** Immutable CodeMirror history field value from the active working-tree editor. */
@@ -44,14 +129,39 @@ interface DiffTransferState {
   selection?: EditorSelection;
 }
 
+/** Request describing a diff match range to uncollapse and scroll into view. */
+export interface CodeDiffRevealRequest {
+  /** Owning diff side or unified deleted widget. */
+  side: 'a' | 'b' | 'unified' | 'deleted';
+  /** Inclusive start offset in the owning document (oldDoc for 'a'/'deleted', newDoc for 'b'/'unified'). */
+  from: number;
+  /** Exclusive end offset in the owning document. */
+  to: number;
+  /** Anchor offset in newDoc for Unified deleted-chunk widgets. */
+  chunkFromB?: number;
+  /** Chunk start offset in oldDoc for Unified deleted-chunk widgets. */
+  chunkFromA?: number;
+  /** Chunk end offset in oldDoc for Unified deleted-chunk widgets. */
+  chunkEndA?: number;
+  /** Optional resolver returning the active DOM Range once the Unified deleted widget mounts. */
+  resolveTargetRange?: () => Range | null;
+  /** Optional callback invoked after reveal/expansion completes so highlights repaint. */
+  onAfterReveal?: () => void;
+}
+
 /** Live imperative handle exposed by CodeDiffSurface for find, navigation, and focus control. */
 export interface CodeDiffHandle {
   /** Focuses the working-tree editor (or unified/left view when read-only). */
   focus: () => void;
   /** Returns live underlying CodeMirror EditorView instances for the active layout. */
-  getViews: () => { a?: EditorView; b?: EditorView; unified?: EditorView };
-  /** Scrolls a match range into view on the specified side. */
-  revealMatch: (side: 'a' | 'b' | 'unified', from: number, to?: number) => void;
+  getViews: () => {
+    a?: EditorView;
+    b?: EditorView;
+    unified?: EditorView;
+    originalReveal?: EditorView;
+  };
+  /** Uncollapses if needed and scrolls a find match into view without mutating editor selection. */
+  revealMatch: (request: CodeDiffRevealRequest) => void;
 }
 
 /** Props for the unified CodeMirror 6 diff surface supporting Split and Unified layouts. */
@@ -86,8 +196,12 @@ export interface CodeDiffSurfaceProps {
   onDocChange?: (doc: Text) => void;
   /** Called when the user presses Cmd/Ctrl+S in an editable diff. */
   onSave?: () => void;
+  /** Optional callback fired when a diff surface mounts or recreates its CM6 EditorView(s). */
+  onSurfaceReady?: () => void;
+  /** Optional fallback callback to expand all unchanged lines if targeted uncollapse is unavailable. */
+  onExpandUnchanged?: () => void;
   /** Optional imperative handle. */
-  handleRef?: RefObject<CodeDiffHandle | null>;
+  handleRef?: Ref<CodeDiffHandle | null>;
 }
 
 /**
@@ -110,12 +224,28 @@ export function CodeDiffSurface({
   extensions,
   onDocChange,
   onSave,
+  onSurfaceReady,
+  onExpandUnchanged,
   handleRef,
 }: CodeDiffSurfaceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const originalRevealContainerRef = useRef<HTMLDivElement>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
   const unifiedViewRef = useRef<EditorView | null>(null);
+  const originalRevealViewRef = useRef<EditorView | null>(null);
   const transferRef = useRef<DiffTransferState | undefined>(undefined);
+  const revealFrameRef = useRef<number | undefined>(undefined);
+  const firstChangeFrameRef = useRef<number | undefined>(undefined);
+  const suppressNextFirstChangeRef = useRef(false);
+  const loadedLanguageRef = useRef<Extension>([]);
+  const pendingOriginalRevealRef = useRef<{
+    from: number;
+    to: number;
+    onAfterReveal?: () => void;
+  } | null>(null);
+  const [originalRevealOpen, setOriginalRevealOpen] = useState(false);
+  const originalRevealOpenRef = useRef(originalRevealOpen);
+  originalRevealOpenRef.current = originalRevealOpen;
 
   const oldDocRef = useRef(oldDoc);
   oldDocRef.current = oldDoc;
@@ -126,6 +256,10 @@ export function CodeDiffSurface({
   onDocChangeRef.current = onDocChange;
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onSurfaceReadyRef = useRef(onSurfaceReady);
+  onSurfaceReadyRef.current = onSurfaceReady;
+  const onExpandUnchangedRef = useRef(onExpandUnchanged);
+  onExpandUnchangedRef.current = onExpandUnchanged;
   const lineWrapRef = useRef(lineWrap);
   lineWrapRef.current = lineWrap;
   const expandUnchangedRef = useRef(expandUnchanged);
@@ -153,6 +287,26 @@ export function CodeDiffSurface({
     } else if (unifiedViewRef.current) {
       unifiedViewRef.current.dispatch({ effects: effect });
     }
+    if (originalRevealViewRef.current) {
+      originalRevealViewRef.current.dispatch({ effects: effect });
+    }
+  }, []);
+
+  const reconfigureUnifiedMerge = useCallback((view: EditorView) => {
+    const collapseOption = expandUnchangedRef.current ? undefined : COLLAPSE_UNCHANGED;
+    const currentOriginal = getOriginalDoc(view.state);
+    view.dispatch({
+      effects: compartmentsRef.current.unifiedMerge.reconfigure(
+        unifiedMergeView({
+          original: currentOriginal,
+          mergeControls: false,
+          gutter: true,
+          highlightChanges: true,
+          collapseUnchanged: collapseOption,
+          diffConfig: DIFF_CONFIG,
+        }),
+      ),
+    });
   }, []);
 
   useImperativeHandle(
@@ -165,21 +319,139 @@ export function CodeDiffSurface({
       getViews: () =>
         mergeViewRef.current
           ? { a: mergeViewRef.current.a, b: mergeViewRef.current.b }
-          : { unified: unifiedViewRef.current ?? undefined },
-      revealMatch: (side, from, to) => {
+          : {
+              unified: unifiedViewRef.current ?? undefined,
+              originalReveal: originalRevealViewRef.current ?? undefined,
+            },
+      revealMatch: (request) => {
+        if (revealFrameRef.current !== undefined) {
+          cancelAnimationFrame(revealFrameRef.current);
+          revealFrameRef.current = undefined;
+        }
+        if (firstChangeFrameRef.current !== undefined) {
+          cancelAnimationFrame(firstChangeFrameRef.current);
+          firstChangeFrameRef.current = undefined;
+        }
+
+        if (request.side === 'deleted') {
+          const unifiedView = unifiedViewRef.current;
+          if (!unifiedView) return;
+          const origDoc = getOriginalDoc(unifiedView.state);
+          const clampedFrom = Math.max(0, Math.min(request.from, origDoc.length));
+          const clampedTo = Math.max(clampedFrom, Math.min(request.to, origDoc.length));
+          const chunkFromA = request.chunkFromA ?? clampedFrom;
+          const chunkEndA = request.chunkEndA ?? clampedFrom;
+          const startLine = origDoc.lineAt(chunkFromA).number;
+          const endLine = origDoc.lineAt(chunkEndA).number;
+          const spanLines = endLine - startLine;
+
+          // Reveal elided large deleted chunks (>2,000 lines) in a virtualized read-only original view
+          // so working-tree edits, selection, and undo history stay intact without private widget hacks.
+          if (spanLines > UNIFIED_DELETED_ELISION_LINES) {
+            const existing = originalRevealViewRef.current;
+            if (existing) {
+              revealCodeRange(existing, clampedFrom, clampedTo, {
+                onAfterReveal: () => {
+                  scrollOriginalRevealIntoDiffBody(existing);
+                  request.onAfterReveal?.();
+                },
+              });
+            } else {
+              pendingOriginalRevealRef.current = {
+                from: clampedFrom,
+                to: clampedTo,
+                onAfterReveal: request.onAfterReveal,
+              };
+              setOriginalRevealOpen(true);
+            }
+            return;
+          }
+
+          if (originalRevealOpenRef.current) setOriginalRevealOpen(false);
+          const anchorB = Math.max(
+            0,
+            Math.min(request.chunkFromB ?? 0, unifiedView.state.doc.length),
+          );
+          // Bring the owning chunk's vertical area into view so CM6 mounts the deletion widget DOM.
+          const outer = unifiedView.dom.closest<HTMLElement>('.sf-diff-body');
+          if (outer && outer.scrollHeight > outer.clientHeight) {
+            const anchorBlock = unifiedView.lineBlockAt(anchorB);
+            const contentRect = unifiedView.contentDOM.getBoundingClientRect();
+            const outerRect = outer.getBoundingClientRect();
+            const estimatedTop = contentRect.top + anchorBlock.top;
+            if (estimatedTop < outerRect.top + 16 || estimatedTop > outerRect.bottom - 16) {
+              outer.scrollTop += estimatedTop - (outerRect.top + outerRect.height / 2);
+            }
+          }
+          unifiedView.dispatch({
+            effects: EditorView.scrollIntoView(anchorB, { y: 'center' }),
+          });
+          revealFrameRef.current = requestAnimationFrame(() => {
+            revealFrameRef.current = undefined;
+            const currentView = unifiedViewRef.current;
+            if (!currentView) return;
+            const activeRange = request.resolveTargetRange?.() ?? null;
+            const rangeRect = activeRange?.getBoundingClientRect();
+            if (rangeRect && (rangeRect.height > 0 || rangeRect.width > 0)) {
+              scrollDeletedRectIntoView(currentView, rangeRect);
+              request.onAfterReveal?.();
+              return;
+            }
+            const widgetEls = Array.from(
+              currentView.contentDOM.querySelectorAll<HTMLElement>('.cm-deletedChunk'),
+            );
+            const matchedWidget = widgetEls.find((el) => {
+              try {
+                return currentView.posAtDOM(el) === anchorB;
+              } catch {
+                return false;
+              }
+            });
+            if (matchedWidget) {
+              scrollDeletedRectIntoView(currentView, matchedWidget.getBoundingClientRect());
+            }
+            request.onAfterReveal?.();
+          });
+          return;
+        }
+
+        if (originalRevealOpenRef.current) setOriginalRevealOpen(false);
         const view =
-          side === 'a'
+          request.side === 'a'
             ? mergeViewRef.current?.a
-            : side === 'b'
+            : request.side === 'b'
               ? mergeViewRef.current?.b
               : unifiedViewRef.current;
         if (!view) return;
+
         const max = view.state.doc.length;
-        const start = Math.max(0, Math.min(from, max));
-        const end = Math.max(start, Math.min(to ?? start, max));
-        view.dispatch({
-          selection: { anchor: start, head: end },
-          effects: EditorView.scrollIntoView(start, { y: 'center' }),
+        const start = Math.max(0, Math.min(request.from, max));
+        const end = Math.max(start, Math.min(request.to, max));
+
+        // Expand only a genuine collapsed unchanged replacement block, never composite WidgetBefore+Text lines.
+        const fold = findCoveringFold(view, start);
+        if (fold) {
+          view.dispatch({ effects: uncollapseUnchanged.of(fold.from) });
+          const sibling =
+            request.side === 'a'
+              ? mergeViewRef.current?.b
+              : request.side === 'b'
+                ? mergeViewRef.current?.a
+                : undefined;
+          if (sibling) {
+            const chunks = getChunks(view.state)?.chunks ?? [];
+            const siblingPos = mapPosAcrossChunks(fold.from, chunks, request.side === 'a');
+            sibling.dispatch({ effects: uncollapseUnchanged.of(siblingPos) });
+          }
+          if (findCoveringFold(view, start)) {
+            suppressNextFirstChangeRef.current = true;
+            onExpandUnchangedRef.current?.();
+          }
+        }
+
+        revealCodeRange(view, start, end, {
+          outerVerticalScroller: view.dom.closest<HTMLElement>('.sf-diff-body'),
+          onAfterReveal: request.onAfterReveal,
         });
       },
     }),
@@ -258,8 +530,13 @@ export function CodeDiffSurface({
       mergeViewRef.current = mergeView;
       unifiedViewRef.current = null;
       lastSyncVersionRef.current = syncVersionRef.current;
+      onSurfaceReadyRef.current?.();
 
       return () => {
+        if (revealFrameRef.current !== undefined) {
+          cancelAnimationFrame(revealFrameRef.current);
+          revealFrameRef.current = undefined;
+        }
         transferRef.current = {
           history: mergeView.b.state.field(historyField, false),
           selection: mergeView.b.state.selection,
@@ -281,8 +558,13 @@ export function CodeDiffSurface({
       unifiedViewRef.current = deletedView;
       mergeViewRef.current = null;
       lastSyncVersionRef.current = syncVersionRef.current;
+      onSurfaceReadyRef.current?.();
 
       return () => {
+        if (revealFrameRef.current !== undefined) {
+          cancelAnimationFrame(revealFrameRef.current);
+          revealFrameRef.current = undefined;
+        }
         deletedView.destroy();
         unifiedViewRef.current = null;
       };
@@ -310,8 +592,13 @@ export function CodeDiffSurface({
     unifiedViewRef.current = unifiedView;
     mergeViewRef.current = null;
     lastSyncVersionRef.current = syncVersionRef.current;
+    onSurfaceReadyRef.current?.();
 
     return () => {
+      if (revealFrameRef.current !== undefined) {
+        cancelAnimationFrame(revealFrameRef.current);
+        revealFrameRef.current = undefined;
+      }
       transferRef.current = {
         history: unifiedView.state.field(historyField, false),
         selection: unifiedView.state.selection,
@@ -321,10 +608,63 @@ export function CodeDiffSurface({
     };
   }, [layout, deletedFile]);
 
+  // Dismiss the virtualized original-side reveal pane when leaving Unified layout or closing find extensions.
+  useEffect(() => {
+    if (layout !== 'unified' || deletedFile || !extensions || extensions.length === 0) {
+      setOriginalRevealOpen(false);
+    }
+  }, [layout, deletedFile, extensions]);
+
+  // Mount a read-only virtualized original EditorView strictly when revealing an elided Unified deletion.
+  useLayoutEffect(() => {
+    if (!originalRevealOpen || layout !== 'unified' || deletedFile) return;
+    const host = originalRevealContainerRef.current;
+    if (!host) return;
+    const compartments = compartmentsRef.current;
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: oldDocRef.current,
+        extensions: [
+          ...createBaseEditorExtensions({
+            readOnlyAffordances: true,
+            handleSaveShortcut: false,
+            onSaveRef,
+          }),
+          ...editableExtensions(false),
+          compartments.wrap.of(lineWrapRef.current ? EditorView.lineWrapping : []),
+          compartments.language.of(loadedLanguageRef.current),
+          compartments.extra.of(extensionsRef.current ?? []),
+        ],
+      }),
+    });
+    originalRevealViewRef.current = view;
+    const pending = pendingOriginalRevealRef.current;
+    pendingOriginalRevealRef.current = null;
+    if (pending) {
+      pending.onAfterReveal?.();
+      revealCodeRange(view, pending.from, pending.to, {
+        onAfterReveal: () => {
+          scrollOriginalRevealIntoDiffBody(view);
+          pending.onAfterReveal?.();
+        },
+      });
+    }
+    return () => {
+      view.destroy();
+      originalRevealViewRef.current = null;
+    };
+  }, [originalRevealOpen, layout, deletedFile]);
+
   // Wait for the editable buffer to receive its initial disk snapshot before reading chunks.
   useEffect(() => {
     if (!revealFirstChange || !expandUnchanged) return;
+    if (suppressNextFirstChangeRef.current) {
+      suppressNextFirstChangeRef.current = false;
+      return;
+    }
     const frame = requestAnimationFrame(() => {
+      firstChangeFrameRef.current = undefined;
       const view = layout === 'split' ? mergeViewRef.current?.b : unifiedViewRef.current;
       if (!view) return;
       const first = getChunks(view.state)?.chunks[0];
@@ -332,7 +672,11 @@ export function CodeDiffSurface({
         view.dispatch({ effects: EditorView.scrollIntoView(first.fromB, { y: 'center' }) });
       }
     });
-    return () => cancelAnimationFrame(frame);
+    firstChangeFrameRef.current = frame;
+    return () => {
+      cancelAnimationFrame(frame);
+      if (firstChangeFrameRef.current === frame) firstChangeFrameRef.current = undefined;
+    };
   }, [revealFirstChange, expandUnchanged, layout]);
 
   // Reconfigure editability in place without remounting.
@@ -361,21 +705,9 @@ export function CodeDiffSurface({
     if (mergeViewRef.current) {
       mergeViewRef.current.reconfigure({ collapseUnchanged: collapseOption });
     } else if (unifiedViewRef.current && !deletedFile) {
-      const currentOriginal = getOriginalDoc(unifiedViewRef.current.state);
-      unifiedViewRef.current.dispatch({
-        effects: compartmentsRef.current.unifiedMerge.reconfigure(
-          unifiedMergeView({
-            original: currentOriginal,
-            mergeControls: false,
-            gutter: true,
-            highlightChanges: true,
-            collapseUnchanged: collapseOption,
-            diffConfig: DIFF_CONFIG,
-          }),
-        ),
-      });
+      reconfigureUnifiedMerge(unifiedViewRef.current);
     }
-  }, [expandUnchanged, deletedFile]);
+  }, [expandUnchanged, deletedFile, reconfigureUnifiedMerge]);
 
   // Reconfigure composable extensions in place.
   useEffect(() => {
@@ -392,7 +724,8 @@ export function CodeDiffSurface({
     const fileHint = newName || oldName;
     void loadLanguageSupport(language, fileHint).then((support) => {
       if (!active) return;
-      dispatchToAllViews(compartmentsRef.current.language.reconfigure(support ?? []));
+      loadedLanguageRef.current = support ?? [];
+      dispatchToAllViews(compartmentsRef.current.language.reconfigure(loadedLanguageRef.current));
     });
     return () => {
       active = false;
@@ -421,6 +754,9 @@ export function CodeDiffSurface({
         }
       }
     }
+    if (originalRevealViewRef.current) {
+      replaceViewDoc(originalRevealViewRef.current, oldDoc);
+    }
   }, [oldDoc, deletedFile, layout]);
 
   // Sync working-tree replacement (Discard/reload when editable) or live read-only newDoc updates.
@@ -439,13 +775,28 @@ export function CodeDiffSurface({
 
   const surfaceClass =
     layout === 'unified' && deletedFile ? 'sf-diff-surface sf-cm-deleted-file' : 'sf-diff-surface';
+  const showOriginalReveal = originalRevealOpen && layout === 'unified' && !deletedFile;
 
   return (
     <div
       className={surfaceClass}
       data-layout={layout}
       data-editable={editable && !deletedFile ? 'true' : 'false'}
-      ref={containerRef}
-    />
+    >
+      {showOriginalReveal && (
+        <section className="sf-diff-original-reveal" aria-label={originalRevealLabels.region}>
+          <div className="sf-diff-original-reveal-head">
+            <span>{originalRevealLabels.heading}</span>
+            <IconButton
+              icon={<CloseOutlined />}
+              label={originalRevealLabels.close}
+              onClick={() => setOriginalRevealOpen(false)}
+            />
+          </div>
+          <div ref={originalRevealContainerRef} className="sf-diff-original-reveal-body" />
+        </section>
+      )}
+      <div className="sf-diff-surface-host" ref={containerRef} />
+    </div>
   );
 }

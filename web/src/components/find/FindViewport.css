@@ -1,0 +1,10 @@
+/* Flex viewport wrapper keeping the floating find bar pinned outside scrollable viewers. */
+.sf-find-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}

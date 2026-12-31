@@ -227,4 +227,62 @@ describe('CodeSourceSurface', () => {
     expect(scrollSpy).toHaveBeenCalledOnce();
     scrollSpy.mockRestore();
   });
+
+  // Find reveal scrolls to a match without disturbing editor selection or L<n> line selection, and Escape yields while find is open.
+  it('reveals find matches without altering selection and yields Escape when inside an open find viewport', () => {
+    // Arrange a CodeSourceSurface inside an open find viewport with an active line range and cursor selection.
+    const scrollSpy = vi.spyOn(EditorView, 'scrollIntoView');
+    const handleRef = createRef<CodeSourceHandle>();
+    const doc = Text.of(['first line', 'second needle line', 'third line']);
+    const { container } = render(
+      <div className="sf-find-viewport sf-has-find">
+        <SourceHarness
+          doc={doc}
+          editable
+          initialRange={{ start: 1, end: 1 }}
+          onDocChange={vi.fn()}
+          onSave={vi.fn()}
+          handleRef={handleRef}
+        />
+      </div>,
+    );
+    const view = handleRef.current?.getView();
+    if (!view) throw new Error('Expected mounted EditorView');
+    act(() => {
+      view.dispatch({ selection: { anchor: 0, head: 5 } });
+    });
+
+    // Act by revealing a match on line 2 and pressing Escape inside contentDOM.
+    const needleStart = doc.toString().indexOf('needle');
+    act(() => {
+      handleRef.current?.revealMatch(needleStart, needleStart + 6);
+    });
+    const escapeEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(view.contentDOM, escapeEvent);
+
+    // Assert scrollIntoView ran while both CM6 selection and L1 range stayed untouched, and Escape was not swallowed.
+    expect(scrollSpy).toHaveBeenCalled();
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(5);
+    expect(screen.getByTestId('range')).toHaveTextContent('1-1');
+    expect(escapeEvent.defaultPrevented).toBe(false);
+
+    // Act by removing sf-has-find (find bar closed) and pressing Escape inside the focused editor.
+    container.querySelector('.sf-find-viewport')?.classList.remove('sf-has-find');
+    view.contentDOM.focus();
+    const blurEscape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(view.contentDOM, blurEscape);
+    expect(blurEscape.defaultPrevented).toBe(true);
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(5);
+    scrollSpy.mockRestore();
+  });
 });

@@ -1,6 +1,14 @@
 import { CloseOutlined, MenuOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
-import { type ComponentProps, useContext, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
@@ -79,6 +87,9 @@ function StandaloneDiff({
   const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
   const [collapsed, setCollapsed] = useState(narrow);
   const toggle = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const overlayInvokerRef = useRef<HTMLElement | null>(null);
+  const wasOverlayRef = useRef(false);
   useEffect(() => {
     const resize = () => {
       const next = window.innerWidth < narrowWidth;
@@ -89,20 +100,42 @@ function StandaloneDiff({
     return () => window.removeEventListener('resize', resize);
   }, [narrow]);
   const overlay = narrow && !collapsed && !checkout.isError;
+  const dismiss = useCallback(() => {
+    setCollapsed(true);
+  }, []);
+  // Move keyboard focus into the narrow Changes drawer on open and restore it once the diff leaves inert.
+  useLayoutEffect(() => {
+    const wasOverlay = wasOverlayRef.current;
+    wasOverlayRef.current = overlay;
+    if (!wasOverlay && overlay) {
+      const filterInput = drawerRef.current?.querySelector<HTMLInputElement>('input');
+      (filterInput ?? drawerRef.current)?.focus({ preventScroll: true });
+      return;
+    }
+    if (wasOverlay && !overlay) {
+      const invoker = overlayInvokerRef.current;
+      overlayInvokerRef.current = null;
+      const target = invoker?.isConnected ? invoker : toggle.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [overlay]);
   useEffect(() => {
     if (!overlay) return;
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || hasVisibleOverlayPopup()) return;
-      setCollapsed(true);
-      toggle.current?.focus();
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        hasVisibleOverlayPopup()
+      ) {
+        return;
+      }
+      event.preventDefault();
+      dismiss();
     };
     window.addEventListener('keydown', dismissOnEscape);
     return () => window.removeEventListener('keydown', dismissOnEscape);
-  }, [overlay]);
-  const dismiss = () => {
-    setCollapsed(true);
-    toggle.current?.focus();
-  };
+  }, [overlay, dismiss]);
   const changes =
     checkout.isSuccess && !checkout.isPlaceholderData && checkout.data?.root === root
       ? checkout.data
@@ -146,7 +179,15 @@ function StandaloneDiff({
                 label={collapsed ? changesLabels.show : changesLabels.hide}
                 aria-expanded={!collapsed}
                 aria-controls="standalone-diff-changes"
-                onClick={() => setCollapsed(!collapsed)}
+                onClick={() => {
+                  if (collapsed && narrow) {
+                    overlayInvokerRef.current =
+                      document.activeElement instanceof HTMLElement
+                        ? document.activeElement
+                        : toggle.current;
+                  }
+                  setCollapsed(!collapsed);
+                }}
               />
             )
           }
@@ -162,9 +203,11 @@ function StandaloneDiff({
         )}
         {!checkout.isError && (
           <aside
+            ref={drawerRef}
             className="sf-standalone-changes"
             id="standalone-diff-changes"
             aria-label="Changes"
+            tabIndex={-1}
             hidden={collapsed}
           >
             <div className="sf-standalone-changes-head">

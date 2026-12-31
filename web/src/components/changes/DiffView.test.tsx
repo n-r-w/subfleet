@@ -1006,4 +1006,165 @@ describe('DiffView', () => {
     expect(secondFetchAborted).toBe(false);
     expect(changesFetchCount).toBe(2);
   });
+
+  // DiffView searches across combined Staged + Unstaged sections, auto-uncollapses context, syncs live edits, preserves wrap, and resets on file step.
+  it('searches across combined Split and Unified sections, updates live on working-tree edits, preserves Word wrap, and resets on next file', async () => {
+    // Arrange a combined Staged + Unstaged diff where "shared" appears in both sections and inside unchanged context.
+    openDiff({
+      combined: true,
+      sections: [
+        {
+          section: 'staged',
+          kind: 'text',
+          editable: false,
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content: 'shared staged old\ncontext shared\n',
+          new_content: 'shared staged new\ncontext shared\n',
+        },
+        {
+          section: 'unstaged',
+          kind: 'text',
+          editable: true,
+          content_hash: 'h1',
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content:
+            'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nold work shared\n',
+          new_content:
+            'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nnew work shared\n',
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.sf-diff-surface[data-editable="true"]')).not.toBeNull(),
+    );
+
+    // Act: open Find via Ctrl+F and search "shared" across Split (staged: old+new+unchanged=3, unstaged: old+new=2 -> total 5, unchanged counted once).
+    const shortcut = new KeyboardEvent('keydown', {
+      key: 'f',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(window, shortcut);
+    expect(shortcut.defaultPrevented).toBe(true);
+    const bar = await screen.findByRole('search', { name: 'Find in diff' });
+    const input = within(bar).getByRole('textbox', { name: 'Find in diff' });
+    fireEvent.change(input, { target: { value: 'shared' } });
+
+    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 5'));
+
+    // Act: step to match 3 / 5, toggle Word wrap, and confirm index and query stay intact.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(bar).getByRole('status')).toHaveTextContent('3 / 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Word wrap' }));
+    expect(within(bar).getByRole('status')).toHaveTextContent('3 / 5');
+
+    // Act: edit the working-tree side to add another occurrence of "shared" and verify live count updates to 6.
+    replaceEditableDiffText('line 1', 'line 1 shared');
+    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('3 / 6'));
+
+    // Act: switch Split -> Unified and verify query and combined count survive cleanly.
+    fireEvent.click(screen.getByText('Unified'));
+    await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('/ 6'));
+
+    // Act: step to the next file (confirming dirty discard) and verify find resets cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    const discardBtn = await screen.findByRole('button', { name: 'Discard' });
+    fireEvent.click(discardBtn);
+    await waitFor(() => expect(screen.queryByRole('search', { name: 'Find in diff' })).toBeNull());
+  });
+
+  // Initial query immediately reveals match 1 (including recovering from 0 / 0) without waiting for Enter.
+  it('auto-reveals the first diff match on initial query entry and after recovering from zero matches', async () => {
+    // Arrange a textual diff whose match is deep inside a collapsed unchanged region.
+    const scrollSpy = vi.spyOn(EditorView, 'scrollIntoView');
+    const lines = Array.from({ length: 24 }, (_, i) =>
+      i === 14 ? 'line 15 deepNeedle' : `line ${i + 1} common`,
+    );
+    const updated = [...lines];
+    updated[0] = 'line 1 changed';
+    openDiff({
+      sections: [
+        {
+          section: 'unstaged',
+          kind: 'text',
+          editable: false,
+          old_name: 'a.ts',
+          new_name: 'a.ts',
+          old_content: `${lines.join('\n')}\n`,
+          new_content: `${updated.join('\n')}\n`,
+        },
+      ],
+    });
+    const trigger = await screen.findByRole('button', { name: 'Find in diff' });
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+    await waitFor(() => expect(document.querySelector('.cm-collapsedLines')).not.toBeNull());
+    fireEvent.click(trigger);
+    const bar = await screen.findByRole('search', { name: 'Find in diff' });
+    const input = within(bar).getByRole('textbox', { name: 'Find in diff' });
+    scrollSpy.mockClear();
+
+    try {
+      // Act 1: enter a query that initially misses (0 / 0), then replace it with the folded match.
+      fireEvent.change(input, { target: { value: 'does-not-exist' } });
+      await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('0 / 0'));
+
+      fireEvent.change(input, { target: { value: 'deepNeedle' } });
+
+      // Assert match 1 / 1 automatically uncollapsed and revealed without pressing Enter.
+      await waitFor(() => expect(within(bar).getByRole('status')).toHaveTextContent('1 / 1'));
+      await waitFor(() => expect(document.querySelector('.cm-collapsedLines')).toBeNull());
+      expect(scrollSpy).toHaveBeenCalled();
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  // Plain-text metadata patches are searchable via Find in diff.
+  it('searches plain metadata patches via Find in diff', async () => {
+    // Arrange a historical diff containing a plain metadata patch section.
+    openDiff({
+      historical: true,
+      sections: [
+        {
+          section: 'commit',
+          kind: 'metadata',
+          editable: false,
+          plain_patch: 'old mode 100644\nnew mode 100755\n',
+        },
+      ],
+    });
+    const trigger = await screen.findByRole('button', { name: 'Find in diff' });
+    fireEvent.click(trigger);
+    const bar = await screen.findByRole('search', { name: 'Find in diff' });
+    fireEvent.change(within(bar).getByRole('textbox', { name: 'Find in diff' }), {
+      target: { value: 'mode' },
+    });
+    expect(within(bar).getByRole('status')).toHaveTextContent('1 / 2');
+  });
+
+  // Unavailable binary diffs omit the Find trigger entirely.
+  it('omits Find in diff on unavailable binary diffs', async () => {
+    // Arrange an unavailable binary diff response.
+    openDiff({
+      filePath: 'logo.png',
+      onDiff: () =>
+        Response.json({
+          file: {
+            path: 'logo.png',
+            index: { status: '' },
+            worktree: { status: 'M' },
+            preview: 'binary',
+          },
+          sections: [{ section: 'unstaged', kind: 'unavailable', editable: false }],
+        }),
+    });
+
+    // Assert unavailable preview renders without any Find trigger.
+    expect(await screen.findByText('Preview unavailable: binary')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Find in diff' })).toBeNull();
+  });
 });
