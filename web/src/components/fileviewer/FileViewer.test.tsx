@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import {
   defaultScheduler,
   notifyManager,
@@ -33,6 +34,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** Replaces the entire CodeMirror document inside the currently mounted textbox via a real transaction. */
+function replaceSourceDocument(nextText: string) {
+  const textbox = screen.getByRole('textbox');
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error('Expected mounted CodeMirror EditorView');
+  act(() => {
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextText } });
+  });
+}
+
+/** Asserts that an Ant Design button exposes its disabled pending state and loading spinner semantically. */
+function expectPendingButton(button: HTMLElement) {
+  expect(button).toBeInTheDocument();
+  expect(button).toBeDisabled();
+  expect(within(button).getByRole('img', { name: 'loading' })).toBeInTheDocument();
+}
 
 /** Source is delivered immediately and a settled availability probe cannot duplicate early activation. */
 it.each(['available', 'transient failure'])(
@@ -719,7 +737,7 @@ it('gates viewer on grant_invalid save loss while keeping write-only permission_
   expect(await screen.findByText('read-only file on disk')).toBeVisible();
   const retrySaveButton = screen.getByRole('button', { name: 'Retry save' });
   expect(retrySaveButton).toBeVisible();
-  expect(retrySaveButton).toHaveClass('sf-stable-loading');
+  expect(retrySaveButton).toBeEnabled();
   expect(screen.getByRole('textbox')).toBeVisible();
 
   // Act: Retry save returns grant_invalid -> enters denial card and removes stale editor/Save.
@@ -741,24 +759,13 @@ it('avoids serializing the full draft on keystrokes and serializes only when Cop
     () => Response.json({ ...file, text: 'line1\r\nline2\r\n' }),
   );
   openViewer();
-  const textbox = await screen.findByRole('textbox');
+  await screen.findByRole('textbox');
 
   // Act: edit the document twice while header renders dirty controls.
-  const line = textbox.querySelector('.cm-line');
-  if (!line) throw new Error('Expected CM6 line element');
-  act(() => {
-    line.textContent = 'line1-edit';
-  });
+  replaceSourceDocument('line1-edit\nline2\n');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
-  act(() => {
-    const currentLine = textbox.querySelector('.cm-line');
-    if (currentLine) currentLine.textContent = 'line1-edit-2';
-  });
-  await waitFor(() => expect(textbox).toHaveTextContent('line1-edit-2'));
-  // Let CM6's DOM mutation observer commit the second edit to React state before copying.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  replaceSourceDocument('line1-edit-2\nline2\n');
+  expect(screen.getByRole('textbox')).toHaveTextContent('line1-edit-2');
 
   // Assert zero serializeDiskText calls occurred during typing/rendering.
   expect(serializeSpy).not.toHaveBeenCalled();
@@ -811,12 +818,10 @@ it('locks Reload from disk and Overwrite with stable loading while a disk reload
   fireEvent.click(reloadBtn);
   fireEvent.click(reloadBtn);
 
-  // Assert immediate locking, stable loading classes, and single in-flight request.
-  await waitFor(() => expect(reloadBtn).toBeDisabled());
-  expect(reloadBtn).toHaveClass('sf-stable-loading');
-  expect(reloadBtn).toHaveClass('ant-btn-loading');
+  // Assert immediate locking, semantic loading spinner, and single in-flight request.
+  await waitFor(() => expectPendingButton(reloadBtn));
   expect(overwriteBtn).toBeDisabled();
-  expect(overwriteBtn).toHaveClass('sf-stable-loading');
+  expect(within(overwriteBtn).queryByRole('img', { name: 'loading' })).toBeNull();
   expect(getCount).toBe(2);
 
   // Act: resolve reload with updated disk contents.
@@ -896,10 +901,8 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
   fireEvent.click(retryBtn);
   fireEvent.click(retryBtn);
 
-  // Assert Retry locks immediately with stable loading and sends only one retry request.
-  await waitFor(() => expect(retryBtn).toBeDisabled());
-  expect(retryBtn).toHaveClass('sf-stable-loading');
-  expect(retryBtn).toHaveClass('ant-btn-loading');
+  // Assert Retry locks immediately with a loading indicator and sends only one retry request.
+  await waitFor(() => expectPendingButton(retryBtn));
   expect(openCalls).toBe(2);
 
   // Act: resolve the browser retry, then trigger a failed monitor refresh to enter the stale state.
@@ -930,10 +933,8 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
   fireEvent.click(refreshBtn);
   fireEvent.click(refreshBtn);
 
-  // Assert stale Refresh locks immediately with stable loading and deduplicates clicks.
-  await waitFor(() => expect(refreshBtn).toBeDisabled());
-  expect(refreshBtn).toHaveClass('sf-stable-loading');
-  expect(refreshBtn).toHaveClass('ant-btn-loading');
+  // Assert stale Refresh locks immediately with a loading indicator and deduplicates clicks.
+  await waitFor(() => expectPendingButton(refreshBtn));
   expect(openCalls).toBe(4);
 
   // Act: resolve stale Refresh with the current file.
@@ -943,4 +944,143 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
 
   // Assert stale banner clears cleanly.
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull());
+});
+
+/** Edits typed while an explicit Reload from disk GET is in flight are preserved as dirty when the GET settles. */
+it('preserves edits typed while Reload from disk is pending instead of overwriting them', async () => {
+  // Arrange a 409 save conflict with a deferred reload GET.
+  let getCount = 0;
+  const pendingReload = pendingResponse();
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      return Response.json(
+        {
+          code: 'conflict',
+          error: 'file changed on disk before save',
+          current_hash: 'disk-hash',
+        },
+        { status: 409 },
+      );
+    }
+    if (url.endsWith('/files/file')) {
+      getCount += 1;
+      if (getCount === 1) return Response.json(file);
+      return pendingReload.promise;
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  await screen.findByRole('textbox');
+  replaceSourceDocument('const x = 42;');
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  const reloadBtn = await screen.findByRole('button', { name: 'Reload from disk' });
+
+  // Act: start Reload from disk, then type newer edits before the GET settles.
+  fireEvent.click(reloadBtn);
+  await waitFor(() => expect(getCount).toBe(2));
+  await waitFor(() => expectPendingButton(reloadBtn));
+  replaceSourceDocument('const x = 42; // typed after reload click');
+  expect(screen.getByRole('textbox')).toHaveTextContent(
+    'const x = 42; // typed after reload click',
+  );
+
+  await act(async () => {
+    pendingReload.resolve(
+      Response.json({ ...file, text: 'const x = 100;', content_hash: 'disk-hash' }),
+    );
+  });
+  await waitFor(() => expect(reloadBtn).not.toBeDisabled());
+
+  // Assert the newer edits remain intact and dirty rather than being replaced by disk contents.
+  expect(screen.getByRole('textbox')).toHaveTextContent(
+    'const x = 42; // typed after reload click',
+  );
+  expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+});
+
+/** Retry save and Overwrite with my changes stay mounted, disabled, and spinning while their PUT is pending. */
+it('keeps Retry save and Overwrite with my changes mounted and spinning during pending save requests', async () => {
+  // Arrange a file whose saves fail with permission_denied, then a deferred retry hits 409, then a deferred overwrite succeeds.
+  let putCount = 0;
+  const pendingRetrySave = pendingResponse();
+  const pendingOverwrite = pendingResponse();
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/blame/status')) return Response.json({ status: 'not_in_repository' });
+    if (url.endsWith('/files/file') && init?.method === 'PUT') {
+      putCount += 1;
+      if (putCount === 1) {
+        return Response.json(
+          { code: 'permission_denied', error: 'read-only file on disk' },
+          { status: 403 },
+        );
+      }
+      if (putCount === 2) return pendingRetrySave.promise;
+      return pendingOverwrite.promise;
+    }
+    if (url.endsWith('/files/file')) return Response.json(file);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', request);
+  openViewer();
+  await screen.findByRole('textbox');
+  replaceSourceDocument('const x = 7;');
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  const retryBtn = await screen.findByRole('button', { name: 'Retry save' });
+
+  // Act: click Retry save while the second PUT stays pending, then type an extra edit while in flight.
+  fireEvent.click(retryBtn);
+  fireEvent.click(retryBtn);
+  await waitFor(() => expectPendingButton(retryBtn));
+  replaceSourceDocument('const x = 7; // extra');
+
+  // Assert the same disabled spinning Retry save button stays mounted on one request and keeps the newer text.
+  expectPendingButton(retryBtn);
+  expect(screen.getByText('read-only file on disk')).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 7; // extra');
+  expect(putCount).toBe(2);
+
+  // Act: resolve the retry with a 409 conflict, then trigger Overwrite with my changes while pending.
+  await act(async () => {
+    pendingRetrySave.resolve(
+      Response.json(
+        {
+          code: 'conflict',
+          error: 'file changed on disk before save',
+          current_hash: 'disk-hash-2',
+        },
+        { status: 409 },
+      ),
+    );
+  });
+  const overwriteBtn = await screen.findByRole('button', { name: 'Overwrite with my changes' });
+  const reloadBtn = screen.getByRole('button', { name: 'Reload from disk' });
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 7; // extra');
+  fireEvent.click(overwriteBtn);
+  fireEvent.click(overwriteBtn);
+
+  // Assert Overwrite stays mounted, disabled, and spinning while Reload is disabled without spinning.
+  await waitFor(() => expectPendingButton(overwriteBtn));
+  expect(reloadBtn).toBeDisabled();
+  expect(within(reloadBtn).queryByRole('img', { name: 'loading' })).toBeNull();
+  expect(putCount).toBe(3);
+
+  // Act: resolve overwrite cleanly.
+  await act(async () => {
+    pendingOverwrite.resolve(
+      Response.json({
+        ...file,
+        text: 'const x = 7; // extra',
+        content_hash: 'saved-hash-3',
+      }),
+    );
+  });
+
+  // Assert conflict banner and Save clear once overwrite settles and the newer text survived.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Overwrite with my changes' })).toBeNull(),
+  );
+  expect(screen.getByRole('textbox')).toHaveTextContent('const x = 7; // extra');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });

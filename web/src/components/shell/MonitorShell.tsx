@@ -409,11 +409,24 @@ function WorkbenchShell({
   const centerStageActive = inspectionKind !== undefined;
   const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
   const timelineVisible = centerExposed && !centerStageActive;
+  const activeTaskProject =
+    confirmedProject ??
+    (snapshot && snapshot.task.id === id
+      ? snapshot.task.project.key
+      : chatList.selectedCard?.project.key);
+  // Fall back to uncertain archive status while the active task detail is refetching or contradicted by the loaded list.
+  const lifecycleArchived =
+    task.isFetching || (confirmedArchived === false && Boolean(chatList.selectedCard?.archived))
+      ? undefined
+      : confirmedArchived;
   const lifecycle = useTaskLifecycle({
     chatList,
     selected: id,
-    project: snapshot?.task.project.key,
-    archived: confirmed ? snapshot?.task.archived : undefined,
+    onTaskRoute: Boolean(taskId || sessionId),
+    project: activeTaskProject,
+    routeProjectKey: projectKey,
+    selectedWorktreeId: worktreeId,
+    archived: lifecycleArchived,
     projectGroupScopeKey: projectGroups.scopeKey,
     dismiss,
     reconcileDeleted,
@@ -1374,7 +1387,7 @@ function WorkbenchShell({
             projectSearch={projectKey ? location.search : undefined}
           />
         </Panel>
-        <main inert={!centerExposed}>
+        <main inert={!centerExposed || lifecycle.deletingActiveOwner}>
           <section
             className="sf-task"
             inert={viewingSession || (!projectKey && centerStageActive)}

@@ -439,21 +439,43 @@ export function FileViewer({
   const reloadingRef = useRef(false);
   const handleReloadFromDisk = useCallback(async () => {
     if (reloadingRef.current || buffer.state.saving) return;
+    const docAtStart = buffer.getCurrentDoc();
     reloadingRef.current = true;
     setReloading(true);
     try {
       const result = await refetch({ cancelRefetch: false });
       if (result.isSuccess && showsSource(result.data.preview_kind, 'raw')) {
-        setAdmittedSourceFile(result.data);
-        loadedFileKeyRef.current = `${result.data.path}:${result.data.preview_kind}`;
+        const fileKey = `${result.data.path}:${result.data.preview_kind}`;
+        const nextText = result.data.text ?? '';
+        const nextHash = result.data.content_hash ?? '';
         lastAppliedUpdateRef.current = result.dataUpdatedAt;
-        buffer.reloadFromDisk(result.data.text ?? '', result.data.content_hash ?? '');
+        // Preserve edits typed after initiating reload by reconciling through normal dirty handling instead of clobbering.
+        if (!buffer.getCurrentDoc().eq(docAtStart)) {
+          if (loadedFileKeyRef.current && loadedFileKeyRef.current !== fileKey) {
+            buffer.markUnsupportedOnDisk();
+          } else {
+            setAdmittedSourceFile(result.data);
+            loadedFileKeyRef.current = fileKey;
+            buffer.reconcileDiskSnapshot(nextText, nextHash);
+          }
+          return;
+        }
+        setAdmittedSourceFile(result.data);
+        loadedFileKeyRef.current = fileKey;
+        buffer.reloadFromDisk(nextText, nextHash);
       }
     } finally {
       reloadingRef.current = false;
       setReloading(false);
     }
-  }, [buffer.reloadFromDisk, buffer.state.saving, refetch]);
+  }, [
+    buffer.getCurrentDoc,
+    buffer.markUnsupportedOnDisk,
+    buffer.reconcileDiskSnapshot,
+    buffer.reloadFromDisk,
+    buffer.state.saving,
+    refetch,
+  ]);
 
   const guardHandler = useMemo(
     () =>

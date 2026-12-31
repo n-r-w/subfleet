@@ -236,4 +236,91 @@ describe('useDocumentBuffer', () => {
     expect(onError).toHaveBeenCalledOnce();
     expect(onError).toHaveBeenCalledWith(typedError);
   });
+
+  // Retrying a failed save or confirming a conflict overwrite keeps diagnostic state mounted while saving is in flight.
+  it('retains saveError and conflict while a retry or overwrite save is pending and updates on settlement', async () => {
+    // Arrange a dirty buffer that first fails with a recoverable save error.
+    const { result } = renderHook(() => useDocumentBuffer('hello', 'h1'));
+    act(() => result.current.applyDocChange(Text.of(['hello v2'])));
+
+    const firstFail = vi.fn().mockRejectedValueOnce(new Error('disk temporarily busy'));
+    await act(() => result.current.submitSave(firstFail));
+    expect(result.current.state.saveError).toBe('disk temporarily busy');
+
+    // Act: start a deferred retry save and inspect state while in flight.
+    let rejectRetry!: (error: unknown) => void;
+    const retrySave = vi.fn(
+      () =>
+        new Promise<{ contentHash: string }>((_, reject) => {
+          rejectRetry = reject;
+        }),
+    );
+    let retryPromise!: Promise<boolean>;
+    act(() => {
+      retryPromise = result.current.submitSave(retrySave);
+    });
+
+    // Assert saveError remains populated while saving is true, even after continued dirty typing.
+    expect(result.current.state.saving).toBe(true);
+    expect(result.current.state.saveError).toBe('disk temporarily busy');
+    act(() => result.current.applyDocChange(Text.of(['hello v2 extra'])));
+    expect(result.current.state.saving).toBe(true);
+    expect(result.current.state.saveError).toBe('disk temporarily busy');
+    expect(result.current.state.currentDoc.toString()).toBe('hello v2 extra');
+
+    // Act: settle the retry with a 409 conflict.
+    await act(async () => {
+      rejectRetry(
+        new WebFileApiError(409, {
+          code: 'conflict',
+          error: 'file changed on disk',
+          current_hash: 'h-disk',
+        }),
+      );
+      expect(await retryPromise).toBe(false);
+    });
+
+    // Assert saveError cleared, conflict became active, and post-retry typing survived intact.
+    expect(result.current.state.saving).toBe(false);
+    expect(result.current.state.saveError).toBeUndefined();
+    expect(result.current.state.currentDoc.toString()).toBe('hello v2 extra');
+    expect(result.current.state.conflict).toEqual({
+      currentHash: 'h-disk',
+      message: 'file changed on disk',
+    });
+
+    // Act: start a deferred overwrite save and inspect state while in flight.
+    let resolveOverwrite!: (value: { contentHash: string }) => void;
+    const overwriteSave = vi.fn(
+      () =>
+        new Promise<{ contentHash: string }>((resolve) => {
+          resolveOverwrite = resolve;
+        }),
+    );
+    let overwritePromise!: Promise<boolean>;
+    act(() => {
+      overwritePromise = result.current.submitSave(overwriteSave, {
+        overrideExpectedHash: result.current.state.conflict?.currentHash,
+      });
+    });
+
+    // Assert conflict stays populated while saving is true so Overwrite stays mounted and spinning.
+    expect(result.current.state.saving).toBe(true);
+    expect(result.current.state.conflict).toEqual({
+      currentHash: 'h-disk',
+      message: 'file changed on disk',
+    });
+
+    // Act: resolve overwrite cleanly.
+    await act(async () => {
+      resolveOverwrite({ contentHash: 'h-saved' });
+      expect(await overwritePromise).toBe(true);
+    });
+
+    // Assert conflict and saveError are cleared on success.
+    expect(result.current.state.saving).toBe(false);
+    expect(result.current.state.conflict).toBeUndefined();
+    expect(result.current.state.saveError).toBeUndefined();
+    expect(result.current.state.savedHash).toBe('h-saved');
+  });
 });

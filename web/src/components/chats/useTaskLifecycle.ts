@@ -86,16 +86,134 @@ interface EmptyArchiveScope {
   fingerprint?: string;
 }
 
+/** Active workspace owner identity used to decide whether a deletion invalidates open editors. */
+interface ActiveOwnerContext {
+  /** Selected root task ID, if resolved. */
+  selected?: string;
+  /** Whether the current route is a task or session route even before the root ID resolves. */
+  onTaskRoute?: boolean;
+  /** Project key of the active task, if known. */
+  project?: string;
+  /** Active /projects/:projectKey route key when inspecting a project workspace. */
+  routeProjectKey?: string;
+  /** Selected linked worktree ID when inspecting a project checkout on /projects/:projectKey. */
+  selectedWorktreeId?: string;
+  /** Confirmed archive status of the active task, or undefined while unknown. */
+  archived?: boolean;
+}
+
+/** Stable lifecycle confirmation kinds that permanently remove workspace owners. */
+const PERMANENT_DELETE_KIND = {
+  /** Permanent deletion of a single chat history and optional managed worktree. */
+  deleteTask: 'deleteTask',
+  /** Permanent deletion of a project or its archived chat histories. */
+  deleteProject: 'deleteProject',
+  /** Permanent removal of all archived chats in the confirmed scope. */
+  empty: 'empty',
+} as const;
+
+/** Permanent deletion actions whose execution can invalidate mounted file or diff editors. */
+type PermanentDeleteAction =
+  | {
+      /** Permanent deletion of a single chat history and optional managed worktree. */
+      kind: typeof PERMANENT_DELETE_KIND.deleteTask;
+      /** Task card targeted for permanent deletion. */
+      task: TaskCard;
+    }
+  | {
+      /** Permanent deletion of a project or its archived chat histories. */
+      kind: typeof PERMANENT_DELETE_KIND.deleteProject;
+      /** Authoritative project summary captured when opening confirmation. */
+      summary: ProjectSummary;
+      /** Whether deletion targets all project history or archived chats only. */
+      scope: ProjectDeleteScope;
+    }
+  | {
+      /** Permanent removal of all archived chats in the confirmed scope. */
+      kind: typeof PERMANENT_DELETE_KIND.empty;
+    };
+
+/** Reports whether a lifecycle confirmation performs permanent deletion. */
+function isPermanentDelete(
+  action: LifecycleConfirmation,
+): action is LifecycleConfirmation & PermanentDeleteAction {
+  return (
+    action.kind === PERMANENT_DELETE_KIND.deleteTask ||
+    action.kind === PERMANENT_DELETE_KIND.deleteProject ||
+    action.kind === PERMANENT_DELETE_KIND.empty
+  );
+}
+
+/** Reports whether removing a managed worktree invalidates the currently inspected project checkout. */
+function removesActiveWorktree(
+  projectKey: string,
+  worktreeId: string,
+  owner: ActiveOwnerContext,
+): boolean {
+  return (
+    Boolean(owner.routeProjectKey) &&
+    owner.routeProjectKey === projectKey &&
+    owner.selectedWorktreeId === worktreeId
+  );
+}
+
+/**
+ * Reports whether permanently deleting the target can affect the currently active workspace owner.
+ * Skips provably disjoint targets while staying conservative whenever owner identity or archive status is unknown.
+ */
+function affectsActiveOwner(
+  action: PermanentDeleteAction,
+  owner: ActiveOwnerContext,
+  worktreeOptions?: WorktreeRemoveOptions,
+): boolean {
+  switch (action.kind) {
+    case PERMANENT_DELETE_KIND.deleteTask: {
+      if (owner.routeProjectKey) {
+        if (!worktreeOptions) return false;
+        const worktree = taskRemovableWorktree(action.task);
+        return Boolean(
+          worktree && removesActiveWorktree(action.task.project.key, worktree.id, owner),
+        );
+      }
+      if (owner.selected) return owner.selected === action.task.id;
+      return Boolean(owner.onTaskRoute);
+    }
+    case PERMANENT_DELETE_KIND.deleteProject: {
+      const targetKey = action.summary.project.key;
+      if (owner.routeProjectKey) {
+        return action.scope === 'all' && owner.routeProjectKey === targetKey;
+      }
+      if (!owner.selected && !owner.onTaskRoute) return false;
+      if (owner.project !== undefined && owner.project !== targetKey) return false;
+      if (action.scope === 'archived') return owner.archived !== false;
+      return true;
+    }
+    case PERMANENT_DELETE_KIND.empty:
+      if (owner.routeProjectKey) return false;
+      if (!owner.selected && !owner.onTaskRoute) return false;
+      return owner.archived !== false;
+  }
+}
+
 // What a confirmation authorizes and what its preview can say about the scope.
 export type LifecycleConfirmation =
-  | { kind: 'archiveTask' | 'deleteTask'; task: TaskCard; counts?: WorkCounts }
   | {
-      kind: 'archiveProject' | 'deleteProject';
+      kind: 'archiveTask' | typeof PERMANENT_DELETE_KIND.deleteTask;
+      task: TaskCard;
+      counts?: WorkCounts;
+    }
+  | {
+      kind: 'archiveProject' | typeof PERMANENT_DELETE_KIND.deleteProject;
       summary: ProjectSummary;
       scope: ProjectDeleteScope;
       counts: WorkCounts;
     }
-  | ({ kind: 'empty' } & EmptyArchiveScope)
+  | ({
+      /** Permanent removal of all archived chats in the confirmed scope. */
+      kind: typeof PERMANENT_DELETE_KIND.empty;
+      /** Committed global group scope key captured when opening confirmation. */
+      scopeKey?: string;
+    } & EmptyArchiveScope)
   | {
       kind: 'worktreeRemovalFailed';
       task: TaskCard;
@@ -180,7 +298,10 @@ export function requiresStop(action: LifecycleConfirmation) {
 export function useTaskLifecycle({
   chatList,
   selected,
+  onTaskRoute,
   project,
+  routeProjectKey,
+  selectedWorktreeId,
   archived,
   projectGroupScopeKey,
   dismiss,
@@ -190,7 +311,13 @@ export function useTaskLifecycle({
 }: {
   chatList: ReturnType<typeof useChatList>;
   selected?: string;
+  /** Whether the active route targets a task or session even before its root task ID resolves. */
+  onTaskRoute?: boolean;
   project?: string;
+  /** Active /projects/:projectKey route parameter when inspecting a project workspace. */
+  routeProjectKey?: string;
+  /** Selected linked worktree ID when inspecting a project checkout on /projects/:projectKey. */
+  selectedWorktreeId?: string;
   archived?: boolean;
   /** Canonical active global group scope key; changing it cancels any open Empty archive dialog. */
   projectGroupScopeKey?: string;
@@ -208,10 +335,18 @@ export function useTaskLifecycle({
   const { notification: notice } = AntApp.useApp();
   const [confirmation, setConfirmation] = useState<LifecycleConfirmation>();
   const [busy, setBusy] = useState(false);
+  const [deletingActiveOwner, setDeletingActiveOwner] = useState(false);
   const busyRef = useRef(false);
   const view = useRef<SidebarView>({ rows: [] });
   const latest = useRef({
     chatList,
+    selected,
+    onTaskRoute,
+    project,
+    routeProjectKey,
+    selectedWorktreeId,
+    archived,
+    projectGroupScopeKey,
     reconcileDeleted,
     reconcileProjectDeleted,
     onWorkspaceChanged,
@@ -269,6 +404,13 @@ export function useTaskLifecycle({
     view.current = current;
     latest.current = {
       chatList,
+      selected,
+      onTaskRoute,
+      project,
+      routeProjectKey,
+      selectedWorktreeId,
+      archived,
+      projectGroupScopeKey,
       reconcileDeleted,
       reconcileProjectDeleted,
       onWorkspaceChanged,
@@ -452,6 +594,18 @@ export function useTaskLifecycle({
     }
   }
 
+  /** Reads the latest committed active workspace owner identity for deletion-scope checks. */
+  function currentOwner(): ActiveOwnerContext {
+    return {
+      selected: latest.current.selected,
+      onTaskRoute: latest.current.onTaskRoute,
+      project: latest.current.project,
+      routeProjectKey: latest.current.routeProjectKey,
+      selectedWorktreeId: latest.current.selectedWorktreeId,
+      archived: latest.current.archived,
+    };
+  }
+
   async function run(
     action: LifecycleConfirmation,
     stopActive: boolean,
@@ -460,8 +614,11 @@ export function useTaskLifecycle({
     if (busyRef.current) return;
     if (action.kind === 'worktreeRemovalFailed' || action.kind === 'worktreeBranchWarning') return;
     const previous = view.current;
+    const blocksActiveWorkspace =
+      isPermanentDelete(action) && affectsActiveOwner(action, currentOwner(), worktreeOptions);
     busyRef.current = true;
     setBusy(true);
+    if (blocksActiveWorkspace) setDeletingActiveOwner(true);
     try {
       switch (action.kind) {
         case 'archiveTask':
@@ -580,41 +737,72 @@ export function useTaskLifecycle({
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setDeletingActiveOwner(false);
     }
   }
 
-  async function retryWorktreeRemoval(options: WorktreeRemoveOptions) {
-    if (busyRef.current || confirmation?.kind !== 'worktreeRemovalFailed') return;
+  async function executeWorktreeRetry(
+    target: Extract<LifecycleConfirmation, { kind: 'worktreeRemovalFailed' }>,
+    options: WorktreeRemoveOptions,
+  ) {
+    if (busyRef.current) return;
+    const blocksActiveWorkspace = removesActiveWorktree(
+      target.task.project.key,
+      target.worktree.id,
+      currentOwner(),
+    );
     busyRef.current = true;
     setBusy(true);
+    if (blocksActiveWorkspace) setDeletingActiveOwner(true);
     try {
-      await removeWorktreeAfterDelete(
-        confirmation.task,
-        confirmation.worktree,
-        options,
-        confirmation.attempt + 1,
-      );
+      await removeWorktreeAfterDelete(target.task, target.worktree, options, target.attempt + 1);
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setDeletingActiveOwner(false);
     }
   }
 
-  async function item(kind: 'archiveTask' | 'deleteTask', task: TaskCard) {
-    const execute = async () => {
-      const action = { kind, task } as const;
-      if (requiresStop(action) || (kind === 'deleteTask' && canOfferWorktreeRemoval(task)))
-        setConfirmation(action);
-      else await run(action, false);
+  function retryWorktreeRemoval(options: WorktreeRemoveOptions) {
+    if (busyRef.current || confirmation?.kind !== 'worktreeRemovalFailed') return;
+    const target = confirmation;
+    const dispatch = () => {
+      void executeWorktreeRetry(target, options);
     };
-    // Prompt for unsaved edits before permanent deletion runs or tears down local previews.
-    if (kind === 'deleteTask' && hasDirty()) {
+    if (
+      removesActiveWorktree(target.task.project.key, target.worktree.id, currentOwner()) &&
+      hasDirty()
+    ) {
+      confirmNavigation(dispatch);
+      return;
+    }
+    dispatch();
+  }
+
+  async function item(
+    kind: 'archiveTask' | typeof PERMANENT_DELETE_KIND.deleteTask,
+    task: TaskCard,
+  ) {
+    const action = { kind, task } as const;
+    // Defer dirty confirmation to the modal's final confirm when a second confirmation dialog is required.
+    if (
+      requiresStop(action) ||
+      (kind === PERMANENT_DELETE_KIND.deleteTask && canOfferWorktreeRemoval(task))
+    ) {
+      setConfirmation(action);
+      return;
+    }
+    if (
+      action.kind === PERMANENT_DELETE_KIND.deleteTask &&
+      affectsActiveOwner({ kind: PERMANENT_DELETE_KIND.deleteTask, task }, currentOwner()) &&
+      hasDirty()
+    ) {
       confirmNavigation(() => {
-        void execute();
+        void run(action, false);
       });
       return;
     }
-    await execute();
+    await run(action, false);
   }
 
   async function projectAction(
@@ -622,55 +810,73 @@ export function useTaskLifecycle({
     project: LifecycleProject,
     scope: ProjectDeleteScope = 'all',
   ) {
-    const execute = async () => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      let summary: ProjectSummary;
-      try {
-        summary = await client.fetchQuery(projectSummaryQuery(project.key));
-      } catch (error) {
-        report(error);
-        return;
-      } finally {
-        busyRef.current = false;
-      }
-      if (kind === 'deleteProject' && scope === 'all' && summary.managed_worktrees_count > 0) {
-        report(new Error(managedWorktreesBlock(summary.managed_worktrees_count)));
-        return;
-      }
-      const counts =
-        scope === 'all'
-          ? summary
-          : { running_chats: 0, active_subagents: 0, external_active_sessions: 0 };
-      const action = { kind, summary, scope, counts } as const;
-      if (kind === 'archiveProject' && !requiresStop(action)) await run(action, false);
-      else setConfirmation(action);
-    };
-    // Prompt for unsaved edits before initiating permanent project deletion.
-    if (kind === 'deleteProject' && hasDirty()) {
-      confirmNavigation(() => {
-        void execute();
-      });
+    if (busyRef.current) return;
+    busyRef.current = true;
+    let summary: ProjectSummary;
+    try {
+      summary = await client.fetchQuery(projectSummaryQuery(project.key));
+    } catch (error) {
+      report(error);
+      return;
+    } finally {
+      busyRef.current = false;
+    }
+    if (kind === 'deleteProject' && scope === 'all' && summary.managed_worktrees_count > 0) {
+      report(new Error(managedWorktreesBlock(summary.managed_worktrees_count)));
       return;
     }
-    await execute();
+    const counts =
+      scope === 'all'
+        ? summary
+        : { running_chats: 0, active_subagents: 0, external_active_sessions: 0 };
+    const action = { kind, summary, scope, counts } as const;
+    if (kind === 'archiveProject' && !requiresStop(action)) await run(action, false);
+    else setConfirmation(action);
   }
 
   function empty(scope: EmptyArchiveScope) {
-    const openConfirmation = () =>
+    const capturedScopeKey = latest.current.projectGroupScopeKey;
+    const openConfirmation = () => {
+      // Drop delayed Empty archive confirmation when the committed group scope changed while prompting.
+      if (latest.current.projectGroupScopeKey !== capturedScopeKey) return;
       setConfirmation({
-        kind: 'empty',
+        kind: PERMANENT_DELETE_KIND.empty,
         count: scope.count,
         groups: [...scope.groups],
         fullScopeLabel: scope.fullScopeLabel,
         fingerprint: scope.fingerprint,
+        scopeKey: capturedScopeKey,
       });
-    // Prompt for unsaved edits before opening archive deletion confirmation.
-    if (hasDirty()) {
+    };
+    if (affectsActiveOwner({ kind: PERMANENT_DELETE_KIND.empty }, currentOwner()) && hasDirty()) {
       confirmNavigation(openConfirmation);
       return;
     }
     openConfirmation();
+  }
+
+  /** Confirms the active lifecycle modal, checking dirty edits right before permanent deletion runs. */
+  function confirm(worktreeOptions?: WorktreeRemoveOptions) {
+    if (!confirmation || busyRef.current) return;
+    const dispatch = () => {
+      if (
+        confirmation.kind === PERMANENT_DELETE_KIND.empty &&
+        confirmation.scopeKey !== latest.current.projectGroupScopeKey
+      ) {
+        setConfirmation(undefined);
+        return;
+      }
+      void run(confirmation, requiresStop(confirmation), worktreeOptions);
+    };
+    if (
+      isPermanentDelete(confirmation) &&
+      affectsActiveOwner(confirmation, currentOwner(), worktreeOptions) &&
+      hasDirty()
+    ) {
+      confirmNavigation(dispatch);
+      return;
+    }
+    dispatch();
   }
 
   // Row menus retain their handlers across inventory-neutral updates without retaining old state.
@@ -682,8 +888,7 @@ export function useTaskLifecycle({
     redirectRemoved,
     refresh,
     requestActivation,
-    run,
-    confirmation,
+    confirm,
     retryWorktreeRemoval,
   };
   const actionsRef = useRef(handlers);
@@ -704,10 +909,8 @@ export function useTaskLifecycle({
       cancel: () => {
         if (!busyRef.current) setConfirmation(undefined);
       },
-      confirm: (worktreeOptions?: WorktreeRemoveOptions) => {
-        const { confirmation, run } = actionsRef.current;
-        if (confirmation) void run(confirmation, requiresStop(confirmation), worktreeOptions);
-      },
+      confirm: (worktreeOptions?: WorktreeRemoveOptions) =>
+        actionsRef.current.confirm(worktreeOptions),
       retryWorktreeRemoval: (options: WorktreeRemoveOptions) =>
         actionsRef.current.retryWorktreeRemoval(options),
     }),
@@ -718,10 +921,11 @@ export function useTaskLifecycle({
     () => ({
       confirmation,
       busy,
+      deletingActiveOwner,
       ...actions,
       focus: activate === 'focus' ? clearRequest : undefined,
       rename: activate === 'rename' ? clearRequest : undefined,
     }),
-    [confirmation, busy, activate, clearRequest, actions],
+    [confirmation, busy, deletingActiveOwner, activate, clearRequest, actions],
   );
 }

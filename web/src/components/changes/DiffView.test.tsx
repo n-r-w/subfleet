@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,35 @@ const oldContent =
 const newContent =
   'line 1\r\nline 2\r\nline 3\r\nline 4\r\nline 5\r\nnew middle\r\nline 7\r\nline 8\r\nline 9\r\nline 10\r\n';
 
+/** Locates the currently mounted editable working-tree pane in DiffView. */
+function getEditableDiffTextbox(): HTMLElement {
+  const textbox = document.querySelector<HTMLElement>(
+    '.sf-diff-surface[data-editable="true"] .cm-merge-b .cm-content[contenteditable="true"]',
+  );
+  if (!textbox) throw new Error('Expected editable working-tree pane');
+  return textbox;
+}
+
+/** Replaces target text in the mounted editable working-tree CodeMirror editor via a real transaction. */
+function replaceEditableDiffText(target: string, replacement: string) {
+  const textbox = getEditableDiffTextbox();
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error('Expected mounted CodeMirror EditorView');
+  const doc = view.state.doc.toString();
+  const from = doc.indexOf(target);
+  if (from < 0) throw new Error(`Expected "${target}" in diff editor document`);
+  act(() => {
+    view.dispatch({ changes: { from, to: from + target.length, insert: replacement } });
+  });
+}
+
+/** Asserts that an Ant Design button exposes its disabled pending state and loading spinner semantically. */
+function expectPendingButton(button: HTMLElement) {
+  expect(button).toBeInTheDocument();
+  expect(button).toBeDisabled();
+  expect(within(button).getByRole('img', { name: 'loading' })).toBeInTheDocument();
+}
+
 /** Starts a standalone DiffViewerPage with controllable daemon responses. */
 function openDiff({
   combined = false,
@@ -21,6 +51,7 @@ function openDiff({
   sections: customSections,
   onSave,
   onDiff,
+  onChanges,
 }: {
   combined?: boolean;
   historical?: boolean;
@@ -30,6 +61,11 @@ function openDiff({
   sections?: WebDiffSection[];
   onSave?: (body: Record<string, unknown>) => Response | Promise<Response>;
   onDiff?: (callIndex: number, defaultResponse: () => Response) => Response | Promise<Response>;
+  onChanges?: (
+    callIndex: number,
+    defaultResponse: () => Response,
+    signal?: AbortSignal | null,
+  ) => Response | Promise<Response>;
 } = {}) {
   localStorage.clear();
   const files = [filePath, 'b.ts'].map((path) => ({
@@ -85,6 +121,7 @@ function openDiff({
     demand: undefined as MonitorDemand | undefined,
   };
   let diffCalls = 0;
+  let changesCalls = 0;
   const request = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
     if (url.pathname.endsWith('/monitor/demand')) {
@@ -101,20 +138,24 @@ function openDiff({
       });
     }
     if (url.pathname.endsWith('/changes')) {
-      return Response.json({
-        root: '/repo',
-        branch: 'main',
-        files: state.files,
-        selected_commit: historical
-          ? {
-              oid: 'abc1234567890',
-              short_oid: 'abc1234',
-              subject: 'Historical change',
-              files: [{ path: filePath, status: 'M', preview: 'text' }],
-            }
-          : undefined,
-        workspaces: [],
-      });
+      changesCalls += 1;
+      const makeDefault = () =>
+        Response.json({
+          root: '/repo',
+          branch: 'main',
+          files: state.files,
+          selected_commit: historical
+            ? {
+                oid: 'abc1234567890',
+                short_oid: 'abc1234',
+                subject: 'Historical change',
+                files: [{ path: filePath, status: 'M', preview: 'text' }],
+              }
+            : undefined,
+          workspaces: [],
+        });
+      if (onChanges) return onChanges(changesCalls, makeDefault, init?.signal);
+      return makeDefault();
     }
     if (url.pathname.endsWith('/diff/file') && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -538,18 +579,12 @@ describe('DiffView', () => {
     // Act: trigger Reload diff twice rapidly while the fresh diff request stays pending.
     fireEvent.click(reloadDiffButton);
     fireEvent.click(reloadDiffButton);
-    await waitFor(() => expect(diffCalls).toBeGreaterThanOrEqual(2));
-    // Give React effects a turn to run so any overlapping observed query would have started.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await waitFor(() => expect(diffCalls).toBe(2));
 
-    // Assert only one GET was issued, Reload diff locked with stable loading, and draft remained intact.
-    expect(reloadDiffButton).toBeDisabled();
-    expect(reloadDiffButton).toHaveClass('sf-stable-loading');
-    expect(reloadDiffButton).toHaveClass('ant-btn-loading');
+    // Assert only one GET was issued, Reload diff locked with a loading indicator, and draft remained intact.
+    await waitFor(() => expectPendingButton(reloadDiffButton));
     expect(diffCalls).toBe(2);
-    expect(editableTextbox.textContent).toContain('pending reload draft');
+    expect(getEditableDiffTextbox().textContent).toContain('pending reload draft');
 
     // Act: resolve the single reload GET with updated disk bytes.
     await act(async () => {
@@ -570,7 +605,9 @@ describe('DiffView', () => {
     });
 
     // Assert the draft was replaced with the authoritative disk content and no extra GET fired.
-    await waitFor(() => expect(editableTextbox.textContent).toContain('authoritative disk line'));
+    await waitFor(() =>
+      expect(getEditableDiffTextbox().textContent).toContain('authoritative disk line'),
+    );
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(diffCalls).toBe(2);
   });
@@ -655,5 +692,296 @@ describe('DiffView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
     expect(await screen.findByText('task not found')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  // Edits typed while a Reload diff GET is in flight are preserved as dirty instead of being replaced or discarded.
+  it('preserves edits typed while Reload diff is pending when disk content updates or section vanishes', async () => {
+    // Arrange a diff whose Save hits 409 conflict and whose subsequent Reload diff GETs stay pending until released.
+    let resolveReload!: (response: Response) => void;
+    let diffCalls = 0;
+    const { state } = openDiff({
+      onSave: () =>
+        Response.json(
+          { code: 'conflict', error: 'file changed on disk before save', current_hash: 'disk-h2' },
+          { status: 409 },
+        ),
+      onDiff: (callIndex, makeDefault) => {
+        diffCalls = callIndex;
+        if (callIndex >= 2) {
+          return new Promise<Response>((resolve) => {
+            resolveReload = resolve;
+          });
+        }
+        return makeDefault();
+      },
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.sf-diff-surface[data-editable="true"]')).not.toBeNull(),
+    );
+    replaceEditableDiffText('new middle', 'initial conflicted draft');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const reloadButton = await screen.findByRole('button', { name: 'Reload diff' });
+
+    // Act: click Reload diff, type newer text while pending, then resolve with different disk content.
+    fireEvent.click(reloadButton);
+    await waitFor(() => expect(diffCalls).toBe(2));
+    await waitFor(() => expectPendingButton(reloadButton));
+    replaceEditableDiffText('initial conflicted draft', 'typed during reload diff');
+    expect(getEditableDiffTextbox().textContent).toContain('typed during reload diff');
+
+    await act(async () => {
+      resolveReload(
+        Response.json({
+          file: state.files[0],
+          sections: state.sections.map((section) =>
+            section.section === 'unstaged'
+              ? {
+                  ...section,
+                  new_content: newContent.replace('new middle', 'disk replacement'),
+                  content_hash: 'disk-h3',
+                }
+              : section,
+          ),
+        }),
+      );
+    });
+    await waitFor(() => expect(reloadButton).not.toBeDisabled());
+
+    // Assert newer user text stayed intact and dirty in the mounted editor rather than being overwritten.
+    expect(getEditableDiffTextbox().textContent).toContain('typed during reload diff');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+
+    // Act: click Reload diff again, type again while pending, and resolve with a vanished editable section.
+    fireEvent.click(reloadButton);
+    await waitFor(() => expect(diffCalls).toBe(3));
+    await waitFor(() => expectPendingButton(reloadButton));
+    replaceEditableDiffText('typed during reload diff', 'typed before section vanished');
+    expect(getEditableDiffTextbox().textContent).toContain('typed before section vanished');
+
+    await act(async () => {
+      resolveReload(
+        Response.json({
+          file: state.files[0],
+          sections: [
+            {
+              section: 'staged',
+              kind: 'text',
+              editable: false,
+              old_name: 'a.ts',
+              new_name: 'a.ts',
+              old_content: oldContent,
+              new_content: newContent,
+            },
+          ],
+        }),
+      );
+    });
+    await waitFor(() => expect(reloadButton).not.toBeDisabled());
+
+    // Assert newer user text was not discarded when the editable section vanished during reload.
+    expect(getEditableDiffTextbox().textContent).toContain('typed before section vanished');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+  });
+
+  // Retry save, Overwrite with my changes, and Diff reload-error retry stay mounted, disabled, and spinning while pending.
+  it('keeps Retry save, Overwrite with my changes, and reload-error Reload diff mounted and spinning while pending', async () => {
+    // Arrange a diff with deferred PUTs and a failing then pending Reload diff GET.
+    let putCount = 0;
+    let resolveRetrySave!: (response: Response) => void;
+    let resolveOverwrite!: (response: Response) => void;
+    let resolveReloadRetry!: (response: Response) => void;
+    let reloadMode: 'initial' | 'fail' | 'pending' = 'initial';
+    let pendingReloadFetches = 0;
+    openDiff({
+      onSave: () => {
+        putCount += 1;
+        if (putCount === 1) {
+          return Response.json(
+            { code: 'permission_denied', error: 'file is read-only' },
+            { status: 403 },
+          );
+        }
+        if (putCount === 2) {
+          return new Promise<Response>((resolve) => {
+            resolveRetrySave = resolve;
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveOverwrite = resolve;
+        });
+      },
+      onDiff: (_callIndex, makeDefault) => {
+        if (reloadMode === 'fail') {
+          return Response.json({ error: 'temporary diff failure' }, { status: 500 });
+        }
+        if (reloadMode === 'pending') {
+          pendingReloadFetches += 1;
+          return new Promise<Response>((resolve) => {
+            resolveReloadRetry = resolve;
+          });
+        }
+        return makeDefault();
+      },
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.sf-diff-surface[data-editable="true"]')).not.toBeNull(),
+    );
+    replaceEditableDiffText('new middle', 'retry spinner draft');
+
+    // Act: trigger initial 403 save failure, then click Retry save while pending.
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const retrySaveButton = await screen.findByRole('button', { name: 'Retry save' });
+    fireEvent.click(retrySaveButton);
+
+    // Assert Retry save stays mounted, disabled, and spinning while pending.
+    await waitFor(() => expectPendingButton(retrySaveButton));
+
+    // Act: resolve Retry save with 409 conflict, fail Reload diff once, then retry Reload diff from error banner.
+    await act(async () => {
+      resolveRetrySave(
+        Response.json(
+          { code: 'conflict', error: 'file changed on disk', current_hash: 'disk-h2' },
+          { status: 409 },
+        ),
+      );
+    });
+    reloadMode = 'fail';
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload diff' }));
+    const errorMessage = await screen.findByText('temporary diff failure');
+    const errorBanner = errorMessage.closest<HTMLElement>('[role="alert"]');
+    if (!errorBanner) throw new Error('Expected reload error alert');
+    const errorReloadButton = within(errorBanner).getByRole('button', { name: 'Reload diff' });
+    await waitFor(() => expect(errorReloadButton).not.toBeDisabled());
+    reloadMode = 'pending';
+    fireEvent.click(errorReloadButton);
+    fireEvent.click(errorReloadButton);
+
+    // Assert the reload error alert and its Reload diff button stay mounted, disabled, and spinning while pending.
+    await waitFor(() => expectPendingButton(errorReloadButton));
+    expect(within(errorBanner).getByText('temporary diff failure')).toBeInTheDocument();
+    expect(pendingReloadFetches).toBe(1);
+
+    // Act: settle the reload retry with another error, then click Overwrite with my changes while pending.
+    await act(async () => {
+      resolveReloadRetry(Response.json({ error: 'second reload error' }, { status: 500 }));
+    });
+    expect(await screen.findByText('second reload error')).toBeVisible();
+
+    const overwriteButton = screen.getByRole('button', { name: 'Overwrite with my changes' });
+    fireEvent.click(overwriteButton);
+
+    // Assert Overwrite stays mounted, disabled, and spinning while the overwrite PUT is pending.
+    await waitFor(() => expectPendingButton(overwriteButton));
+
+    // Act: resolve overwrite cleanly.
+    await act(async () => {
+      resolveOverwrite(Response.json({ content_hash: 'hash-overwritten', size: 120 }));
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Overwrite with my changes' })).toBeNull(),
+    );
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(getEditableDiffTextbox().textContent).toContain('retry spinner draft');
+  });
+
+  // Manual Refresh diff errors while dirty surface an inline alert alongside the mounted draft editor.
+  it('surfaces an inline alert without hiding the draft when manual Refresh diff fails while dirty', async () => {
+    // Arrange a dirty working-tree diff whose subsequent /changes refresh fails with HTTP 500, then recovers.
+    let failRefresh = false;
+    openDiff({
+      onChanges: (_callIndex, makeDefault) => {
+        if (failRefresh) {
+          return Response.json({ error: 'git status failed on disk' }, { status: 500 });
+        }
+        return makeDefault();
+      },
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.sf-diff-surface[data-editable="true"]')).not.toBeNull(),
+    );
+    replaceEditableDiffText('new middle', 'dirty draft during refresh failure');
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeVisible();
+
+    // Act: trigger manual Refresh diff while the backend returns HTTP 500.
+    failRefresh = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+
+    // Assert both the draft editor and an inline alert with the failure diagnostic are visible.
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('git status failed on disk')).toBeVisible();
+    expect(getEditableDiffTextbox().textContent).toContain('dirty draft during refresh failure');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+
+    // Act: recover on a subsequent manual Refresh diff.
+    failRefresh = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh diff' }));
+
+    // Assert the error alert clears while the user's unsaved draft stays intact.
+    await waitFor(() => expect(screen.queryByText('git status failed on disk')).toBeNull());
+    expect(getEditableDiffTextbox().textContent).toContain('dirty draft during refresh failure');
+  });
+
+  // Repeated clicks on CoverageNotice Retry during a pending checkout read do not cancel and restart the fetch.
+  it('joins an in-flight checkout read instead of canceling it on repeated CoverageNotice Retry clicks', async () => {
+    // Arrange a loaded diff with partial monitor coverage and a deferred second /changes fetch.
+    StubEventSource.instances = [];
+    vi.stubGlobal('EventSource', StubEventSource);
+    let resolvePendingChanges!: (response: Response) => void;
+    let secondFetchAborted = false;
+    let changesFetchCount = 0;
+    const { state } = openDiff({
+      onChanges: (callIndex, makeDefault, signal) => {
+        changesFetchCount = callIndex;
+        if (callIndex === 2) {
+          signal?.addEventListener('abort', () => {
+            secondFetchAborted = true;
+          });
+          return new Promise<Response>((resolve) => {
+            resolvePendingChanges = resolve;
+          });
+        }
+        return makeDefault();
+      },
+    });
+    await waitFor(() =>
+      expect(document.querySelector('.sf-diff-surface[data-editable="true"]')).not.toBeNull(),
+    );
+    const stream = StubEventSource.instances.at(-1);
+    if (!stream) throw new Error('Expected live monitor stream');
+    act(() => stream.emitEvent('monitor_ready', { connection_id: 'conn-1' }));
+    await waitFor(() =>
+      expect(state.demand?.interests.some((item) => item.kind === 'git')).toBe(true),
+    );
+    const gitInterest = state.demand?.interests.find((item) => item.kind === 'git');
+    if (!gitInterest || !state.demand) throw new Error('Expected git monitor interest');
+    act(() =>
+      stream.emitEvent('monitor_update', {
+        revision: state.demand?.revision,
+        items: [{ key: gitInterest.key, state: 'partial', message: 'watcher limit reached' }],
+      }),
+    );
+    const coverageRetry = await screen.findByRole('button', { name: 'Retry' });
+
+    // Act: click CoverageNotice Retry twice while the /changes refetch stays pending, then settle it.
+    fireEvent.click(coverageRetry);
+    await waitFor(() => expect(changesFetchCount).toBe(2));
+    fireEvent.click(coverageRetry);
+    expect(secondFetchAborted).toBe(false);
+    expect(changesFetchCount).toBe(2);
+
+    await act(async () => {
+      resolvePendingChanges(
+        Response.json({
+          root: '/repo',
+          branch: 'main',
+          files: state.files,
+          workspaces: [],
+        }),
+      );
+    });
+
+    // Assert the single refetch completed without aborting or issuing a third request.
+    expect(secondFetchAborted).toBe(false);
+    expect(changesFetchCount).toBe(2);
   });
 });

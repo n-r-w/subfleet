@@ -430,6 +430,22 @@ function SelectedDiff({
   const lastEditableUpdateRef = useRef<number>(0);
   const lastVanishedUpdateRef = useRef<number>(0);
 
+  /** Reconciles an incoming editable section against the buffer and updates its pinned baseline when changed. */
+  const reconcileEditableSection = useCallback(
+    (section: WebDiffSection) => {
+      const outcome = buffer.reconcileDiskSnapshot(
+        section.new_content ?? '',
+        section.content_hash ?? '',
+      );
+      setPinnedEditableSection((previous) =>
+        outcome !== 'dirty-conflict' || section.old_content !== previous?.old_content
+          ? section
+          : previous,
+      );
+    },
+    [buffer.reconcileDiskSnapshot],
+  );
+
   // Sync working-tree editable buffer strictly from verified current-generation responses while preserving dirty drafts.
   useLayoutEffect(() => {
     if (lost) {
@@ -449,14 +465,7 @@ function SelectedDiff({
       }
       if (patch.dataUpdatedAt !== lastEditableUpdateRef.current) {
         lastEditableUpdateRef.current = patch.dataUpdatedAt;
-        const outcome = buffer.reconcileDiskSnapshot(raw, hash);
-        // Update baseline section metadata (e.g. old_content after index change) cleanly.
-        if (
-          outcome !== 'dirty-conflict' ||
-          liveEditableSection.old_content !== pinnedEditableSection?.old_content
-        ) {
-          setPinnedEditableSection(liveEditableSection);
-        }
+        reconcileEditableSection(liveEditableSection);
       }
       return;
     }
@@ -492,10 +501,9 @@ function SelectedDiff({
     dataUpdatedAt,
     patch.dataUpdatedAt,
     buffer.reloadFromDisk,
-    buffer.reconcileDiskSnapshot,
+    reconcileEditableSection,
     buffer.markExternallyChanged,
     buffer.isDirty,
-    pinnedEditableSection?.old_content,
   ]);
 
   const activeEditableSection = lost
@@ -539,7 +547,7 @@ function SelectedDiff({
 
   const refreshDiff = useCallback(async () => {
     setBinding(undefined);
-    await refetch();
+    await refetch({ cancelRefetch: false });
   }, [refetch]);
 
   // When undo or Discard returns to clean after an unresolved conflict/vanished divergence, sync with disk.
@@ -606,9 +614,9 @@ function SelectedDiff({
 
   const handleReloadDiff = useCallback(async () => {
     if (reloadingDiffRef.current || buffer.state.saving) return;
+    const docAtStart = buffer.getCurrentDoc();
     reloadingDiffRef.current = true;
     setReloadingDiff(true);
-    setReloadError(undefined);
     const priorGeneration = dataUpdatedAt;
     try {
       setBinding(undefined);
@@ -623,11 +631,19 @@ function SelectedDiff({
         checkoutResult.data.root !== root ||
         (checkoutResult.data.restricted && !listedFiles(checkoutResult.data).some(selectedFile))
       ) {
+        setReloadError(undefined);
         setBinding('lost');
         return;
       }
       const stillPresent = listedFiles(checkoutResult.data).some(selectedFile);
       if (!stillPresent) {
+        setReloadError(undefined);
+        // Keep edits typed after reload started rather than discarding them when the file disappears from Changes.
+        if (!buffer.getCurrentDoc().eq(docAtStart)) {
+          lastVanishedUpdateRef.current = checkoutResult.dataUpdatedAt;
+          buffer.markExternallyChanged();
+          return;
+        }
         buffer.discard();
         initializedEditableRef.current = false;
         setPinnedEditableSection(undefined);
@@ -642,15 +658,25 @@ function SelectedDiff({
         staleTime: freshGeneration !== priorGeneration ? Infinity : 0,
         retry: false,
       });
+      setReloadError(undefined);
       setRetained(freshDiff);
       setGeneration(freshGeneration);
       const nextEditable = freshDiff.sections.find((s) => s.kind === 'text' && s.editable);
+      const editedDuringReload = !buffer.getCurrentDoc().eq(docAtStart);
       if (nextEditable) {
         initializedEditableRef.current = true;
         lastEditableUpdateRef.current =
           client.getQueryState(freshKey)?.dataUpdatedAt ?? freshGeneration;
-        setPinnedEditableSection(nextEditable);
-        buffer.reloadFromDisk(nextEditable.new_content ?? '', nextEditable.content_hash ?? '');
+        if (editedDuringReload) {
+          reconcileEditableSection(nextEditable);
+        } else {
+          setPinnedEditableSection(nextEditable);
+          buffer.reloadFromDisk(nextEditable.new_content ?? '', nextEditable.content_hash ?? '');
+        }
+      } else if (editedDuringReload) {
+        lastEditableUpdateRef.current =
+          client.getQueryState(freshKey)?.dataUpdatedAt ?? freshGeneration;
+        buffer.markExternallyChanged();
       } else {
         buffer.discard();
         initializedEditableRef.current = false;
@@ -658,6 +684,7 @@ function SelectedDiff({
       }
     } catch (error) {
       if (isSaveAccessLoss(error)) {
+        setReloadError(undefined);
         setSaveLostError(error);
       } else {
         setReloadError(error instanceof Error ? error.message : String(error));
@@ -667,6 +694,9 @@ function SelectedDiff({
       setReloadingDiff(false);
     }
   }, [
+    buffer.getCurrentDoc,
+    buffer.markExternallyChanged,
+    reconcileEditableSection,
     buffer.state.saving,
     buffer.discard,
     buffer.reloadFromDisk,
@@ -707,10 +737,19 @@ function SelectedDiff({
       (!data ||
         isPlaceholderData ||
         (present && (patch.isFetching || generation !== dataUpdatedAt))));
+  // Keep an active dirty working-tree editor and its inline recovery banners visible across transient reload failures.
+  const retainedDirtyOnError = Boolean(!lost && activeEditableSection && buffer.dirty);
+  const retainedReadError = retainedDirtyOnError ? (checkoutError ?? patchError) : undefined;
+  const retainedReadErrorMessage =
+    retainedReadError instanceof Error
+      ? retainedReadError.message
+      : retainedReadError
+        ? String(retainedReadError)
+        : undefined;
   const problem =
     lost ||
-    checkoutError ||
-    (vanished || pending
+    (retainedDirtyOnError ? undefined : checkoutError) ||
+    (vanished || pending || retainedDirtyOnError
       ? undefined
       : (patchError ??
         (historyError ? Error(historyError) : !live ? Error(unavailable) : undefined)));
@@ -1105,7 +1144,7 @@ function SelectedDiff({
           interest.project_key === owner.project_key &&
           interest.worktree_id === owner.worktree_id
         }
-        refresh={() => void refreshDiff()}
+        refresh={handleRefresh}
       />
       <div className="sf-scroll sf-diff-body" ref={body}>
         {pending && <Spin />}
@@ -1148,6 +1187,14 @@ function SelectedDiff({
                   >
                     {displayLabels.reloadDiff}
                   </Button>
+                </div>
+              </div>
+            )}
+            {!reloadError && retainedReadErrorMessage && (
+              <div className="sf-editor-banner" data-tone="error" role="alert">
+                <div className="sf-editor-banner-main">
+                  <WarningOutlined aria-hidden />
+                  <span>{retainedReadErrorMessage}</span>
                 </div>
               </div>
             )}

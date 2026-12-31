@@ -109,14 +109,17 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
 
   const isDirty = useCallback(() => !stateRef.current.currentDoc.eq(stateRef.current.savedDoc), []);
 
+  /** Returns the latest committed logical LF document snapshot synchronously. */
+  const getCurrentDoc = useCallback(() => stateRef.current.currentDoc, []);
+
   /** Updates currentDoc directly from an immutable CodeMirror Text instance without string flattening. */
   const applyDocChange = useCallback(
     (nextDoc: Text) => {
       commit((previous) => {
         if (previous.currentDoc.eq(nextDoc)) return previous;
-        // When undo returns the buffer to savedDoc, clear stale conflicts and apply any deferred disk snapshot.
+        // When undo returns the buffer to savedDoc while idle, clear stale conflicts and apply any deferred disk snapshot.
         if (nextDoc.eq(previous.savedDoc)) {
-          if (previous.pendingDiskSnapshot) {
+          if (!previous.saving && previous.pendingDiskSnapshot) {
             return applyCleanSnapshot(
               previous,
               previous.pendingDiskSnapshot.rawText,
@@ -126,15 +129,16 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
           return {
             ...previous,
             currentDoc: nextDoc,
-            saveError: undefined,
-            conflict: undefined,
+            saveError: previous.saving ? previous.saveError : undefined,
+            conflict: previous.saving ? previous.conflict : undefined,
             externalNotice: undefined,
           };
         }
         return {
           ...previous,
           currentDoc: nextDoc,
-          saveError: undefined,
+          // Keep the pending retry banner mounted while a retry save is still in flight.
+          saveError: previous.saving ? previous.saveError : undefined,
         };
       });
     },
@@ -171,8 +175,6 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
       commit((previous) => ({
         ...previous,
         saving: true,
-        saveError: undefined,
-        conflict: undefined,
       }));
 
       try {
@@ -341,6 +343,7 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
     state,
     dirty,
     isDirty,
+    getCurrentDoc,
     applyDocChange,
     serializeCurrent,
     submitSave,

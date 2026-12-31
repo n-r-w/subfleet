@@ -97,17 +97,19 @@ export function EditorNotices({
             <WarningOutlined aria-hidden />
             <span>{saveError}</span>
           </div>
-          <div className="sf-editor-banner-actions">
-            <Button
-              size="small"
-              className="sf-stable-loading"
-              disabled={saving || reloading}
-              loading={saving}
-              onClick={() => onSave()}
-            >
-              {COMMON_NOTICE_LABELS.retrySave}
-            </Button>
-          </div>
+          {!conflict && (
+            <div className="sf-editor-banner-actions">
+              <Button
+                size="small"
+                className="sf-stable-loading"
+                disabled={saving || reloading}
+                loading={saving}
+                onClick={() => onSave()}
+              >
+                {COMMON_NOTICE_LABELS.retrySave}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {externalNotice === 'changed' && !conflict && (
