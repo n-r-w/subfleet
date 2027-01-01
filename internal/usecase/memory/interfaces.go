@@ -30,6 +30,9 @@ type IndexStore interface {
 	// LoadBlockPassages returns ordered sibling passages for one representative ID per selected block.
 	LoadBlockPassages(ctx context.Context, ids []int64) (map[int64][]string, error)
 	SearchFTS(ctx context.Context, query FTSQuery) ([]LexicalMatch, error)
+	// ScanLiteralCandidates visits possible folded matches by descending creation time then ID.
+	// Returning false or an error stops the scan. The visitor must not reenter the store.
+	ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) (bool, error)) error
 	ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error
 	LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error)
 	// NextUnembeddedBatch returns up to limit unembedded prose chunks belonging to the newest pending managed root.
@@ -130,6 +133,22 @@ type Chunk struct {
 	CreatedAt       time.Time        // Time of the source row or block.
 	Text            string           // Sanitized verbatim text.
 	ContentHash     string           // Fingerprint of the text used to invalidate changed embeddings.
+}
+
+// ChunkCursor identifies the last visited candidate in recency order.
+type ChunkCursor struct {
+	CreatedAt time.Time // Source timestamp at millisecond precision.
+	ID        int64     // Tie breaker within the millisecond.
+}
+
+// LiteralQuery bounds candidate retrieval before exact verification.
+type LiteralQuery struct {
+	Conversations []Conversation         // Eligible conversation identities.
+	Blocks        memory.BlockSet        // Selected content categories.
+	Since         mo.Option[time.Time]   // Inclusive lower time bound.
+	Until         mo.Option[time.Time]   // Inclusive upper time bound.
+	Probe         string                 // Literal substring required by the caller.
+	Before        mo.Option[ChunkCursor] // Exclusive continuation position.
 }
 
 // ConversationChunks replaces the derived chunks for the complete affected turn range.

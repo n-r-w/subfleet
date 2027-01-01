@@ -245,6 +245,18 @@ func (s *Service) ActiveEmbeddingFingerprint(ctx context.Context) (string, error
 	return fingerprint, nil
 }
 
+// Only the newest-root lookup needs the global prose index; the batch seeks by root.
+const (
+	pendingFilter = `
+ LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
+ WHERE ` + proseKindClause + ` AND e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))`
+	pendingQuery = `SELECT ` + chunkColumns + ` FROM memory_chunks c` + pendingFilter + `
+ AND c.root_task_id = (
+ SELECT c.root_task_id FROM memory_chunks c INDEXED BY memory_chunks_embed_order` + pendingFilter + `
+ ORDER BY c.created_at_ms DESC, c.id DESC LIMIT 1)
+ ORDER BY c.created_at_ms DESC, c.id DESC LIMIT :limit`
+)
+
 // NextUnembeddedBatch picks the newest pending prose root and reads only its pending prose chunks.
 func (s *Service) NextUnembeddedBatch(
 	ctx context.Context,
@@ -264,17 +276,9 @@ func (s *Service) NextUnembeddedBatch(
 	if err != nil {
 		return nil, fmt.Errorf("encode skipped embedding chunk IDs: %w", err)
 	}
-	// Walk the partial prose recency index to pick the newest pending root before reading its batch.
-	const query = `WITH pending AS NOT MATERIALIZED (
- SELECT c.* FROM memory_chunks c
- LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.fingerprint = :fp
- WHERE ` + proseKindClause + ` AND e.chunk_id IS NULL AND c.id NOT IN (SELECT value FROM json_each(:skip))
- ) SELECT ` + chunkColumns + ` FROM pending c
- WHERE c.root_task_id = (SELECT root_task_id FROM pending ORDER BY created_at_ms DESC, id DESC LIMIT 1)
- ORDER BY c.created_at_ms DESC, c.id DESC LIMIT :limit`
 	rows, err := s.reader.QueryContext(
 		ctx,
-		query,
+		pendingQuery,
 		sql.Named("fp", fingerprint),
 		sql.Named("skip", string(skip)),
 		sql.Named("limit", limit),

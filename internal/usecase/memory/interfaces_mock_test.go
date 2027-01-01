@@ -203,6 +203,20 @@ func (mr *MockIndexStoreMockRecorder) SaveEmbeddings(ctx, fingerprint, vectors a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveEmbeddings", reflect.TypeOf((*MockIndexStore)(nil).SaveEmbeddings), ctx, fingerprint, vectors)
 }
 
+// ScanLiteralCandidates mocks base method.
+func (m *MockIndexStore) ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) (bool, error)) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ScanLiteralCandidates", ctx, query, visit)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ScanLiteralCandidates indicates an expected call of ScanLiteralCandidates.
+func (mr *MockIndexStoreMockRecorder) ScanLiteralCandidates(ctx, query, visit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ScanLiteralCandidates", reflect.TypeOf((*MockIndexStore)(nil).ScanLiteralCandidates), ctx, query, visit)
+}
+
 // ScanVectors mocks base method.
 func (m *MockIndexStore) ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error {
 	m.ctrl.T.Helper()
