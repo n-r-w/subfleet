@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { renderMarkdownDocument } from './render';
 
 describe('renderMarkdownDocument', () => {
+  // Formatted headings share a document-local namespace without global IDs.
+  it('disambiguates repeated heading slugs', () => {
+    // Arrange
+    const box = document.createElement('div');
+    // Act
+    box.innerHTML = renderMarkdownDocument('# **Read** This!\n## Read This\n### Read This').html;
+    // Assert
+    expect(
+      [...box.children].map((node) => [node.getAttribute('data-sf-heading'), node.id]),
+    ).toEqual([
+      ['read-this', ''],
+      ['read-this-1', ''],
+      ['read-this-2', ''],
+    ]);
+  });
+
   it('rewrites only granted destinations, preserving formatting and exact targets ahead of normalized variants', () => {
     const markdown =
       '[**report**](50%_report.md) [one](a%20b) [two](<c d>) [three](file:///a#L4-L8) [abs](/a) [exact](x%20y)';

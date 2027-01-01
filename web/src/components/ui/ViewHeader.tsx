@@ -239,7 +239,10 @@ export function ViewHeader({
   inert,
 }: ViewHeaderProps) {
   const end = onClose ? (
-    <IconButton label={closeLabel} icon={<CloseOutlined />} onClick={onClose} />
+    <>
+      {lifecycle}
+      <IconButton label={closeLabel} icon={<CloseOutlined />} onClick={onClose} />
+    </>
   ) : (
     lifecycle
   );

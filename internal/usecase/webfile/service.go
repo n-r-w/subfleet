@@ -178,7 +178,7 @@ func (s *Service) buildInspectView(
 	case web.PreviewHTML:
 		view.Size = int64(len(source.data))
 	case web.PreviewMarkdown:
-		view.FileLinks = s.documentLinks(key.origin, filepath.Dir(source.path), view.Text.OrEmpty())
+		view.FileLinks = s.documentLinks(key.origin, source.path, token, view.Text.OrEmpty())
 	case web.PreviewOversized:
 		view.PreviewLimitBytes = mo.Some(int64(maxTextPreviewBytes))
 	case web.PreviewText, web.PreviewImage, web.PreviewPDF, web.PreviewBinary:
@@ -188,10 +188,14 @@ func (s *Service) buildInspectView(
 }
 
 // documentLinks resolves local Markdown file references and issues bounded grants for allowed targets.
-func (s *Service) documentLinks(origin web.FileOrigin, dir, markdown string) []web.TranscriptFileLink {
+func (s *Service) documentLinks(origin web.FileOrigin, currentPath, currentToken, markdown string) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
-	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown), dir, s.homeDir) {
-		token := s.IssueGrant(origin, ref.Path)
+	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown), filepath.Dir(currentPath), s.homeDir) {
+		// Keep the opening scope for lexical self-links without probing symlink aliases.
+		token := currentToken
+		if ref.Path != currentPath || token == "" {
+			token = s.IssueGrant(origin, ref.Path)
+		}
 		if token == "" {
 			continue
 		}

@@ -1,5 +1,6 @@
 import { type RefObject, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isPlainClick } from '../components/fileviewer/linkText';
 import { EmbedView } from './EmbedView';
 import { embedAttribute, type MarkdownEmbed } from './embeds';
 import { type MarkdownOptions, renderMarkdownDocument } from './render';
@@ -12,6 +13,8 @@ interface MarkdownProps extends MarkdownOptions {
   className?: string;
   /** Root used by the owner for file navigation. */
   rootRef: RefObject<HTMLDivElement | null>;
+  /** File previews can navigate to a line or inclusive range in this document. */
+  onLineFragment?: (lineStart: number, lineEnd?: number) => void;
   /** Optional handler for the just-sanitized Markdown DOM. */
   onContent?: (root: HTMLElement) => void;
 }
@@ -64,6 +67,7 @@ export function Markdown({
   className,
   rootRef,
   onContent,
+  onLineFragment,
   fileLinks,
   allowAppRoutes,
   registeredBase,
@@ -72,6 +76,45 @@ export function Markdown({
     () => renderMarkdownDocument(text, { fileLinks, allowAppRoutes, registeredBase }),
     [text, fileLinks, allowAppRoutes, registeredBase],
   );
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const followFragment = (event: MouseEvent) => {
+      if (!isPlainClick(event) || !(event.target instanceof Element)) return;
+      const link = event.target.closest('a[href^="#"]');
+      if (!link || !root.contains(link)) return;
+
+      // Even missing or malformed anchors must not create unindexed history entries.
+      event.preventDefault();
+      let fragment: string;
+      try {
+        fragment = decodeURIComponent(link.getAttribute('href')?.slice(1) ?? '');
+      } catch {
+        return;
+      }
+      if (!fragment) return;
+      const line = /^L([1-9]\d*)(?:[-–—]L?([1-9]\d*))?$/.exec(fragment);
+      if (line && onLineFragment) {
+        onLineFragment(Number(line[1]), line[2] ? Number(line[2]) : undefined);
+        return;
+      }
+
+      // Compare literal attributes so arbitrary fragments never become selectors.
+      for (const target of root.querySelectorAll('[data-sf-heading], [id], [name]')) {
+        if (
+          target.getAttribute('data-sf-heading') === fragment ||
+          target.id === fragment ||
+          target.getAttribute('name') === fragment
+        ) {
+          target.scrollIntoView({ block: 'start' });
+          return;
+        }
+      }
+    };
+    root.addEventListener('click', followFragment);
+    return () => root.removeEventListener('click', followFragment);
+  }, [rootRef, onLineFragment]);
+
   const [slots, setSlots] = useState<Slot[]>([]);
   const previous = useRef<Slot[]>([]);
   const bind = useEffectEvent((root: HTMLElement) => onContent?.(root));

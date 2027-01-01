@@ -5,6 +5,51 @@ import { Markdown } from './Markdown';
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('Markdown fragments', () => {
+  // File previews own single line and range jumps, including escaped typography.
+  it.each([
+    ['L12', undefined],
+    ['L12-L20', 20],
+    ['L12%E2%80%9420', 20],
+  ] as const)('handles #%s without native navigation', (fragment, end) => {
+    // Arrange
+    const jump = vi.fn();
+    render(<Markdown rootRef={createRef()} text={`[jump](#${fragment})`} onLineFragment={jump} />);
+    // Act
+    const allowed = fireEvent.click(screen.getByRole('link'));
+    // Assert
+    expect(allowed).toBe(false);
+    expect(jump).toHaveBeenCalledWith(12, end);
+  });
+
+  // Repeated headings in different answers must not steal each other's jumps.
+  it('scrolls only the local heading', () => {
+    // Arrange
+    render(<Markdown rootRef={createRef()} text="# Overview" />);
+    const rootRef = createRef<HTMLDivElement>();
+    const { container } = render(
+      <Markdown rootRef={rootRef} text={'# Overview\n\n[read](#overview)'} />,
+    );
+    const heading = within(container).getByRole('heading');
+    heading.scrollIntoView = vi.fn();
+    // Act
+    const allowed = fireEvent.click(screen.getByRole('link'));
+    // Assert
+    expect(allowed).toBe(false);
+    expect(heading.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  });
+
+  // Transcript anchors stay local even without a matching heading or file callback.
+  it.each(['missing', 'L12', 'bad%'])('suppresses native navigation for #%s', (fragment) => {
+    // Arrange
+    render(<Markdown rootRef={createRef()} text={`[read](#${fragment})`} />);
+    // Act
+    const allowed = fireEvent.click(screen.getByRole('link'));
+    // Assert
+    expect(allowed).toBe(false);
+  });
+});
+
 describe('Markdown code blocks', () => {
   // Fenced and indented code blocks expose raw-code copy controls and keep literal text inert.
   it('renders fenced and indented code blocks with copy controls and optional language labels', async () => {
