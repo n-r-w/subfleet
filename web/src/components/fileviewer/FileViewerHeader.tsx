@@ -23,6 +23,7 @@ import {
   DirtyIndicatorDot,
 } from '../codeeditor/DirtyActions';
 import type { LineRange } from '../codeeditor/textFormat';
+import { createWordWrapOverflowItem, WordWrapButton } from '../codeeditor/WordWrapAction';
 import type { TouchReferences } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
@@ -161,6 +162,10 @@ interface HeaderProps {
   findTriggerRef?: Ref<HTMLButtonElement>;
   /** Opens or refocuses the in-file find bar. */
   onFindClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Whether soft line wrapping is currently enabled in source view. */
+  lineWrap?: boolean;
+  /** Toggles soft line wrapping; omitted outside source view to hide the control. */
+  onToggleWrap?: () => void;
 }
 
 export function formatSize(bytes: number) {
@@ -252,6 +257,8 @@ export function FileViewerHeader({
   findOpen = false,
   findTriggerRef,
   onFindClick,
+  lineWrap = true,
+  onToggleWrap,
 }: HeaderProps) {
   const { message, modal } = AntApp.useApp();
   const closeOverflow = useRef<(() => void) | null>(null);
@@ -296,11 +303,13 @@ export function FileViewerHeader({
     line: editorLine,
     onAction: () => closeOverflow.current?.(),
   });
+  const showWrap = Boolean(file && onToggleWrap);
   // Partition file tools by priority, dropping the size badge (Tier 2) before overflowing actions.
   const priorityActions: PriorityAction[] = [];
   if (file) {
     if (dirty && onDiscard) priorityActions.push({ key: 'discard', width: ICON_ACTION_WIDTH });
     if (editorMenu.item) priorityActions.push({ key: 'editor', width: COMPACT_EDITOR_WIDTH });
+    if (showWrap) priorityActions.push({ key: 'wrap', width: ICON_ACTION_WIDTH });
     if (copyable) priorityActions.push({ key: 'copy', width: ICON_ACTION_WIDTH });
     if (blameButton !== 'hidden') priorityActions.push({ key: 'blame', width: ICON_ACTION_WIDTH });
     if (frameMounted) priorityActions.push({ key: 'refresh', width: ICON_ACTION_WIDTH });
@@ -325,6 +334,7 @@ export function FileViewerHeader({
     file &&
       (findButton !== 'hidden' ||
         editorMenu.item ||
+        showWrap ||
         copyable ||
         blameButton !== 'hidden' ||
         hasModeToggle ||
@@ -382,6 +392,9 @@ export function FileViewerHeader({
       overflowItems.push(createDiscardOverflowItem({ saving, onDiscard, confirm: modal.confirm }));
     }
     if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
+    if (showWrap && onToggleWrap && overflowKeys.has('wrap')) {
+      overflowItems.push(createWordWrapOverflowItem({ wrapped: lineWrap, onToggle: onToggleWrap }));
+    }
     if (overflowKeys.has('blame') && blameButton !== 'hidden') {
       overflowItems.push(
         blameButton.kind === 'disabled'
@@ -535,6 +548,13 @@ export function FileViewerHeader({
               )}
               {!stale && !overflowKeys.has('editor') && (
                 <OpenInEditorButton absPath={file.path} isDir={false} line={editorLine} compact />
+              )}
+              {showWrap && onToggleWrap && !overflowKeys.has('wrap') && (
+                <WordWrapButton
+                  wrapped={lineWrap}
+                  className="sf-wrap-toggle"
+                  onToggle={onToggleWrap}
+                />
               )}
               {blameButton !== 'hidden' &&
                 !overflowKeys.has('blame') &&

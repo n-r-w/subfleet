@@ -27,6 +27,13 @@
   background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
 }
 
+/* Match DiffView's quiet pressed surface for display toggles such as Word wrap. */
+.sf-viewer-header
+  .sf-wrap-toggle.sf-icon-btn.ant-btn.ant-btn-text[aria-pressed="true"]:not(:disabled) {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+
 /* Reclaim header space without reducing the file tools' hit areas. */
 @container (max-width: 480px) {
   .sf-viewer-header :is(.sf-view-header-row, .sf-view-header-actions, .sf-view-header-group) {

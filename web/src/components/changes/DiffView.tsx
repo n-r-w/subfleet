@@ -51,6 +51,7 @@ import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { parseDiskText } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
+import { createWordWrapOverflowItem, WordWrapButton } from '../codeeditor/WordWrapAction';
 import { codeRevision, toCodePosition } from '../codenav/host';
 import type { CodeLocation } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
@@ -140,11 +141,6 @@ const sectionLabels: Record<WebDiffSection['section'], string> = {
 };
 /** Labels for the file-level display and working-tree editing controls. */
 const displayLabels = {
-  wrap: 'Word wrap',
-  wrapOn: 'Word wrap: on (switch to scroll)',
-  wrapOff: 'Word wrap: off (switch to wrap)',
-  disableWrap: 'Disable word wrap',
-  enableWrap: 'Enable word wrap',
   expand: 'Expand all unmodified lines',
   collapse: 'Collapse unmodified lines',
   refresh: 'Refresh diff',
@@ -162,23 +158,6 @@ const changeNavLabels = {
   nextTitle: 'Next change (Alt+F5)',
   none: 'No changes',
 };
-
-/** Distinguishes wrapping from text alignment in the display toolbar. */
-const wrapIcon = (
-  <svg
-    aria-hidden="true"
-    width="14"
-    height="14"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.45"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M2.5 4h11m-11 4h8.2a2.2 2.2 0 0 1 0 4.4H8.5m-6 0H6m4.1-1.6-1.9 1.6 1.9 1.6" />
-  </svg>
-);
 
 /** Arrows toggle between revealing and folding unchanged lines. */
 function contextIcon(expanded: boolean) {
@@ -1266,12 +1245,9 @@ function SelectedDiff({
   if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
   if (hasDisplayControls) {
     if (overflowKeys.has('wrap')) {
-      overflowItems.push({
-        key: 'wrap',
-        icon: wrapIcon,
-        label: overflow === 'wrap' ? displayLabels.disableWrap : displayLabels.enableWrap,
-        onClick: handleToggleWrap,
-      });
+      overflowItems.push(
+        createWordWrapOverflowItem({ wrapped: overflow === 'wrap', onToggle: handleToggleWrap }),
+      );
     }
     if (hasContextControl && overflowKeys.has('context')) {
       overflowItems.push({
@@ -1427,13 +1403,7 @@ function SelectedDiff({
                   />
                 )}
                 {showInlineWrap && (
-                  <IconButton
-                    icon={wrapIcon}
-                    label={displayLabels.wrap}
-                    title={overflow === 'wrap' ? displayLabels.wrapOn : displayLabels.wrapOff}
-                    aria-pressed={overflow === 'wrap'}
-                    onClick={handleToggleWrap}
-                  />
+                  <WordWrapButton wrapped={overflow === 'wrap'} onToggle={handleToggleWrap} />
                 )}
                 {showInlineContext && (
                   <IconButton

@@ -84,7 +84,7 @@ const previewSpinnerDelay = 150;
 interface BodyProps
   extends Pick<
     CodeSourceSurfaceProps,
-    'visitId' | 'savedPosition' | 'onDeparture' | 'onRevealApplied'
+    'visitId' | 'savedPosition' | 'onDeparture' | 'onRevealApplied' | 'lineWrap'
   > {
   /** Retain the editor while previews are visible. */
   sourceMounted: boolean;
@@ -475,6 +475,7 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
         language={file.preview_kind === 'markdown' ? 'markdown' : file.language}
         filename={file.name}
         editable={!stale && !file.read_only}
+        lineWrap={props.lineWrap}
         visitId={props.visitId}
         savedPosition={props.savedPosition}
         onDeparture={props.onDeparture}

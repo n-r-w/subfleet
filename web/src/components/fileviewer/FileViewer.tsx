@@ -34,6 +34,7 @@ import {
   useMonitorInterest,
 } from '../../state/useLiveWorkspace';
 import { useMonitorRead } from '../../state/useMonitorRead';
+import { usePreference } from '../../state/usePreference';
 import { useRetainedQueryError } from '../../state/useRetainedQueryError';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
@@ -114,6 +115,9 @@ const htmlPreviewFindReason = 'Switch to Raw to find in source';
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
+/** Browser-local preference key persisting soft line wrapping independently from DiffView. */
+const FILE_WRAP_PREFERENCE_KEY = 'subfleet:file-wrap';
+
 /** Coordinates one granted file's editor, live reconciliation and download recovery. */
 export function FileViewer({
   onJump,
@@ -174,6 +178,9 @@ export function FileViewer({
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
+  const [lineOverflow, setLineOverflow] = usePreference(FILE_WRAP_PREFERENCE_KEY, 'wrap', 'scroll');
+  const lineWrap = lineOverflow === 'wrap';
+  const handleToggleWrap = () => setLineOverflow(lineWrap ? 'scroll' : 'wrap');
   const sourceHandleRef = useRef<CodeSourceHandle | null>(null);
   const findFocus = useFindFocus();
   const queryClient = useQueryClient();
@@ -841,6 +848,8 @@ export function FileViewer({
           findOpen={findOpen}
           findTriggerRef={findFocus.triggerRef}
           onFindClick={(event) => openOrFocusFind(event.currentTarget)}
+          lineWrap={lineWrap}
+          onToggleWrap={sourceVisible ? handleToggleWrap : undefined}
         />
         <CoverageNotice
           matches={(interest) =>
@@ -934,6 +943,7 @@ export function FileViewer({
               lineStart={sourceReady && locator?.kind === 'lines' ? locator.lineStart : undefined}
               lineEnd={sourceReady && locator?.kind === 'lines' ? locator.lineEnd : undefined}
               onNavigateFile={onNavigateFile}
+              lineWrap={lineWrap}
               findExtensions={findExtensions}
               sourceHandleRef={sourceHandleRef}
             />

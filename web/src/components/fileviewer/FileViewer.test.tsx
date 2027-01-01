@@ -40,6 +40,7 @@ import {
 import { FileViewerPage } from './FileViewerPage';
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -715,6 +716,7 @@ it('collapses secondary file tools into More actions on narrow widths and preser
   expect(await screen.findByRole('textbox')).toHaveTextContent('const x = 1;');
 
   // Assert secondary tools left the bar and More actions is visible.
+  expect(screen.queryByRole('button', { name: 'Word wrap' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Git blame' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Copy file contents' })).toBeNull();
   const more = screen.getByRole('button', { name: 'More actions' });
@@ -722,14 +724,25 @@ it('collapses secondary file tools into More actions on narrow widths and preser
   // Act by opening the overflow menu.
   fireEvent.click(more);
 
-  // Assert disabled Git blame carries its reason inline and Download/Copy are available.
+  // Assert disabled Git blame carries its reason inline and Word wrap/Download/Copy are available.
   const blameItem = await screen.findByRole('menuitem', { name: /Git blame/i });
   await waitFor(() => {
     expect(blameItem).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Disable word wrap' })).toBeVisible();
     expect(screen.getByRole('menuitem', { name: 'Copy file contents' })).toBeVisible();
   });
   expect(blameItem).toHaveTextContent('File is not tracked by Git');
   expect(screen.getByRole('menuitem', { name: 'Download' })).toBeVisible();
+
+  // Act by disabling word wrap through the overflow menu.
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Disable word wrap' }));
+
+  // Assert soft wrapping disabled in place and reopening the menu offers Enable word wrap.
+  await waitFor(() => expect(screen.getByRole('textbox')).not.toHaveClass('cm-lineWrapping'));
+  fireEvent.click(more);
+  await waitFor(() => {
+    expect(screen.getByRole('menuitem', { name: 'Enable word wrap' })).toBeVisible();
+  });
 });
 
 /** Plain text files without Preview | Raw stay inline at moderate pane widths. */
@@ -744,6 +757,7 @@ it('keeps plain text tools inline at 480px without an overflow trigger', async (
   expect(await screen.findByRole('textbox')).toHaveTextContent('const x = 1;');
 
   // Assert plain text keeps every action inline without an overflow trigger.
+  expect(screen.getByRole('button', { name: 'Word wrap' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Git blame' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Copy file contents' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Download' })).toBeVisible();
@@ -1766,4 +1780,106 @@ it('joins an in-flight FileViewer save on navigation without offering Discard or
   // Assert navigation proceeds to /other on settlement without sending a duplicate PUT.
   await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
   expect(putCount).toBe(2);
+});
+
+/** Source files start with word wrap enabled, toggle in place without losing edits, and persist independently from DiffView. */
+it('enables word wrap by default, toggles in place across edits, and persists independently from diff wrap', async () => {
+  // Arrange a clean browser profile with DiffView wrap explicitly enabled.
+  window.localStorage.setItem('subfleet:diff-wrap', 'wrap');
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+  );
+  const { unmount } = render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })}
+      >
+        <NavigationRouter>
+          <App>
+            <FindShortcutProvider>
+              <LiveWorkspaceProvider.Provider value={null}>
+                <FileViewer
+                  token={file.token}
+                  presentation="embedded"
+                  registeredBase="/repo"
+                  onNavigateFile={() => {}}
+                />
+              </LiveWorkspaceProvider.Provider>
+            </FindShortcutProvider>
+          </App>
+        </NavigationRouter>
+      </QueryClientProvider>
+    </ConfigProvider>,
+  );
+  const textbox = await screen.findByRole('textbox');
+  const initialView = EditorView.findFromDOM(textbox);
+  const wrapButton = screen.getByRole('button', { name: 'Word wrap' });
+
+  // Assert word wrap starts enabled on the CodeMirror surface.
+  expect(wrapButton).toHaveAttribute('aria-pressed', 'true');
+  expect(wrapButton).toHaveAttribute('title', 'Word wrap: on (switch to scroll)');
+  expect(textbox).toHaveClass('cm-lineWrapping');
+
+  // Act by making an unsaved edit and disabling word wrap from the toolbar.
+  replaceSourceDocument('const edited = "long line";');
+  fireEvent.click(wrapButton);
+
+  // Assert wrapping disables in place without remounting the editor, losing edits, or changing diff wrap.
+  expect(wrapButton).toHaveAttribute('aria-pressed', 'false');
+  expect(wrapButton).toHaveAttribute('title', 'Word wrap: off (switch to wrap)');
+  expect(textbox).not.toHaveClass('cm-lineWrapping');
+  expect(EditorView.findFromDOM(screen.getByRole('textbox'))).toBe(initialView);
+  expect(screen.getByRole('textbox')).toHaveTextContent('const edited = "long line";');
+  expect(window.localStorage.getItem('subfleet:file-wrap')).toBe('scroll');
+  expect(window.localStorage.getItem('subfleet:diff-wrap')).toBe('wrap');
+
+  // Act by unmounting and reopening the viewer to verify browser persistence.
+  unmount();
+  openViewer();
+  const reopenedTextbox = await screen.findByRole('textbox');
+  const reopenedWrap = screen.getByRole('button', { name: 'Word wrap' });
+
+  // Assert the persisted scroll preference stays off independently of diff-wrap.
+  expect(reopenedWrap).toHaveAttribute('aria-pressed', 'false');
+  expect(reopenedTextbox).not.toHaveClass('cm-lineWrapping');
+});
+
+/** Word wrap control appears only when source text is visible (hidden in rendered previews and non-source files). */
+it('shows the word wrap button only in source view across Markdown Preview and Raw transitions', async () => {
+  // Arrange a Markdown file that opens in rendered Preview mode.
+  fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () =>
+      Response.json({
+        ...file,
+        name: 'README.md',
+        path: '/repo/README.md',
+        preview_kind: 'markdown',
+        text: '# Heading\n\nLong paragraph line.',
+      }),
+  );
+  openViewer();
+  expect(await screen.findByRole('heading', { name: 'Heading' })).toBeVisible();
+
+  // Assert Word wrap is hidden while rendered Preview is active.
+  expect(screen.queryByRole('button', { name: 'Word wrap' })).toBeNull();
+
+  // Act by switching to Raw source mode.
+  fireEvent.click(screen.getByText('Raw'));
+  const textbox = await screen.findByRole('textbox');
+  const wrapButton = screen.getByRole('button', { name: 'Word wrap' });
+
+  // Assert Word wrap appears and toggles the Raw CodeMirror editor.
+  expect(wrapButton).toHaveAttribute('aria-pressed', 'true');
+  expect(textbox).toHaveClass('cm-lineWrapping');
+  fireEvent.click(wrapButton);
+  expect(textbox).not.toHaveClass('cm-lineWrapping');
+
+  // Act by returning to Preview mode.
+  fireEvent.click(screen.getByText('Preview'));
+
+  // Assert Word wrap hides again in Preview mode.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Word wrap' })).toBeNull());
 });
