@@ -195,3 +195,81 @@ func (mr *MockGitInspectorMockRecorder) InspectCheckout(ctx, cwd any) *gomock.Ca
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockGitInspector)(nil).InspectCheckout), ctx, cwd)
 }
+
+// MockReviewOrigins is a mock of ReviewOrigins interface.
+type MockReviewOrigins struct {
+	ctrl     *gomock.Controller
+	recorder *MockReviewOriginsMockRecorder
+	isgomock struct{}
+}
+
+// MockReviewOriginsMockRecorder is the mock recorder for MockReviewOrigins.
+type MockReviewOriginsMockRecorder struct {
+	mock *MockReviewOrigins
+}
+
+// NewMockReviewOrigins creates a new mock instance.
+func NewMockReviewOrigins(ctrl *gomock.Controller) *MockReviewOrigins {
+	mock := &MockReviewOrigins{ctrl: ctrl}
+	mock.recorder = &MockReviewOriginsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockReviewOrigins) EXPECT() *MockReviewOriginsMockRecorder {
+	return m.recorder
+}
+
+// ReviewDirectories mocks base method.
+func (m *MockReviewOrigins) ReviewDirectories(arg0 context.Context, arg1 string) ([]ReviewOrigin, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReviewDirectories", arg0, arg1)
+	ret0, _ := ret[0].([]ReviewOrigin)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReviewDirectories indicates an expected call of ReviewDirectories.
+func (mr *MockReviewOriginsMockRecorder) ReviewDirectories(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReviewDirectories", reflect.TypeOf((*MockReviewOrigins)(nil).ReviewDirectories), arg0, arg1)
+}
+
+// MockRootReader is a mock of RootReader interface.
+type MockRootReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockRootReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockRootReaderMockRecorder is the mock recorder for MockRootReader.
+type MockRootReaderMockRecorder struct {
+	mock *MockRootReader
+}
+
+// NewMockRootReader creates a new mock instance.
+func NewMockRootReader(ctrl *gomock.Controller) *MockRootReader {
+	mock := &MockRootReader{ctrl: ctrl}
+	mock.recorder = &MockRootReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockRootReader) EXPECT() *MockRootReaderMockRecorder {
+	return m.recorder
+}
+
+// Worktree mocks base method.
+func (m *MockRootReader) Worktree(ctx context.Context, cwd string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Worktree", ctx, cwd)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Worktree indicates an expected call of Worktree.
+func (mr *MockRootReaderMockRecorder) Worktree(ctx, cwd any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Worktree", reflect.TypeOf((*MockRootReader)(nil).Worktree), ctx, cwd)
+}

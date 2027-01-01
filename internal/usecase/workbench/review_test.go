@@ -23,8 +23,8 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified registered task and an explicitly selected member in another directory.
 	ctrl := gomock.NewController(t)
-	tasks, origins, files := NewMockTaskDirectoryVerifier(ctrl), NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-	reviewer := NewReviewer(origins, files, nil, tasks, nil, nil, nil, mo.None[string]())
+	origins, files := NewMockWorkspaceCheckouts(ctrl), NewMockReviewFiles(ctrl)
+	reviewer := NewReviewer(files, nil, origins, nil, mo.None[string]())
 	ctx := t.Context()
 	item := MentionEntry{
 		AbsPath: "/checkout/sub/docs",
@@ -34,7 +34,7 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 		IsDir:   true,
 	}
 	gomock.InOrder(
-		tasks.EXPECT().ResolveTaskDirectory(ctx, "task").Return("/checkout/sub", nil),
+		origins.EXPECT().TaskMentionDirectory(ctx, "task").Return("/checkout/sub", nil),
 		files.EXPECT().Search(ctx, "/checkout/sub", "doc", maxMentions).Return(MentionResult{
 			Entries:   []MentionEntry{item},
 			Truncated: true,
@@ -47,7 +47,7 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 		InitialGitError: mo.None[string](),
 	}
 	gomock.InOrder(
-		origins.EXPECT().ReviewDirectories(ctx, "task").Return([]ReviewOrigin{origin}, nil),
+		origins.EXPECT().SelectReviewOrigins(ctx, "task", origin.SessionID).Return([]ReviewOrigin{origin}, 0, nil),
 		files.EXPECT().Search(ctx, "/member", "", maxMentions).Return(MentionResult{}, nil),
 	)
 
@@ -265,8 +265,8 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 	// Arrange a task checkout returning one realistic combined local diff (staged + unstaged) and a commit diff.
 	ctx := t.Context()
 	ctrl := gomock.NewController(t)
-	origins, files, git := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl), NewMockGitInspector(ctrl)
-	svc := NewReviewer(origins, files, nil, nil, git, nil, nil, mo.None[string]())
+	origins, files, git := NewMockWorkspaceCheckouts(ctrl), NewMockReviewFiles(ctrl), NewMockGitInspector(ctrl)
+	svc := NewReviewer(files, git, origins, nil, mo.None[string]())
 	const root, path = "/checkout", "app.go"
 	target := web.ReviewTarget{
 		Kind:       web.TargetKindTask,
@@ -275,12 +275,7 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 	}
-	origin := ReviewOrigin{
-		GitCommonDir:    mo.None[string](),
-		SessionID:       mo.None[string](),
-		PhysicalCWD:     root,
-		InitialGitError: mo.None[string](),
-	}
+
 	none := mo.None[string]()
 	sumV2 := sha256.Sum256([]byte("v2\n"))
 	hashV2 := hex.EncodeToString(sumV2[:])
@@ -322,8 +317,11 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 		},
 	}
 
-	origins.EXPECT().ReviewDirectories(ctx, target.TaskID).Return([]ReviewOrigin{origin}, nil).Times(4)
-	files.EXPECT().Worktree(ctx, root).Return(root, nil).Times(4)
+	owner := ReviewSelection{TaskID: target.TaskID, SessionID: target.SessionID, ProjectKey: none, WorktreeID: none}
+	origins.EXPECT().
+		ResolveReviewRoot(ctx, owner, mo.Some(root)).
+		Return(ReviewRoot{Path: root, ProjectKey: none, BaseRef: none}, nil).
+		Times(4)
 	files.EXPECT().Diff(ctx, root, path, review.LayerLocal).Return(localDiff, nil)
 	files.EXPECT().Diff(ctx, root, path, review.LayerStaged).Return(review.Diff{
 		File:     localDiff.File,
@@ -394,7 +392,7 @@ func TestSaveDiffFileAuthorizesCheckoutAndSaves(t *testing.T) {
 	files := NewMockReviewFiles(ctrl)
 	bindings := NewMockWorkspaceCheckouts(ctrl)
 	saver := NewMockCheckoutFileSaver(ctrl)
-	svc := NewReviewer(nil, files, nil, nil, nil, bindings, saver, mo.None[string]())
+	svc := NewReviewer(files, nil, bindings, saver, mo.None[string]())
 
 	target := web.ReviewTarget{
 		Kind:       web.TargetKindProject,
@@ -403,14 +401,14 @@ func TestSaveDiffFileAuthorizesCheckoutAndSaves(t *testing.T) {
 		ProjectKey: "proj",
 		WorktreeID: mo.Some("wt-1"),
 	}
-	selected := ProjectCheckout{
-		ProjectKey:   "proj",
-		PhysicalCWD:  "/repo-wt1",
-		GitCommonDir: mo.Some("/repo/.git"),
-		BaseRef:      mo.None[string](),
+	owner := ReviewSelection{
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: mo.Some("proj"),
+		WorktreeID: target.WorktreeID,
 	}
-	bindings.EXPECT().ResolveProjectCheckout(ctx, "proj", mo.Some("wt-1")).Return(selected, nil).Times(2)
-	files.EXPECT().Worktree(ctx, "/repo-wt1").Return("/repo-wt1", nil).Times(2)
+	bindings.EXPECT().VerifyDiffRoot(ctx, owner, "/repo-wt1").Return(nil)
+	bindings.EXPECT().VerifyDiffRoot(ctx, owner, "/wrong-root").Return(review.ErrStale)
 	saver.EXPECT().SaveCheckoutFile(ctx, "/repo-wt1", "src/app.go", []byte("next\n"), "h0").Return(SavedFile{
 		ContentHash: "h1",
 		Size:        5,
@@ -459,9 +457,9 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	t.Helper()
 	// Arrange a local edit, a linked checkout with a base, and an isolated comparison failure.
 	ctrl := gomock.NewController(t)
-	origins, files := NewMockReviewOrigins(ctrl), NewMockReviewFiles(ctrl)
-	reader, git, bindings := NewMockRootCheckoutReader(ctrl), NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
-	reviewer := NewReviewer(origins, files, reader, nil, git, bindings, nil, hostUser)
+	files := NewMockReviewFiles(ctrl)
+	git, bindings := NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
+	reviewer := NewReviewer(files, git, bindings, nil, hostUser)
 	target := web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "task",
@@ -535,9 +533,11 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		CommitSummary: summary,
 		Files:         nil,
 	}
-	origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
-	files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
-	reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
+	bindings.EXPECT().
+		SelectReviewOrigins(gomock.Any(), target.TaskID, target.SessionID).
+		Return([]ReviewOrigin{origin}, 0, nil)
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
+	bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
 	files.EXPECT().Status(gomock.Any(), info.Root).Return(local, nil)
 	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
 	git.EXPECT().InspectState(gomock.Any(), info.Root, base, base).Return(state, nil)
@@ -562,9 +562,16 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 
 	// Arrange a pinned base that disappeared after the list was read.
 	missing := mo.Some("refs/heads/gone")
-	origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
-	files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
-	reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
+	owner := ReviewSelection{
+		TaskID:     target.TaskID,
+		SessionID:  target.SessionID,
+		ProjectKey: mo.None[string](),
+		WorktreeID: mo.None[string](),
+	}
+	bindings.EXPECT().
+		ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
+		Return(ReviewRoot{Path: info.Root, ProjectKey: mo.None[string](), BaseRef: mo.None[string]()}, nil)
+	bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
 	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
 	git.EXPECT().CommittedDiff(gomock.Any(), info.Root, missing.OrEmpty(), "local.go").
 		Return(gitops.CommittedFile{}, review.ComparisonSection{}, gitops.ErrInvalidRef)
@@ -585,9 +592,10 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		{requested: mo.None[string](), ref: "main"},
 	} {
 		// Arrange the checkout and either a valid pin or a discovered default.
-		origins.EXPECT().ReviewDirectories(gomock.Any(), target.TaskID).Return([]ReviewOrigin{origin}, nil)
-		files.EXPECT().Worktree(gomock.Any(), origin.PhysicalCWD).Return(info.Root, nil)
-		reader.EXPECT().InspectCheckout(gomock.Any(), info.Root).Return(info, nil)
+		bindings.EXPECT().
+			ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
+			Return(ReviewRoot{Path: info.Root, ProjectKey: mo.None[string](), BaseRef: mo.None[string]()}, nil)
+		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
 		bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
 		if tc.requested.IsNone() {
 			git.EXPECT().InspectState(gomock.Any(), info.Root, tc.requested, base).Return(state, nil)

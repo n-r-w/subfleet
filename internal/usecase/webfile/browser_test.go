@@ -23,7 +23,7 @@ func TestLinkedNavigation(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	owner := BrowserOpenOwner{
 		Kind:       BrowserOwnerProject,
 		OwnerID:    "project",
@@ -54,7 +54,7 @@ func TestLinkedNavigation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	// Act on a linked token and inspect its external target.
-	opened, err := NewNavigation(svc, nil, nil).OpenNavigation(ctx, codenav.Selection{
+	opened, err := svc.OpenNavigation(ctx, codenav.Selection{
 		Token:      view.Token,
 		TaskID:     "",
 		SessionID:  mo.None[string](),
@@ -86,7 +86,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	ctx := t.Context()
 	owner := BrowserOpenOwner{
 		Kind:       BrowserOwnerTask,

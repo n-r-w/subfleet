@@ -168,6 +168,21 @@ type BrowserPathResolver interface {
 	ResolveHostFile(ctx context.Context, owner BrowserOpenOwner, hostPath string) (string, error)
 }
 
+// FileCheckout pins a review file to its selected live owner.
+type FileCheckout struct {
+	TaskID       string            // Task owning a review.
+	SessionID    mo.Option[string] // Exact member for a delegated review.
+	ProjectKey   mo.Option[string] // Registered project for a project review.
+	WorktreeID   mo.Option[string] // Selected linked checkout.
+	ExpectedRoot string            // Required physical top level.
+}
+
+// RootVerifier authorizes review files independently of Git history.
+type RootVerifier interface {
+	// VerifyFileRoot requires the selected live checkout to match the pinned root.
+	VerifyFileRoot(context.Context, FileCheckout) error
+}
+
 // NavigationFS admits project paths beneath an already authorized root.
 type NavigationFS interface {
 	// NavigationFile rejects protected paths, links and non-regular files.

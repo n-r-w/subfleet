@@ -48,3 +48,23 @@ type GitInspector interface {
 	// InspectCheckout returns the current checkout facts at a canonical directory.
 	InspectCheckout(ctx context.Context, cwd string) (workspace.CheckoutInfo, error)
 }
+
+// ReviewOrigin records the launch facts of a task or one of its members.
+type ReviewOrigin struct {
+	GitCommonDir    mo.Option[string] // Recorded repository identity.
+	SessionID       mo.Option[string] // Absent for the task itself.
+	PhysicalCWD     string            // Physical launch directory.
+	InitialGitError mo.Option[string] // Initial Git discovery diagnostic.
+}
+
+// ReviewOrigins reads visible tasks and their complete delegation trees.
+type ReviewOrigins interface {
+	// ReviewDirectories returns the task first, then its members.
+	ReviewDirectories(context.Context, string) ([]ReviewOrigin, error)
+}
+
+// RootReader discovers live Git roots under host path policy.
+type RootReader interface {
+	// Worktree returns the physical Git top level containing cwd.
+	Worktree(ctx context.Context, cwd string) (string, error)
+}

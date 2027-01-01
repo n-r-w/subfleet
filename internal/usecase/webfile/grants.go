@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
@@ -78,16 +77,14 @@ func (k grantKey) linkedGrantOwner() mo.Option[liveworkspace.GrantOwner] {
 	})
 }
 
-// reviewSelection restores the task or session that authorized a working-diff target.
-func (k grantKey) reviewSelection() codenav.Selection {
-	return codenav.Selection{
-		Token:      "",
-		TaskID:     k.origin.ID,
-		SessionID:  k.sessionID,
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-		Root:       k.root,
-		Path:       k.relativePath,
+// reviewCheckout restores the pinned task or member that authorized this grant.
+func (k grantKey) reviewCheckout() FileCheckout {
+	return FileCheckout{
+		TaskID:       k.origin.ID,
+		SessionID:    k.sessionID,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
+		ExpectedRoot: k.root,
 	}
 }
 

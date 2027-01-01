@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -19,22 +18,6 @@ const (
 	maxMentions   = 100
 	reviewTimeout = 10 * time.Second
 )
-
-// resolve loads review origins for the task and locates the index matching target.SessionID.
-func (s *Reviewer) resolve(ctx context.Context, target web.ReviewTarget) ([]ReviewOrigin, int, error) {
-	origins, err := s.origins.ReviewDirectories(ctx, target.TaskID)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(origins) == 0 {
-		return nil, 0, web.ErrUnknownTask
-	}
-	index := slices.IndexFunc(origins, func(o ReviewOrigin) bool { return o.SessionID == target.SessionID })
-	if index < 0 {
-		return nil, 0, web.ErrUnknownSession
-	}
-	return origins, index, nil
-}
 
 // Mentions uses the registered task directory unless an explicit member was selected.
 func (s *Reviewer) Mentions(ctx context.Context, target web.ReviewTarget, query string) (web.Mentions, error) {
@@ -70,10 +53,9 @@ func (s *Reviewer) Mentions(ctx context.Context, target web.ReviewTarget, query 
 // mentionDirectory preserves explicit member lookup and verifies registered task-only origins.
 func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget) (string, error) {
 	if target.SessionID.IsNone() {
-		dir, err := s.tasks.ResolveTaskDirectory(ctx, target.TaskID)
-		return dir, reviewCheckoutError(err)
+		return s.bindings.TaskMentionDirectory(ctx, target.TaskID)
 	}
-	origins, i, err := s.resolve(ctx, target)
+	origins, i, err := s.bindings.SelectReviewOrigins(ctx, target.TaskID, target.SessionID)
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +73,7 @@ func (s *Reviewer) Changes(
 	if target.Kind == web.TargetKindProject {
 		return s.projectChanges(ctx, target, base, commit)
 	}
-	origins, i, err := s.resolve(ctx, target)
+	origins, i, err := s.bindings.SelectReviewOrigins(ctx, target.TaskID, target.SessionID)
 	if err != nil {
 		return web.Changes{}, err
 	}
@@ -142,7 +124,7 @@ func (s *Reviewer) reviewWorkspace(
 ) reviewCheckout {
 	w, found := known[origin.PhysicalCWD]
 	if !found {
-		root, err := s.files.Worktree(ctx, origin.PhysicalCWD)
+		root, err := s.bindings.ReviewWorktree(ctx, origin.PhysicalCWD)
 		w.ReviewWorkspace = web.ReviewWorkspace{
 			SessionID:    origin.SessionID,
 			PhysicalCWD:  origin.PhysicalCWD,
@@ -154,7 +136,7 @@ func (s *Reviewer) reviewWorkspace(
 			Err:          err,
 		}
 		if err == nil {
-			w.info, w.inspectErr = s.inspectReviewCheckout(ctx, root)
+			w.info, w.inspectErr = s.bindings.InspectReviewCheckout(ctx, root)
 			w.Branch = w.info.Branch
 		}
 		known[origin.PhysicalCWD] = w

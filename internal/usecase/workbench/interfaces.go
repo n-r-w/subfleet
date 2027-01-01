@@ -16,7 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Catalog,Execution,Directories,Inspection,Workspaces,TaskDirectoryVerifier,ReviewOrigins,ReviewFiles,RootCheckoutReader,GitInspector,WorkspaceCheckouts,CheckoutFileSaver
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Catalog,Execution,Directories,Inspection,Workspaces,ReviewFiles,GitInspector,WorkspaceCheckouts,CheckoutFileSaver
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
@@ -137,21 +137,6 @@ type ReviewOrigin struct {
 	InitialGitError mo.Option[string] // Git discovery error recorded at task creation, if any.
 }
 
-// ReviewOrigins returns the task root and its entire verified delegation tree.
-type ReviewOrigins interface {
-	ReviewDirectories(context.Context, string) ([]ReviewOrigin, error)
-}
-
-// RootCheckoutReader supplies live checkout labels without inspecting changed files.
-type RootCheckoutReader interface {
-	InspectCheckout(context.Context, string) (workspace.CheckoutInfo, error)
-}
-
-// TaskDirectoryVerifier verifies a task's registered directory for task-only mentions.
-type TaskDirectoryVerifier interface {
-	ResolveTaskDirectory(ctx context.Context, taskID string) (string, error)
-}
-
 // MentionEntry separates target identity from the path used to expand a directory.
 type MentionEntry struct {
 	AbsPath string            // Absolute reference path.
@@ -169,7 +154,6 @@ type MentionResult struct {
 
 // ReviewFiles reads the host checkout without using project identity as a path.
 type ReviewFiles interface {
-	Worktree(ctx context.Context, cwd string) (string, error)
 	Search(ctx context.Context, cwd, query string, limit int) (MentionResult, error)
 	Status(ctx context.Context, root string) (checkout.Status, error)
 	// Diff reads layer-exact bounded local comparison sections from one admitted status snapshot.
@@ -221,26 +205,27 @@ type GitInspector interface {
 	) (gitops.CommittedFile, checkout.ComparisonSection, error)
 }
 
-// ProjectCheckout identifies a verified directory and its optional Git binding.
-type ProjectCheckout struct {
-	// ProjectKey identifies the registered project.
-	ProjectKey string
-	// PhysicalCWD is the canonical checkout directory.
-	PhysicalCWD string
-	// GitCommonDir is the registered repository identity, absent for plain folders.
-	GitCommonDir mo.Option[string]
-	// BaseRef is the recorded comparison base, when available.
-	BaseRef mo.Option[string]
+// ReviewRoot supplies a physical root and any required project registration.
+type ReviewRoot struct {
+	Path       string            // Physical Git top level.
+	ProjectKey mo.Option[string] // Absent for task reviews.
+	BaseRef    mo.Option[string] // Registered project comparison base.
 }
 
-// WorkspaceCheckouts verifies registered project checkouts and reads live checkout bindings.
+// WorkspaceCheckouts selects live review roots and observes their Git identity.
 type WorkspaceCheckouts interface {
-	// ResolveProjectCheckout verifies a selected registered project checkout.
-	ResolveProjectCheckout(
-		ctx context.Context,
-		projectKey string,
-		worktreeID mo.Option[string],
-	) (ProjectCheckout, error)
+	// TaskMentionDirectory verifies the registered task directory for task-only mentions.
+	TaskMentionDirectory(ctx context.Context, task string) (string, error)
+	// SelectReviewOrigins returns ordered alternatives and the exact selected index.
+	SelectReviewOrigins(ctx context.Context, task string, session mo.Option[string]) ([]ReviewOrigin, int, error)
+	// ReviewWorktree discovers the top level for one authorized origin.
+	ReviewWorktree(ctx context.Context, cwd string) (string, error)
+	// InspectReviewCheckout confirms live Git identity at a discovered root.
+	InspectReviewCheckout(ctx context.Context, root string) (workspace.CheckoutInfo, error)
+	// ResolveReviewRoot discovers the selected root and checks an optional precondition.
+	ResolveReviewRoot(ctx context.Context, selection ReviewSelection, expected mo.Option[string]) (ReviewRoot, error)
+	// VerifyDiffRoot requires live authorization before writing a working file.
+	VerifyDiffRoot(ctx context.Context, selection ReviewSelection, expected string) error
 	// ResolveCheckoutBinding identifies the containing project and matching worktree base.
 	ResolveCheckoutBinding(
 		ctx context.Context,

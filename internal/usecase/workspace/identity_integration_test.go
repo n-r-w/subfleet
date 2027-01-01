@@ -72,7 +72,7 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 
 	// Arrange the checkout verifier against the same registry and real host paths.
 	files := hostfile.New()
-	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0))
+	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0), nil, nil)
 	// Act on both recorded discovery and live verification for the replaced path.
 	scope, scopeErr := checkouts.ProjectCheckoutScope(t.Context(), p.Key, mo.None[string]())
 	_, verificationErr := checkouts.ResolveProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())

@@ -18,43 +18,30 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
-	gitopsuc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
 // Reviewer coordinates read-only Git review projections and checkout-authorized file saves.
 type Reviewer struct {
-	origins   ReviewOrigins
 	files     ReviewFiles
-	checkout  RootCheckoutReader
-	tasks     TaskDirectoryVerifier
 	git       GitInspector
 	bindings  WorkspaceCheckouts
 	fileSaver CheckoutFileSaver
 	hostUser  mo.Option[string] // Daemon OS username resolved at startup.
 }
 
-// Reviewer authorizes checkout commands and supports Workbench reads.
-var (
-	_ web.ReviewUsecase           = (*Reviewer)(nil)
-	_ gitopsuc.CheckoutAuthorizer = (*Reviewer)(nil)
-)
+// Reviewer serves review reads and authorized diff saves.
+var _ web.ReviewUsecase = (*Reviewer)(nil)
 
 // NewReviewer binds host reads and checkout-scoped file writes to durable origins.
 func NewReviewer(
-	origins ReviewOrigins,
 	files ReviewFiles,
-	checkout RootCheckoutReader,
-	tasks TaskDirectoryVerifier,
 	git GitInspector,
 	bindings WorkspaceCheckouts,
 	fileSaver CheckoutFileSaver,
 	hostUser mo.Option[string],
 ) *Reviewer {
 	return &Reviewer{
-		origins:   origins,
 		files:     files,
-		checkout:  checkout,
-		tasks:     tasks,
 		git:       git,
 		bindings:  bindings,
 		fileSaver: fileSaver,

@@ -8,31 +8,40 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
+	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	"github.com/n-r-w/subfleet/internal/usecase/terminal"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // Service reads recorded checkout scope and verifies its live path and identity.
 type Service struct {
-	repo Repository
-	dirs DirResolver
-	git  GitInspector
+	origins ReviewOrigins
+	roots   RootReader
+	repo    Repository
+	dirs    DirResolver
+	git     GitInspector
 }
 
 // Service supplies the read-only checkout ports for Workbench.
 var (
-	_ filebrowser.Workspaces          = (*Service)(nil)
-	_ terminal.DirectoryResolver      = (*Service)(nil)
-	_ workbench.WorkspaceCheckouts    = (*Service)(nil)
-	_ workbench.TaskDirectoryVerifier = (*Service)(nil)
+	_ gitops.CheckoutAuthorizer         = (*Service)(nil)
+	_ webfile.RootVerifier              = (*Service)(nil)
+	_ liveworkspace.ReviewOwnerResolver = (*Service)(nil)
+	_ filebrowser.Workspaces            = (*Service)(nil)
+	_ terminal.DirectoryResolver        = (*Service)(nil)
+	_ workbench.WorkspaceCheckouts      = (*Service)(nil)
 )
 
 // New joins the registry reader with live path and Git inspection.
-func New(repo Repository, dirs DirResolver, git GitInspector) *Service {
+func New(repo Repository, dirs DirResolver, git GitInspector, origins ReviewOrigins, roots RootReader) *Service {
 	return &Service{
-		repo: repo,
-		dirs: dirs,
-		git:  git,
+		origins: origins,
+		roots:   roots,
+		repo:    repo,
+		dirs:    dirs,
+		git:     git,
 	}
 }
 
@@ -61,42 +70,50 @@ func (s *Service) ResolveProjectCheckoutDirectory(
 	projectKey string,
 	worktreeID mo.Option[string],
 ) (string, error) {
-	binding, err := s.ResolveProjectCheckout(ctx, projectKey, worktreeID)
+	binding, err := s.resolveProjectCheckout(ctx, projectKey, worktreeID)
 	return binding.PhysicalCWD, err
 }
 
-// ResolveProjectCheckout verifies a registered directory and returns its checkout binding.
-func (s *Service) ResolveProjectCheckout(
+// resolveProjectCheckout verifies a registered directory and returns its checkout binding.
+func (s *Service) resolveProjectCheckout(
 	ctx context.Context,
 	projectKey string,
 	worktreeID mo.Option[string],
-) (workbench.ProjectCheckout, error) {
+) (projectCheckout, error) {
 	binding, err := s.recordedProjectCheckout(ctx, projectKey, worktreeID)
 	if err != nil {
-		return workbench.ProjectCheckout{}, err
+		return projectCheckout{}, err
 	}
 	physical, err := s.verifyRecordedDirectory(binding.PhysicalCWD, false)
 	if err != nil {
-		return workbench.ProjectCheckout{}, err
+		return projectCheckout{}, err
 	}
 	if binding.GitCommonDir.IsNone() && worktreeID.IsNone() {
 		return binding, nil
 	}
 	info, err := s.git.InspectCheckout(ctx, physical)
 	if err != nil {
-		return workbench.ProjectCheckout{}, checkoutDirectoryError(err)
+		return projectCheckout{}, checkoutDirectoryError(err)
 	}
 	if info.MissingOnDisk {
-		return workbench.ProjectCheckout{}, workspace.ErrMissingWorkingDirectory
+		return projectCheckout{}, workspace.ErrMissingWorkingDirectory
 	}
 	if worktreeID.IsSome() {
 		if !info.MatchesLinked(physical, binding.GitCommonDir) {
-			return workbench.ProjectCheckout{}, workspace.ErrStaleCheckout
+			return projectCheckout{}, workspace.ErrStaleCheckout
 		}
 	} else if !info.MatchesMain(physical, binding.GitCommonDir.OrEmpty()) {
-		return workbench.ProjectCheckout{}, workspace.ErrStaleCheckout
+		return projectCheckout{}, workspace.ErrStaleCheckout
 	}
 	return binding, nil
+}
+
+// projectCheckout holds the registry facts used for directory and Git checks.
+type projectCheckout struct {
+	ProjectKey   string            // Registered owner.
+	PhysicalCWD  string            // Main or linked checkout path.
+	GitCommonDir mo.Option[string] // Absent for plain folders.
+	BaseRef      mo.Option[string] // Recorded comparison base.
 }
 
 // recordedProjectCheckout admits only registered selections; its path is not a live observation.
@@ -104,23 +121,23 @@ func (s *Service) recordedProjectCheckout(
 	ctx context.Context,
 	projectKey string,
 	worktreeID mo.Option[string],
-) (workbench.ProjectCheckout, error) {
+) (projectCheckout, error) {
 	p, err := s.repo.GetProject(ctx, projectKey)
 	if err != nil {
-		return workbench.ProjectCheckout{}, err
+		return projectCheckout{}, err
 	}
 	path, base := p.RootPath, mo.None[string]()
 	if id, linked := worktreeID.Get(); linked {
 		w, lookupErr := s.repo.GetWorktree(ctx, id)
 		if lookupErr != nil {
-			return workbench.ProjectCheckout{}, lookupErr
+			return projectCheckout{}, lookupErr
 		}
 		if w.CheckReadyForProject(projectKey) != nil {
-			return workbench.ProjectCheckout{}, workspace.ErrWorktreeNotFound
+			return projectCheckout{}, workspace.ErrWorktreeNotFound
 		}
 		path, base = w.Path, w.BaseRef
 	}
-	return workbench.ProjectCheckout{
+	return projectCheckout{
 		ProjectKey:   p.Key,
 		PhysicalCWD:  path,
 		GitCommonDir: p.GitCommonDir,

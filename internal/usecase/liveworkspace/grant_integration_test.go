@@ -32,7 +32,7 @@ func TestGrantMonitorRevocation(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("before"), 0o600))
 	publisher := live.New()
 	files := hostfile.New()
-	grants := webfile.New(files, files, nil, time.Now, "", mo.None[string](), nil, publisher, nil)
+	grants := webfile.New(files, files, nil, time.Now, "", mo.None[string](), nil, publisher, nil, nil, nil)
 	svc := liveworkspace.New(fswatch.New(fswatch.Config{}), liveworkspace.WallClock(), nil, grants,
 		nil, nil, nil, publisher, publisher, publisher)
 	t.Cleanup(func() { require.NoError(t, svc.Close()) })
@@ -97,7 +97,7 @@ func TestHiddenGrantEviction(t *testing.T) {
 	}
 	publisher := live.New()
 	files := hostfile.New()
-	grants := webfile.New(files, files, nil, time.Now, "", mo.None[string](), nil, publisher, nil)
+	grants := webfile.New(files, files, nil, time.Now, "", mo.None[string](), nil, publisher, nil, nil, nil)
 	svc := liveworkspace.New(
 		fswatch.New(fswatch.Config{}),
 		clock,

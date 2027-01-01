@@ -13,9 +13,10 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
-	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+	"github.com/n-r-w/subfleet/internal/usecase/gitops"
 )
 
 // TestResolveTaskDirectory checks policy before durable and live worktree checks.
@@ -276,12 +277,12 @@ func TestResolveProjectCheckout(t *testing.T) {
 			}
 
 			// Act through the binding and shared live-directory ports.
-			binding, err := m.svc.ResolveProjectCheckout(ctx, p.Key, id)
+			binding, err := m.svc.resolveProjectCheckout(ctx, p.Key, id)
 			dir, dirErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
 
 			// Assert no surface substitutes a different directory or invents Git metadata.
 			require.NoError(t, err)
-			require.Equal(t, workbench.ProjectCheckout{
+			require.Equal(t, projectCheckout{
 				ProjectKey:   p.Key,
 				PhysicalCWD:  path,
 				GitCommonDir: p.GitCommonDir,
@@ -291,6 +292,28 @@ func TestResolveProjectCheckout(t *testing.T) {
 			require.Equal(t, path, dir)
 		})
 	}
+}
+
+// TestProjectReviewRejectsRedirectedGitRoot rejects a moved top level even when the caller supplied its new path.
+func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
+	t.Parallel()
+	// Arrange a verified main checkout whose guarded top-level lookup now returns a different root.
+	ctx, m := t.Context(), mockCheckout(t)
+	p := projectFixture()
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(p.RootPath).Return(p.RootPath, nil)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil)
+	m.roots.EXPECT().Worktree(ctx, p.RootPath).Return("/redirected", nil)
+	// Act on the redirected root.
+	_, err := m.svc.AuthorizeCheckout(ctx, gitops.CheckoutAuthTarget{
+		TaskID:       mo.None[string](),
+		SessionID:    mo.None[string](),
+		ProjectKey:   mo.Some(p.Key),
+		WorktreeID:   mo.None[string](),
+		ExpectedRoot: "/redirected",
+	})
+	// Assert registration pins the checkout independently of the caller's precondition.
+	require.ErrorIs(t, err, review.ErrStale)
 }
 
 // TestProjectCheckoutDirectoryFailures verifies path policy before probing Git identity.
@@ -375,10 +398,11 @@ func TestProjectCheckoutGitFailures(t *testing.T) {
 
 // checkoutMocks provides the read-only checkout service and its mock ports.
 type checkoutMocks struct {
-	svc  *Service
-	repo *MockRepository
-	dirs *MockDirResolver
-	git  *MockGitInspector
+	roots *MockRootReader
+	svc   *Service
+	repo  *MockRepository
+	dirs  *MockDirResolver
+	git   *MockGitInspector
 }
 
 // mockCheckout constructs isolated checkout ports and a real verifier.
@@ -386,11 +410,13 @@ func mockCheckout(t *testing.T) checkoutMocks {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	repo, dirs, git := NewMockRepository(ctrl), NewMockDirResolver(ctrl), NewMockGitInspector(ctrl)
+	roots := NewMockRootReader(ctrl)
 	return checkoutMocks{
-		svc:  New(repo, dirs, git),
-		repo: repo,
-		dirs: dirs,
-		git:  git,
+		roots: roots,
+		svc:   New(repo, dirs, git, nil, roots),
+		repo:  repo,
+		dirs:  dirs,
+		git:   git,
 	}
 }
 

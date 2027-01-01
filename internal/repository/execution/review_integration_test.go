@@ -12,6 +12,7 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"modernc.org/sqlite"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -22,10 +23,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
+	"github.com/n-r-w/subfleet/internal/usecase/codenav"
+	gituc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -74,16 +79,16 @@ func TestReviewScope(t *testing.T) {
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
 	gitInspector := gitworktree.New(files, 0)
 	dirs := projectdir.New(files)
-	checkouts := checkout.New(workspacerepo.New(state, nil), dirs, gitInspector)
 	queries := inspection.New(state.Reader)
+	reviewFiles := projectdir.NewReview(files, "")
+	checkouts := checkout.New(workspacerepo.New(state, nil), dirs, gitInspector, queries, reviewFiles)
+	browser := projectdir.NewBrowser(files, "")
+	viewer := webfile.New(files, files, browser, time.Now, "", mo.None[string](), nil, nil, nil, browser, checkouts)
 	svc := workbench.NewReviewer(
-		queries,
-		projectdir.NewReview(files, ""),
-		gitInspector,
-		checkouts,
+		reviewFiles,
 		gitopsinfra.New(files, gitInspector),
 		checkouts,
-		nil,
+		viewer,
 		mo.None[string](),
 	)
 	task := web.ReviewTarget{
@@ -127,6 +132,14 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, child.InitialGitError.IsNone())
 	require.Equal(t, mo.Some("second"), child.Branch)
+	// Act on a watch for the same delegated member outside the task base.
+	watched, err := checkouts.ResolveReviewWatch(ctx, web.MonitorInterest{
+		Key: "member", Kind: web.MonitorGit, TaskID: member.TaskID, SessionID: member.SessionID.MustGet(),
+		ProjectKey: "", WorktreeID: "", Scope: "", Path: "", Token: "",
+	})
+	// Assert the watch observes the selected checkout, not the registered task directory.
+	require.NoError(t, err)
+	require.Equal(t, linked, watched)
 	// Act from each checkout using the same relative path.
 	first, err := svc.Diff(
 		ctx,
@@ -202,4 +215,79 @@ func TestReviewScope(t *testing.T) {
 	matches, err = svc.Mentions(ctx, shared, "")
 	require.NoError(t, err)
 	require.Empty(t, matches.Items)
+
+	// Arrange a failing binding reader, independent of the visible member and its live Git root.
+	denied = false
+	_, err = db.ExecContext(ctx, "ALTER TABLE projects RENAME TO inaccessible_projects")
+	require.NoError(t, err)
+
+	// Act and assert Git operations still require enrichment.
+	_, err = checkouts.AuthorizeCheckout(ctx, gituc.CheckoutAuthTarget{
+		TaskID:       mo.Some(member.TaskID),
+		SessionID:    member.SessionID,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
+		ExpectedRoot: linked,
+	})
+	require.ErrorAs(t, err, new(*sqlite.Error))
+	// Act and assert project file access still requires a registry read.
+	_, registryErr := viewer.OpenNavigation(ctx, codenav.Selection{
+		Token:      "",
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: "project",
+		WorktreeID: mo.None[string](),
+		Root:       linked,
+		Path:       "sub/file",
+	})
+	require.ErrorAs(t, registryErr, new(*sqlite.Error))
+	// Act through both file entry points.
+	saved, saveErr := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
+		Target:       member,
+		ExpectedRoot: linked,
+		Path:         "sub/file",
+		Content:      "updated",
+		ExpectedHash: filerevision.Hash([]byte("second\n")),
+	})
+	opened, openErr := viewer.OpenNavigation(ctx, codenav.Selection{
+		Token:      "",
+		TaskID:     member.TaskID,
+		SessionID:  member.SessionID,
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+		Root:       linked,
+		Path:       "sub/file",
+	})
+	// Assert neither file operation depends on the optional binding.
+	require.NoError(t, saveErr)
+	require.NoError(t, openErr)
+	require.Equal(t, "updated", opened.Raw)
+	// Act and assert the resulting grant remains writable with the same live selection.
+	local, err := opened.Files.Grant(ctx, filepath.Join(linked, "sub/file"))
+	require.NoError(t, err)
+	ack, err := viewer.SaveFile(
+		ctx,
+		web.SaveFileCommand{Token: local.Token, Content: "viewer", ExpectedHash: saved.ContentHash},
+	)
+	require.NoError(t, err)
+	// Arrange loss of membership while the grant and content hash remain valid.
+	_, err = db.ExecContext(ctx, "UPDATE sessions SET orchestrator_id='orch-2' WHERE id='other'")
+	require.NoError(t, err)
+	// Act through both save paths after removal.
+	_, grantErr := viewer.SaveFile(ctx, web.SaveFileCommand{
+		Token: local.Token, Content: "unexpected", ExpectedHash: ack.ContentHash.MustGet(),
+	})
+	_, diffErr := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
+		Target:       member,
+		ExpectedRoot: linked,
+		Path:         "sub/file",
+		Content:      "unexpected",
+		ExpectedHash: ack.ContentHash.MustGet(),
+	})
+	// Assert the viewer invalidates the grant and neither save alters the file.
+	require.ErrorIs(t, grantErr, web.ErrFileGrantInvalid)
+	require.ErrorIs(t, diffErr, web.ErrUnknownSession)
+	data, err := os.ReadFile(filepath.Join(linked, "sub/file"))
+	require.NoError(t, err)
+	require.Equal(t, "viewer", string(data))
 }

@@ -93,7 +93,7 @@ func newWorkspaceWithOptions(
 	signals := live.New()
 	files := hostfile.New()
 	git, dirs := gitworktree.New(files, 0), projectdir.New(files)
-	terminals := terminal.New(checkout.New(repo, dirs, git), inspection.New(db.Reader), ptyterm.New())
+	terminals := terminal.New(checkout.New(repo, dirs, git, nil, nil), inspection.New(db.Reader), ptyterm.New())
 	svc := ws.New(
 		options,
 		repo,

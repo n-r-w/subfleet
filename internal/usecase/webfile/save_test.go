@@ -29,11 +29,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	hostWriter := NewMockHostFileWriter(ctrl)
 	projectWriter := NewMockProjectFileWriter(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := NewNavigation(
-		New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil),
-		nil,
-		nil,
-	)
+	svc := New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	ctx := t.Context()
 
 	target := web.FileBrowserTarget{
@@ -166,11 +162,7 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	hostWriter := NewMockHostFileWriter(ctrl)
 	projectWriter := NewMockProjectFileWriter(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := NewNavigation(
-		New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil),
-		nil,
-		nil,
-	)
+	svc := New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	ctx := t.Context()
 
 	reader.EXPECT().IsDenied("/host.txt").Return(false).Times(2)
@@ -340,7 +332,19 @@ func TestSaveCheckoutFileValidationAndErrorMapping(t *testing.T) {
 	// Arrange a service backed by a mocked ProjectFileWriter.
 	ctrl := gomock.NewController(t)
 	projectWriter := NewMockProjectFileWriter(ctrl)
-	svc := New(NewMockHostFileReader(ctrl), nil, projectWriter, time.Now, "", mo.None[string](), nil, nil, nil)
+	svc := New(
+		NewMockHostFileReader(ctrl),
+		nil,
+		projectWriter,
+		time.Now,
+		"",
+		mo.None[string](),
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 	ctx := t.Context()
 
 	// Act and assert 1 MiB cap and UTF-8/NUL validation precede writer invocation.
@@ -421,7 +425,7 @@ func TestSaveFileBuildsViewFromCommittedOutcomeWithoutReopening(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	hostWriter := NewMockHostFileWriter(ctrl)
-	svc := NewNavigation(New(reader, hostWriter, nil, time.Now, "", mo.None[string](), nil, nil, nil), nil, nil)
+	svc := New(reader, hostWriter, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
 	ctx := t.Context()
 
 	const linkPath, resolvedPath = "/links/doc.md", "/real/dir/doc.md"

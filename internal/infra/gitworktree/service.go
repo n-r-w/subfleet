@@ -8,7 +8,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
-	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	workspace "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -25,7 +24,6 @@ var (
 	_ execution.CheckoutInspector  = (*Service)(nil)
 	_ workspace.GitAdapter         = (*Service)(nil)
 	_ webmonitor.CheckoutInspector = (*Service)(nil)
-	_ workbench.RootCheckoutReader = (*Service)(nil)
 )
 
 // New creates the adapter with the shared host-file policy and a setup timeout override.

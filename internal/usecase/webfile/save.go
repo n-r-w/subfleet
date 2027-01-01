@@ -24,7 +24,7 @@ const diffSaveLimitMessage = "diff edits are limited to 1 MiB; open the file in 
 
 // SaveFile re-verifies grant provenance, atomically replaces the target file, and builds the acknowledged
 // FileInspectView directly from admitted grant metadata and the committed WriteOutcome without re-reading disk.
-func (n *Navigation) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web.FileInspectView, error) {
+func (s *Service) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web.FileInspectView, error) {
 	if strings.TrimSpace(cmd.ExpectedHash) == "" {
 		return web.FileInspectView{}, web.ErrBrowserInvalidInput
 	}
@@ -39,7 +39,7 @@ func (n *Navigation) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web
 	if !validTextBytes(content) {
 		return web.FileInspectView{}, web.ErrFileInvalidContent
 	}
-	key, ok := n.grants.lookup(cmd.Token)
+	key, ok := s.grants.lookup(cmd.Token)
 	if !ok {
 		return web.FileInspectView{}, web.ErrFileGrantInvalid
 	}
@@ -48,13 +48,13 @@ func (n *Navigation) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web
 	var err error
 	switch key.scope {
 	case grantScopeProject:
-		outcome, err = n.saveProjectGrant(ctx, key, content, cmd.ExpectedHash)
+		outcome, err = s.saveProjectGrant(ctx, key, content, cmd.ExpectedHash)
 	case grantScopeReview:
-		outcome, err = n.saveReviewGrant(ctx, key, content, cmd.ExpectedHash)
+		outcome, err = s.saveReviewGrant(ctx, key, content, cmd.ExpectedHash)
 	case grantScopeExternal:
 		return web.FileInspectView{}, web.ErrFileGrantInvalid
 	case grantScopeHost:
-		outcome, err = n.saveHostGrant(ctx, key, content, cmd.ExpectedHash)
+		outcome, err = s.saveHostGrant(ctx, key, content, cmd.ExpectedHash)
 	default:
 		return web.FileInspectView{}, web.ErrFileGrantInvalid
 	}
@@ -73,7 +73,7 @@ func (n *Navigation) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web
 		format: format,
 		data:   content,
 	}
-	return n.buildInspectView(cmd.Token, key, source, mo.Some(outcome.ContentHash)), nil
+	return s.buildInspectView(cmd.Token, key, source, mo.Some(outcome.ContentHash)), nil
 }
 
 // SaveCheckoutFile validates a checkout-relative working-tree save and replaces the file atomically under root.
@@ -107,16 +107,16 @@ func (s *Service) SaveCheckoutFile(
 }
 
 // saveReviewGrant verifies the live task or session checkout before a rooted write.
-func (n *Navigation) saveReviewGrant(
+func (s *Service) saveReviewGrant(
 	ctx context.Context,
 	key grantKey,
 	content []byte,
 	expectedHash string,
 ) (WriteOutcome, error) {
-	_, err := n.checkouts.AuthorizeCheckout(ctx, checkoutTarget(key.reviewSelection()))
+	err := s.checkouts.VerifyFileRoot(ctx, key.reviewCheckout())
 	switch {
 	case err == nil:
-		return n.writeRootedGrant(ctx, key, content, expectedHash)
+		return s.writeRootedGrant(ctx, key, content, expectedHash)
 	case errors.Is(err, review.ErrStale),
 		errors.Is(err, review.ErrNotRepository),
 		errors.Is(err, review.ErrMissingDirectory):

@@ -15,6 +15,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -44,7 +45,11 @@ var errOutputLimit = errors.New("exceeded Git output limit")
 // Review applies the same host policy as the transcript viewer.
 type Review struct{ browser *Browser }
 
-var _ workbench.ReviewFiles = (*Review)(nil)
+// Review supplies guarded discovery and bounded review reads.
+var (
+	_ workbench.ReviewFiles = (*Review)(nil)
+	_ checkout.RootReader   = (*Review)(nil)
+)
 
 // NewReview creates a read-only checkout adapter.
 func NewReview(files *hostfile.Service, homePath string) *Review {

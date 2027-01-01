@@ -9,8 +9,8 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/terminal"
-	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // reviewMembersCTE enumerates sessions owned by the requested task.
@@ -21,7 +21,7 @@ const reviewMembersCTE = `members AS (
 
 // ReviewDirectories scopes reads to real task members. Ownerless runs and
 // unregistered origins have no root directory, regardless of navigation hints.
-func (s *Service) ReviewDirectories(ctx context.Context, id string) (_ []workbench.ReviewOrigin, err error) {
+func (s *Service) ReviewDirectories(ctx context.Context, id string) (_ []checkout.ReviewOrigin, err error) {
 	const query = `WITH ` + taskroot.VisibleRootsCTE + `, ` + reviewMembersCTE + `
  SELECT NULL,coalesce(o.physical_cwd,''),c.git_error,o.git_common_dir FROM roots o
  LEFT JOIN managed_conversations c ON c.owner=o.id WHERE o.id=?1
@@ -31,9 +31,9 @@ func (s *Service) ReviewDirectories(ctx context.Context, id string) (_ []workben
 		return nil, fmt.Errorf("query review directories: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	var origins []workbench.ReviewOrigin
+	var origins []checkout.ReviewOrigin
 	for rows.Next() {
-		var origin workbench.ReviewOrigin
+		var origin checkout.ReviewOrigin
 		if scanErr := rows.Scan(
 			&origin.SessionID,
 			&origin.PhysicalCWD,

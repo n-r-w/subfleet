@@ -282,7 +282,9 @@ func New(
 	})
 	git := gitworktree.New(hostFiles, 0)
 	workspaceStore := workspacerepo.New(db, executionStore)
-	checkouts := checkout.New(workspaceStore, dirs, git)
+	homeDir := projectdir.HomePath().OrEmpty()
+	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
+	checkouts := checkout.New(workspaceStore, dirs, git, queries, reviewFiles)
 	terminals := terminaluc.New(checkouts, queries, ptyterm.New())
 	workspaces := workspaceuc.New(
 		workspaceOptions(storageRoot),
@@ -300,7 +302,6 @@ func New(
 	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {
 		return nil, errors.Join(recoveryErr, closeStartup())
 	}
-	homeDir := projectdir.HomePath().OrEmpty()
 	hostUser := projectdir.HostUser()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
@@ -315,19 +316,17 @@ func New(
 		fileBrowser,
 		observations,
 		gitOpsAdapter,
-	)
-	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
-	reviewer := workbench.NewReviewer(
-		queries,
-		reviewFiles,
-		git,
+		browser,
 		checkouts,
+	)
+	reviewer := workbench.NewReviewer(
+		reviewFiles,
 		gitOpsAdapter,
 		checkouts,
 		webFiles,
 		hostUser,
 	)
-	gitOps := gitopsuc.New(reviewer, gitOpsAdapter, hostreview.New(), gitTextGen, settings, observations)
+	gitOps := gitopsuc.New(checkouts, gitOpsAdapter, hostreview.New(), gitTextGen, settings, observations)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -374,7 +373,7 @@ func New(
 		liveworkspace.WallClock(),
 		fileBrowser,
 		webFiles,
-		reviewer,
+		checkouts,
 		workspaces,
 		reviewFiles,
 		observations,
@@ -385,10 +384,9 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc, executor)
-	navigation := webfile.NewNavigation(webFiles, browser, reviewer)
 	webCtrl := webcontroller.New(
 		monitor,
-		navigation,
+		webFiles,
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		reviewer,
@@ -405,7 +403,7 @@ func New(
 		projectgroupuc.New(workspaceStore, observations),
 		chatTitles,
 		promptSuggestions,
-		codenav.New(navigation, navinfra.New()),
+		codenav.New(webFiles, navinfra.New()),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

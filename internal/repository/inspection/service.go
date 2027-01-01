@@ -6,6 +6,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/usecase/terminal"
 
+	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
 
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -24,7 +25,7 @@ type Service struct {
 var (
 	_ terminal.SessionOriginReader      = (*Service)(nil)
 	_ memory.HistorySource              = (*Service)(nil)
-	_ workbench.ReviewOrigins           = (*Service)(nil)
+	_ checkout.ReviewOrigins            = (*Service)(nil)
 	_ workbench.Inspection              = (*Service)(nil)
 	_ executionuc.ViewReader            = (*Service)(nil)
 	_ status.SessionReader              = (*Service)(nil)

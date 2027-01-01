@@ -162,6 +162,44 @@ func (mr *MockBrowserPathResolverMockRecorder) ResolveProjectFile(ctx, owner, re
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveProjectFile), ctx, owner, relPath)
 }
 
+// MockRootVerifier is a mock of RootVerifier interface.
+type MockRootVerifier struct {
+	ctrl     *gomock.Controller
+	recorder *MockRootVerifierMockRecorder
+	isgomock struct{}
+}
+
+// MockRootVerifierMockRecorder is the mock recorder for MockRootVerifier.
+type MockRootVerifierMockRecorder struct {
+	mock *MockRootVerifier
+}
+
+// NewMockRootVerifier creates a new mock instance.
+func NewMockRootVerifier(ctrl *gomock.Controller) *MockRootVerifier {
+	mock := &MockRootVerifier{ctrl: ctrl}
+	mock.recorder = &MockRootVerifierMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockRootVerifier) EXPECT() *MockRootVerifierMockRecorder {
+	return m.recorder
+}
+
+// VerifyFileRoot mocks base method.
+func (m *MockRootVerifier) VerifyFileRoot(arg0 context.Context, arg1 FileCheckout) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyFileRoot", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// VerifyFileRoot indicates an expected call of VerifyFileRoot.
+func (mr *MockRootVerifierMockRecorder) VerifyFileRoot(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyFileRoot", reflect.TypeOf((*MockRootVerifier)(nil).VerifyFileRoot), arg0, arg1)
+}
+
 // MockNavigationFS is a mock of NavigationFS interface.
 type MockNavigationFS struct {
 	ctrl     *gomock.Controller

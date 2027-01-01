@@ -10,47 +10,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
-	"github.com/n-r-w/subfleet/internal/usecase/gitops"
-	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
-	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
-	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
-	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
-
-// Navigation provides file grants and verified checkout access for symbol queries.
-type Navigation struct {
-	*Service
-	browser   NavigationFS
-	checkouts gitops.CheckoutAuthorizer
-}
-
-// Navigation serves both symbol queries and viewer operations requiring live authorization.
-var (
-	_ codenav.Access  = (*Navigation)(nil)
-	_ web.FileUsecase = (*Navigation)(nil)
-	// Embedding the file service preserves its existing grant and checkout contracts.
-	_ lifecycle.Files                 = (*Navigation)(nil)
-	_ liveworkspace.FileGrantResolver = (*Navigation)(nil)
-	_ webmonitor.FileGrantIssuer      = (*Navigation)(nil)
-	_ workbench.CheckoutFileSaver     = (*Navigation)(nil)
-)
-
-// NewNavigation connects viewer grants with browser and live review admission.
-func NewNavigation(files *Service, browser NavigationFS, checkouts gitops.CheckoutAuthorizer) *Navigation {
-	return &Navigation{
-		Service:   files,
-		browser:   browser,
-		checkouts: checkouts,
-	}
-}
 
 // OpenNavigation verifies the source before exposing a request-scoped workspace.
-func (n *Navigation) OpenNavigation(ctx context.Context, selection codenav.Selection) (codenav.Source, error) {
-	key, err := n.sourceKey(ctx, selection)
+func (s *Service) OpenNavigation(ctx context.Context, selection codenav.Selection) (codenav.Source, error) {
+	key, err := s.sourceKey(ctx, selection)
 	if err != nil {
 		return codenav.Source{}, err
 	}
-	source, err := n.snapshot(ctx, key)
+	source, err := s.snapshot(ctx, key)
 	if err != nil {
 		return codenav.Source{}, err
 	}
@@ -59,7 +27,7 @@ func (n *Navigation) OpenNavigation(ctx context.Context, selection codenav.Selec
 		Path: source.path,
 		Raw:  string(source.data),
 		Files: &navigationWorkspace{
-			nav:      n,
+			nav:      s,
 			source:   key,
 			physical: source.path,
 			token:    selection.Token,
@@ -68,18 +36,18 @@ func (n *Navigation) OpenNavigation(ctx context.Context, selection codenav.Selec
 }
 
 // sourceKey revalidates the original owner before allowing discovery under a checkout.
-func (n *Navigation) sourceKey(ctx context.Context, s codenav.Selection) (grantKey, error) {
-	if s.Token != "" {
-		key, ok := n.grants.lookup(s.Token)
+func (s *Service) sourceKey(ctx context.Context, selection codenav.Selection) (grantKey, error) {
+	if selection.Token != "" {
+		key, ok := s.grants.lookup(selection.Token)
 		if !ok {
 			return grantKey{}, web.ErrFileGrantInvalid
 		}
 		switch key.scope {
 		case grantScopeHost, grantScopeExternal:
-			_, err := n.grantCheckout(ctx, key)
+			_, err := s.grantCheckout(ctx, key)
 			return key, err
 		case grantScopeProject:
-			resolved, err := n.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
+			resolved, err := s.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
 			if err != nil {
 				return grantKey{}, browserAdmissionError(err)
 			}
@@ -88,32 +56,27 @@ func (n *Navigation) sourceKey(ctx context.Context, s codenav.Selection) (grantK
 			}
 			return key, nil
 		case grantScopeReview:
-			s = key.reviewSelection()
+			return s.reviewKey(ctx, key.reviewCheckout(), key.relativePath)
 		default:
 			return grantKey{}, web.ErrFileGrantInvalid
 		}
 	}
-	return n.reviewKey(ctx, s)
-}
-
-// checkoutTarget pins a live review selection to the root shown in the viewer.
-func checkoutTarget(s codenav.Selection) gitops.CheckoutAuthTarget {
-	return gitops.CheckoutAuthTarget{
-		TaskID:       mo.EmptyableToOption(s.TaskID),
-		SessionID:    s.SessionID,
-		ProjectKey:   mo.EmptyableToOption(s.ProjectKey),
-		WorktreeID:   s.WorktreeID,
-		ExpectedRoot: s.Root,
-	}
+	return s.reviewKey(ctx, FileCheckout{
+		TaskID:       selection.TaskID,
+		SessionID:    selection.SessionID,
+		ProjectKey:   mo.EmptyableToOption(selection.ProjectKey),
+		WorktreeID:   selection.WorktreeID,
+		ExpectedRoot: selection.Root,
+	}, selection.Path)
 }
 
 // reviewKey checks the selected live Git root, including sessions working outside the task base.
-func (n *Navigation) reviewKey(ctx context.Context, s codenav.Selection) (grantKey, error) {
-	auth, err := n.checkouts.AuthorizeCheckout(ctx, checkoutTarget(s))
+func (s *Service) reviewKey(ctx context.Context, owner FileCheckout, relativePath string) (grantKey, error) {
+	err := s.checkouts.VerifyFileRoot(ctx, owner)
 	if err != nil {
 		return grantKey{}, err
 	}
-	path, err := n.browser.NavigationFile(ctx, auth.Root, s.Path)
+	path, err := s.browser.NavigationFile(ctx, owner.ExpectedRoot, relativePath)
 	if err != nil {
 		if errors.Is(err, ErrInvalidPath) {
 			return grantKey{}, web.ErrBrowserInvalidInput
@@ -122,30 +85,30 @@ func (n *Navigation) reviewKey(ctx context.Context, s codenav.Selection) (grantK
 	}
 	origin := web.FileOrigin{
 		Kind: web.FileOriginTask,
-		ID:   s.TaskID,
+		ID:   owner.TaskID,
 	}
 	scope := grantScopeReview
-	if s.ProjectKey != "" {
+	if project, ok := owner.ProjectKey.Get(); ok {
 		origin = web.FileOrigin{
 			Kind: web.FileOriginProject,
-			ID:   s.ProjectKey,
+			ID:   project,
 		}
 		scope = grantScopeProject
 	}
 	return grantKey{
 		origin:       origin,
 		scope:        scope,
-		sessionID:    s.SessionID,
-		root:         auth.Root,
-		checkoutID:   s.WorktreeID.OrEmpty(),
-		relativePath: s.Path,
+		sessionID:    owner.SessionID,
+		root:         owner.ExpectedRoot,
+		checkoutID:   owner.WorktreeID.OrEmpty(),
+		relativePath: relativePath,
 		path:         path,
 	}, nil
 }
 
 // snapshot admits only regular bounded source documents using viewer classification.
-func (n *Navigation) snapshot(ctx context.Context, key grantKey) (sourceSnapshot, error) {
-	file, err := n.reader.Open(ctx, key.path)
+func (s *Service) snapshot(ctx context.Context, key grantKey) (sourceSnapshot, error) {
+	file, err := s.reader.Open(ctx, key.path)
 	if err != nil {
 		return sourceSnapshot{}, key.hostError(err)
 	}
@@ -164,7 +127,7 @@ func (n *Navigation) snapshot(ctx context.Context, key grantKey) (sourceSnapshot
 
 // navigationWorkspace retains only the original grant identity and its physical source.
 type navigationWorkspace struct {
-	nav      *Navigation
+	nav      *Service
 	source   grantKey // Authorized provenance for sibling grants.
 	physical string   // Physical source, even for an aliased viewer path.
 	token    string   // Existing viewer token, absent for working diffs.

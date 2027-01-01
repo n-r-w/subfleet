@@ -19,11 +19,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
-	"github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-//go:generate go tool mockgen -destination=checkout_mock_test.go -package=webfile_test -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/gitops CheckoutAuthorizer
+//go:generate go tool mockgen -destination=checkout_mock_test.go -package=webfile_test -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/webfile RootVerifier
 
 // TestNavigationSession verifies that jumps retain the selected checkout and external files cannot be saved.
 func TestNavigationSession(t *testing.T) {
@@ -44,8 +43,7 @@ func TestNavigationSession(t *testing.T) {
 	}
 	host := hostfile.New(func(path string) bool { return path == blocked })
 	browser := projectdir.NewBrowser(host, base)
-	files := webfile.New(host, host, browser, time.Now, base, mo.None[string](), nil, nil, nil)
-	authorizer := NewMockCheckoutAuthorizer(gomock.NewController(t))
+	authorizer := NewMockRootVerifier(gomock.NewController(t))
 	selection := codenav.Selection{
 		Token:      "",
 		TaskID:     "task",
@@ -55,21 +53,17 @@ func TestNavigationSession(t *testing.T) {
 		Root:       root,
 		Path:       "main.ts",
 	}
-	authTarget := gitops.CheckoutAuthTarget{
-		TaskID:       mo.Some("task"),
+	authTarget := webfile.FileCheckout{
+		TaskID:       "task",
 		SessionID:    selection.SessionID,
 		ProjectKey:   mo.None[string](),
 		WorktreeID:   mo.None[string](),
 		ExpectedRoot: root,
 	}
-	authorizer.EXPECT().AuthorizeCheckout(ctx, authTarget).Return(gitops.AuthorizedCheckout{
-		Root:            root,
-		ProjectKey:      mo.None[string](),
-		WorktreeBaseRef: mo.None[string](),
-	}, nil).Times(4)
-	nav := webfile.NewNavigation(files, browser, authorizer)
+	authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(nil).Times(4)
+	files := webfile.New(host, host, browser, time.Now, base, mo.None[string](), nil, nil, nil, browser, authorizer)
 	// Act on the selected working file.
-	opened, err := nav.OpenNavigation(ctx, selection)
+	opened, err := files.OpenNavigation(ctx, selection)
 	// Assert the revision preserves raw bytes and the engine sees normalized imports.
 	require.NoError(t, err)
 	require.Equal(t, source, opened.Path)
@@ -90,7 +84,7 @@ func TestNavigationSession(t *testing.T) {
 	// Act on a symlink supplied as a working-diff source.
 	invalid := selection
 	invalid.Path = "link.ts"
-	_, err = nav.OpenNavigation(ctx, invalid)
+	_, err = files.OpenNavigation(ctx, invalid)
 	// Assert the project rejection is reported as an ordinary file-admission error.
 	require.ErrorIs(t, err, web.ErrFileNonRegular)
 	// Act on an external file also reachable through a normal host grant.
@@ -99,7 +93,7 @@ func TestNavigationSession(t *testing.T) {
 	view, err := files.InspectFile(ctx, target.Token)
 	require.NoError(t, err)
 	writable := files.IssueGrant(view.Origin, external)
-	_, err = nav.SaveFile(ctx, web.SaveFileCommand{
+	_, err = files.SaveFile(ctx, web.SaveFileCommand{
 		Token:        target.Token,
 		Content:      "changed",
 		ExpectedHash: view.ContentHash.MustGet(),
@@ -112,14 +106,14 @@ func TestNavigationSession(t *testing.T) {
 	// Act on a sibling and navigate again using only its token.
 	local, err := opened.Files.Grant(ctx, sibling)
 	require.NoError(t, err)
-	next, err := nav.OpenNavigation(ctx, tokenSelection(local.Token))
+	next, err := files.OpenNavigation(ctx, tokenSelection(local.Token))
 	// Assert a second jump still uses the selected checkout, not the parent task base.
 	require.NoError(t, err)
 	require.Equal(t, root, next.Root)
 	require.Equal(t, "local.ts", local.DisplayPath)
 	require.False(t, local.ReadOnly)
 	// Act on a session-scoped save.
-	saved, err := nav.SaveFile(ctx, web.SaveFileCommand{
+	saved, err := files.SaveFile(ctx, web.SaveFileCommand{
 		Token:        local.Token,
 		Content:      "next",
 		ExpectedHash: view.ContentHash.MustGet(),
@@ -134,9 +128,9 @@ func TestNavigationSession(t *testing.T) {
 		{review.ErrProtected, web.ErrFileProtectedPath},
 		{review.ErrGitUnavailable, review.ErrGitUnavailable},
 	} {
-		authorizer.EXPECT().AuthorizeCheckout(ctx, authTarget).Return(gitops.AuthorizedCheckout{}, tc.cause)
+		authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(tc.cause)
 		// Act with a matching hash.
-		_, saveErr := nav.SaveFile(ctx, web.SaveFileCommand{
+		_, saveErr := files.SaveFile(ctx, web.SaveFileCommand{
 			Token:        local.Token,
 			Content:      "unexpected",
 			ExpectedHash: saved.ContentHash.MustGet(),
@@ -154,7 +148,7 @@ func TestNavigationSession(t *testing.T) {
 	// Assert the session capability expires independently of its parent task.
 	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
 	// Act on an ordinary host grant without checkout provenance.
-	hostSource, err := nav.OpenNavigation(ctx, tokenSelection(writable))
+	hostSource, err := files.OpenNavigation(ctx, tokenSelection(writable))
 	require.NoError(t, err)
 	paths, _, err := hostSource.Files.Paths(ctx)
 	// Assert no implicit crawl and same-file jumps preserve existing rights.
@@ -173,8 +167,7 @@ func TestNavigationReplacement(t *testing.T) {
 	base := t.TempDir()
 	path := filepath.Join(base, "main.ts")
 	host := hostfile.New(func(string) bool { return false })
-	files := webfile.New(host, host, nil, time.Now, base, mo.None[string](), nil, nil, nil)
-	nav := webfile.NewNavigation(files, nil, nil)
+	files := webfile.New(host, host, nil, time.Now, base, mo.None[string](), nil, nil, nil, nil, nil)
 	token := files.IssueGrant(web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",
@@ -188,7 +181,7 @@ func TestNavigationReplacement(t *testing.T) {
 	} {
 		require.NoError(t, os.WriteFile(path, tc.data, 0o600))
 		// Act on the replaced file.
-		_, err := nav.OpenNavigation(t.Context(), tokenSelection(token))
+		_, err := files.OpenNavigation(t.Context(), tokenSelection(token))
 		// Assert the viewer classification determines the navigation error.
 		require.ErrorIs(t, err, tc.want)
 	}

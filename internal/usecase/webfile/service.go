@@ -12,6 +12,7 @@ import (
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
+	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -22,6 +23,8 @@ const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
+	browser       NavigationFS
+	checkouts     RootVerifier
 	reader        HostFileReader
 	hostWriter    HostFileWriter
 	projectWriter ProjectFileWriter
@@ -34,6 +37,8 @@ type Service struct {
 
 // Service serves file previews, conditional atomic writes, and lifecycle grant revocation.
 var (
+	_ codenav.Access              = (*Service)(nil)
+	_ web.FileUsecase             = (*Service)(nil)
 	_ lifecycle.Files             = (*Service)(nil)
 	_ webmonitor.FileGrantIssuer  = (*Service)(nil)
 	_ workbench.CheckoutFileSaver = (*Service)(nil)
@@ -50,8 +55,12 @@ func New(
 	resolver BrowserPathResolver,
 	invalidations GrantInvalidationPublisher,
 	blame FileBlameReader,
+	browser NavigationFS,
+	checkouts RootVerifier,
 ) *Service {
 	return &Service{
+		browser:       browser,
+		checkouts:     checkouts,
 		reader:        reader,
 		hostWriter:    hostWriter,
 		projectWriter: projectWriter,
