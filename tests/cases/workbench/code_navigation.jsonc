@@ -1,0 +1,47 @@
+{
+  "name": "Workbench code navigation binds revisions and checkout grants",
+  "steps": [
+    // Arrange a tracked TypeScript entry point, a local module, a sibling dependency and a protected import.
+    {"id":"repo","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"edit-repo","alias":"edit-repo-alias"}},
+    {"id":"init-git","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.repo.response.cwd}}","branch":"main"}},
+    {"id":"private-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"edit-repo/private","alias":"edit-repo-private-alias"}},
+    {"id":"private","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/private/secret.ts","content":"export const hidden = 3;\n"}},
+    {"id":"shared","kind":"prepare","handler":"WriteReloadFile","request":{"path":"shared.ts","content":"export const shared = 2;\n"}},
+    {"id":"module","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/local.ts","content":"export const local = 1;\n"}},
+    {"id":"source","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/main.ts","content":"import { local } from './local';\nimport { shared } from '../shared.ts';\nimport { hidden } from './private/secret';\n"}},
+    {"id":"stage-initial","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["add","main.ts","local.ts"]}},
+    {"id":"commit-initial","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-m","initial"]}},
+    {"id":"working","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/main.ts","content":"import { local } from './local';\nimport { shared } from '../shared.ts';\nimport { hidden } from './private/secret';\nlocal + shared + hidden;\n"}},
+    {"id":"config","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"protect-private","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/private'}}\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.repo.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},
+
+    // Act on the clean editor revision. Assert the definition range and exercise the writable checkout grant.
+    {"id":"open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"project_key":"{{steps.project.response.body.key}}","scope":"project","path":"main.ts"}},"expect_mode":"partial","expect":{"status":200,"body":{"content_hash":{"$not_empty":true}}}},
+    {"id":"local","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"token":"{{steps.open.response.body.token}}","expected_hash":"{{steps.open.response.body.content_hash}}","line":3,"character":1}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":"{{steps.repo.response.cwd}}/local.ts","line":0,"character":13,"end_line":0,"end_character":18,"same_file":false,"read_only":false}]}}},
+    {"id":"inspect","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.local.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const local = 1;\n"}}},
+    {"id":"save","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/files/{token}","headers":{"Content-Type":"application/json"},"body":{"content":"export const local = 4;\n","expected_hash":"{{steps.inspect.response.body.content_hash}}"},"path_params":{"token":"{{steps.local.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const local = 4;\n"}}},
+
+    // Act on an unsaved replacement. Assert only the draft use is returned, with its own snippet and UTF-16 column.
+    {"id":"references","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/references","headers":{"Content-Type":"application/json"},"body":{"token":"{{steps.open.response.body.token}}","content":"const draft = 1;\n'🧭' + draft;\n","line":0,"character":6}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"same_file":true,"line":1,"character":7,"end_character":12,"preview":"'🧭' + draft;","preview_start":0}]}}},
+
+    // Act from the project diff using its working hash. Assert an external target stays read-only through inspect and save.
+    {"id":"diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/diff","query":{"root":["{{steps.repo.response.cwd}}"],"path":["main.ts"],"layer":["unstaged"]},"path_params":{"project":"{{steps.project.response.body.key}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"sections":[{"section":"unstaged","content_hash":"{{steps.open.response.body.content_hash}}"}]}}},
+    {"id":"external","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"project_key":"{{steps.project.response.body.key}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":9}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":{"$matches":"/shared\\.ts$"},"read_only":true}]}}},
+    {"id":"inspect-shared","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.external.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const shared = 2;\n","read_only":true}}},
+    {"id":"reject-save","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/files/{token}","headers":{"Content-Type":"application/json"},"body":{"content":"overwrite\n","expected_hash":"{{steps.inspect-shared.response.body.content_hash}}"},"path_params":{"token":"{{steps.external.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid"}}},
+    {"id":"preserved","kind":"verify","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":"../shared.ts"},"expect_mode":"partial","expect":{"content":"export const shared = 2;\n"}},
+
+    // Arrange a task rooted at the same checkout.
+    {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200,"body":{"revision":{"$not_empty":true}}}},
+    {"id":"task","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"navigation","configuration":"coding","cwd":"{{steps.repo.response.cwd}}","physical_cwd":"{{steps.repo.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
+    // Act on two imports from the task diff. Assert only the admitted dependency resolves.
+    {"id":"task-local","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"task_id":"{{steps.task.response.body.task_id}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":1}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":"{{steps.repo.response.cwd}}/local.ts","read_only":false}]}}},
+    {"id":"protected","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"task_id":"{{steps.task.response.body.task_id}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":18}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[]}}},
+
+    // Act after the working file changes. Assert a stale clean revision cannot resolve against new bytes.
+    {"id":"changed","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/main.ts","content":"const replacement = 5;\n"}},
+    {"id":"stale","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"token":"{{steps.open.response.body.token}}","expected_hash":"{{steps.open.response.body.content_hash}}","line":3,"character":1}},"expect_mode":"partial","expect":{"status":409,"body":{"code":"conflict"}}}
+  ]
+}
