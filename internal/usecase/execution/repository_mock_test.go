@@ -250,22 +250,6 @@ func (m *MockStopRepository) EXPECT() *MockStopRepositoryMockRecorder {
 	return m.recorder
 }
 
-// Fence mocks base method.
-func (m *MockStopRepository) Fence(arg0 context.Context, arg1 chat.Intent, arg2 branch.Scope) (chat.Receipt, branch.Scope, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Fence", arg0, arg1, arg2)
-	ret0, _ := ret[0].(chat.Receipt)
-	ret1, _ := ret[1].(branch.Scope)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// Fence indicates an expected call of Fence.
-func (mr *MockStopRepositoryMockRecorder) Fence(arg0, arg1, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Fence", reflect.TypeOf((*MockStopRepository)(nil).Fence), arg0, arg1, arg2)
-}
-
 // Fenced mocks base method.
 func (m *MockStopRepository) Fenced(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()
@@ -280,18 +264,18 @@ func (mr *MockStopRepositoryMockRecorder) Fenced(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Fenced", reflect.TypeOf((*MockStopRepository)(nil).Fenced), arg0, arg1)
 }
 
-// FinishMember mocks base method.
-func (m *MockStopRepository) FinishMember(arg0 context.Context, arg1 branch.Node, arg2 branch.Result) error {
+// FinishStopMember mocks base method.
+func (m *MockStopRepository) FinishStopMember(arg0 context.Context, arg1 branch.Node, arg2 branch.Result, arg3 StopSettlementDecision) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FinishMember", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "FinishStopMember", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// FinishMember indicates an expected call of FinishMember.
-func (mr *MockStopRepositoryMockRecorder) FinishMember(arg0, arg1, arg2 any) *gomock.Call {
+// FinishStopMember indicates an expected call of FinishStopMember.
+func (mr *MockStopRepositoryMockRecorder) FinishStopMember(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishMember", reflect.TypeOf((*MockStopRepository)(nil).FinishMember), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishStopMember", reflect.TypeOf((*MockStopRepository)(nil).FinishStopMember), arg0, arg1, arg2, arg3)
 }
 
 // ForgetLaunch mocks base method.
@@ -308,34 +292,34 @@ func (mr *MockStopRepositoryMockRecorder) ForgetLaunch(arg0, arg1 any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetLaunch", reflect.TypeOf((*MockStopRepository)(nil).ForgetLaunch), arg0, arg1)
 }
 
-// InspectBranch mocks base method.
-func (m *MockStopRepository) InspectBranch(arg0 context.Context, arg1 branch.Target) (branch.Scope, error) {
+// ReadBranchSnapshot mocks base method.
+func (m *MockStopRepository) ReadBranchSnapshot(arg0 context.Context, arg1 branch.Target) (BranchSnapshot, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InspectBranch", arg0, arg1)
-	ret0, _ := ret[0].(branch.Scope)
+	ret := m.ctrl.Call(m, "ReadBranchSnapshot", arg0, arg1)
+	ret0, _ := ret[0].(BranchSnapshot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// InspectBranch indicates an expected call of InspectBranch.
-func (mr *MockStopRepositoryMockRecorder) InspectBranch(arg0, arg1 any) *gomock.Call {
+// ReadBranchSnapshot indicates an expected call of ReadBranchSnapshot.
+func (mr *MockStopRepositoryMockRecorder) ReadBranchSnapshot(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectBranch", reflect.TypeOf((*MockStopRepository)(nil).InspectBranch), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadBranchSnapshot", reflect.TypeOf((*MockStopRepository)(nil).ReadBranchSnapshot), arg0, arg1)
 }
 
-// Outstanding mocks base method.
-func (m *MockStopRepository) Outstanding(arg0 context.Context) ([]branch.Node, error) {
+// ReconcileOutstandingStops mocks base method.
+func (m *MockStopRepository) ReconcileOutstandingStops(arg0 context.Context, arg1 StopRecoveryDecision) ([]branch.Node, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Outstanding", arg0)
+	ret := m.ctrl.Call(m, "ReconcileOutstandingStops", arg0, arg1)
 	ret0, _ := ret[0].([]branch.Node)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Outstanding indicates an expected call of Outstanding.
-func (mr *MockStopRepositoryMockRecorder) Outstanding(arg0 any) *gomock.Call {
+// ReconcileOutstandingStops indicates an expected call of ReconcileOutstandingStops.
+func (mr *MockStopRepositoryMockRecorder) ReconcileOutstandingStops(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Outstanding", reflect.TypeOf((*MockStopRepository)(nil).Outstanding), arg0)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconcileOutstandingStops", reflect.TypeOf((*MockStopRepository)(nil).ReconcileOutstandingStops), arg0, arg1)
 }
 
 // ReserveLaunch mocks base method.
@@ -350,6 +334,22 @@ func (m *MockStopRepository) ReserveLaunch(arg0 context.Context, arg1, arg2, arg
 func (mr *MockStopRepositoryMockRecorder) ReserveLaunch(arg0, arg1, arg2, arg3, arg4 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReserveLaunch", reflect.TypeOf((*MockStopRepository)(nil).ReserveLaunch), arg0, arg1, arg2, arg3, arg4)
+}
+
+// TransactStop mocks base method.
+func (m *MockStopRepository) TransactStop(arg0 context.Context, arg1 chat.Intent, arg2 branch.Target, arg3 StopFenceDecision) (chat.Receipt, branch.Scope, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TransactStop", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(chat.Receipt)
+	ret1, _ := ret[1].(branch.Scope)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// TransactStop indicates an expected call of TransactStop.
+func (mr *MockStopRepositoryMockRecorder) TransactStop(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TransactStop", reflect.TypeOf((*MockStopRepository)(nil).TransactStop), arg0, arg1, arg2, arg3)
 }
 
 // MockManagedRepository is a mock of ManagedRepository interface.

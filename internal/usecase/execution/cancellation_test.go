@@ -144,9 +144,11 @@ func TestStopDuringPreparation(t *testing.T) {
 			n.Owner = "owner"
 			n.Preparing = true
 			complete := make(chan struct{}, 1)
-			stops.EXPECT().FinishMember(gomock.Any(), n, gomock.Cond(func(r branch.Result) bool {
+			stops.EXPECT().FinishStopMember(gomock.Any(), n, gomock.Cond(func(r branch.Result) bool {
 				return r.StoppedBy.OrEmpty() == branch.User && r.Disposition == branch.Stopped
-			})).Do(func(context.Context, branch.Node, branch.Result) { complete <- struct{}{} })
+			}), gomock.Any()).Do(func(context.Context, branch.Node, branch.Result, StopSettlementDecision) {
+				complete <- struct{}{}
+			})
 			// Act after admission but before the version probe completes.
 			close(release)
 			synctest.Wait()

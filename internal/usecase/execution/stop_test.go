@@ -70,8 +70,8 @@ func TestFencedFollowup(t *testing.T) {
 				var node branch.Node
 				node.ID, node.Owner, node.Local, node.Attempt = view.ID, "owner", view.LocalID, 2
 				var result branch.Result
-				stops.EXPECT().FinishMember(gomock.Any(), node, gomock.Any()).Do(
-					func(_ context.Context, _ branch.Node, r branch.Result) { result = r })
+				stops.EXPECT().FinishStopMember(gomock.Any(), node, gomock.Any(), gomock.Any()).Do(
+					func(_ context.Context, _ branch.Node, r branch.Result, _ StopSettlementDecision) { result = r })
 
 				// Act only after the worker has returned to the actor.
 				sent := make(chan error, 1)
@@ -119,13 +119,16 @@ func TestStopVerificationFailure(t *testing.T) {
 		s.actors.Add(1)
 		go a.run(t.Context())
 		queries.EXPECT().ReadSessions(gomock.Any(), node.Owner, node.Local).Return([]delegation.View{view}, nil)
-		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, errors.New("interrupt refused"))
+		handle.EXPECT().Interrupt(gomock.Cond(func(ctx context.Context) bool {
+			_, bounded := ctx.Deadline()
+			return bounded
+		})).Return(nil, errors.New("interrupt refused"))
 		handle.EXPECT().Close()
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
 		queries.EXPECT().ReadSessions(gomock.Any(), node.Owner, node.Local).Return(nil, errors.New("read failed"))
 		var result branch.Result
-		stops.EXPECT().FinishMember(gomock.Any(), node, gomock.Any()).Do(
-			func(_ context.Context, _ branch.Node, r branch.Result) { result = r })
+		stops.EXPECT().FinishStopMember(gomock.Any(), node, gomock.Any(), gomock.Any()).Do(
+			func(_ context.Context, _ branch.Node, r branch.Result, _ StopSettlementDecision) { result = r })
 
 		// Act through the same asynchronous path as Fleet.
 		s.InterruptMember(t.Context(), node)

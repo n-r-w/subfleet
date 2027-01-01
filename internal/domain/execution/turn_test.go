@@ -9,6 +9,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestRetainedWork separates idle residency from cleanup obligations.
+func TestRetainedWork(t *testing.T) {
+	t.Parallel()
+	require.False(t, HasRetainedWork(Idle, true, false))
+	require.False(t, HasRetainedWork(Error, false, false))
+	require.True(t, HasRetainedWork(Error, true, false))
+	require.True(t, HasRetainedWork(Idle, false, true))
+}
+
+// TestSettlementOutcome gives interruption precedence over a simultaneous error.
+func TestSettlementOutcome(t *testing.T) {
+	t.Parallel()
+	// Arrange a terminal observation.
+	var result Settlement
+	// Act and assert classification as failure and interruption evidence arrives.
+	require.Equal(t, Completed, result.Outcome())
+	result.Failure = errors.New("interrupted")
+	require.Equal(t, Failed, result.Outcome())
+	result.Stopped = true
+	require.Equal(t, Stopped, result.Outcome())
+}
+
 // TestTerminalPrecedence keeps an observed result authoritative through interruption and loss.
 func TestTerminalPrecedence(t *testing.T) {
 	t.Parallel()

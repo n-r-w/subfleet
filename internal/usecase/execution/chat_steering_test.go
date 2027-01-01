@@ -97,7 +97,10 @@ func TestStopDrainsSubmissionRefusal(t *testing.T) {
 	store, live, handle := NewMockManagedRepository(ctrl), NewMockLivePublisher(ctrl), NewMockAgentHandle(ctrl)
 	a.manager = &Service{}
 	a.manager.managed.services.Store, a.manager.live, a.handle = store, live, handle
-	handle.EXPECT().Interrupt(gomock.Any()).Return([]DriverEvent{refusal}, nil)
+	handle.EXPECT().Interrupt(gomock.Cond(func(ctx context.Context) bool {
+		_, bounded := ctx.Deadline()
+		return bounded
+	})).Return([]DriverEvent{refusal}, nil)
 	var commits []ManagedChange
 	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(

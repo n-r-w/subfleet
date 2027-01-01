@@ -153,12 +153,13 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
  UPDATE sessions SET status='running',outcome=NULL WHERE id='sf-2';`)
 	execution := store.New(db, nil)
 	repo := lifecycle.New(db, execution)
-	scope, err := execution.InspectBranch(ctx, branch.Target{
+	svc := stopService(execution)
+	scope, err := svc.InspectBranch(ctx, branch.Target{
 		Task:    "orch-1",
 		Session: "sf-2",
 	})
 	require.NoError(t, err)
-	_, dispatch, err := execution.Fence(ctx, chat.Intent{
+	_, dispatch, err := svc.Fence(ctx, chat.Intent{
 		ID:     "branch-stop",
 		Kind:   branch.Stop,
 		Target: "sf-2",
@@ -183,7 +184,7 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 
 	// Act after the interrupt has finished with a retained resource.
 	member := dispatch.Members[0]
-	require.NoError(t, execution.FinishMember(ctx, member, branch.Result{
+	require.NoError(t, execution.FinishStopMember(ctx, member, branch.Result{
 		ID:          member.ID,
 		Name:        member.Name,
 		Attempt:     member.Attempt,
@@ -191,7 +192,7 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 		StoppedBy:   mo.None[string](),
 		Diagnostic:  mo.Some("interrupt failed"),
 		Retained:    true,
-	}))
+	}, classifyDrain))
 	admitted, err := repo.AdmitArchive(ctx, selection, true)
 
 	// Assert completed failure is retryable and the root can be guarded again.

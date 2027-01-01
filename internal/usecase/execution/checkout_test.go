@@ -561,8 +561,8 @@ func TestReleaseCheckoutClearsColdRetention(t *testing.T) {
 		SessionUsage:  mo.None[execution.SessionUsage](),
 	}, local)
 	views.EXPECT().ReadSessions(ctx, owner, local).Return([]delegation.View{view}, nil).Times(3)
-	stops.EXPECT().FinishMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),
-		gomock.Cond(func(r branch.Result) bool { return !r.Retained })).Return(nil)
+	stops.EXPECT().FinishStopMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),
+		gomock.Cond(func(r branch.Result) bool { return !r.Retained }), gomock.Any()).Return(nil)
 
 	// Act and assert the selected retention is verified without launching or addressing any sibling.
 	require.NoError(t, svc.ReleaseCheckout(ctx, ws.CheckoutDrain{

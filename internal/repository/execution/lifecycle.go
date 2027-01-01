@@ -9,7 +9,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 // InspectLifecycleWork captures active work, retained resources and exact stop generations together.
@@ -35,8 +37,8 @@ func (s *Service) InspectLifecycleWork(
 		}
 		gen = record.Generation()
 		running = record.State.HasWork()
-		preparing = record.State.Status == chat.Starting
-		work.NeedsRelease = running || record.State.Status == chat.Ready
+		preparing = record.State.StopPreparing()
+		work.NeedsRelease = record.State.NeedsRelease()
 		if running {
 			work.Counts.RunningChats = 1
 		}
@@ -54,16 +56,14 @@ func (s *Service) InspectLifecycleWork(
 		// Idle active chats can retain a handle; archived chats already released it.
 		work.Members = append(work.Members, root)
 	}
-	facts, err := lineageFacts(ctx, tx, root)
+	facts, err := lineageFacts(ctx, tx, id)
 	if err != nil {
 		return work, err
 	}
-	nodes := make([]branch.Node, 0, len(facts))
+	nodes := make([]branch.Node, 0, len(facts)+1)
 	nodes = append(nodes, root)
-	for i := 1; i < len(facts); i++ {
-		fact := &facts[i]
-		addLifecycleMember(&work, fact)
-		nodes = append(nodes, fact.Node)
+	for i := range facts {
+		nodes = append(nodes, addLifecycleMember(&work, &facts[i]))
 	}
 	if !managed && work.Counts.ActiveSubagents != 0 {
 		work.Counts.ExternalActiveSessions = 1
@@ -75,14 +75,18 @@ func (s *Service) InspectLifecycleWork(
 	return work, err
 }
 
-// addLifecycleMember includes idle members so teardown can inspect the in-memory registry.
-func addLifecycleMember(work *lifecycle.Work, fact *stopNode) {
-	if fact.work {
+// addLifecycleMember includes idle registry entries and expands cleanup to all saved runtimes.
+func addLifecycleMember(work *lifecycle.Work, fact *uc.LineageFact) branch.Node {
+	n := fact.Node
+	active := fact.Phase.HasActiveWork(fact.Status)
+	if active {
 		work.Counts.ActiveSubagents++
 	}
-	fact.Active = fact.Active || fact.runtime
-	work.NeedsRelease = work.NeedsRelease || fact.Active
-	work.Members = append(work.Members, fact.Node)
+	retained := execution.HasRetainedWork(fact.Status, fact.HasRuntime, fact.HasRetainedStop)
+	n.Active = active || retained || fact.HasRuntime
+	work.NeedsRelease = work.NeedsRelease || n.Active
+	work.Members = append(work.Members, n)
+	return n
 }
 
 // FenceLifecycleWork fences a managed stop through the same receipt and queue-hold path as Stop.
@@ -114,8 +118,12 @@ func (s *Service) FenceLifecycleWork(ctx context.Context, tx *sql.Tx, work *life
 		if err != nil {
 			return chat.State{}, err
 		}
-		_, state, err := fenceScope(ctx, tx, intent.ID, work.Scope, record.State, true, receipt)
-		return state, err
+		// The owner-wide check rules out any existing child drain.
+		plan := branch.PlanFence(work.Scope, nil, true)
+		state := record.State
+		state.Hold(nil)
+		state.Controls.SteeringRevision++
+		return state, writeStopAdmission(ctx, tx, intent.ID, plan, record.State, state, receipt)
 	})
 	return err
 }

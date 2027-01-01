@@ -151,6 +151,20 @@ func (s State) HasWork() bool {
 	return s.Status == Starting || s.InFlight() || s.Active.IsSome() || s.Compaction.IsSome()
 }
 
+// StopPreparing marks a managed launch in a Stop snapshot.
+func (s State) StopPreparing() bool { return s.Status == Starting }
+
+// HasStoppableWork excludes launches with neither input nor compaction.
+func (s State) HasStoppableWork() bool {
+	return s.HasWork() && (!s.StopPreparing() || s.Delivery == execution.Preparing || s.Compaction.IsSome())
+}
+
+// NeedsRelease includes idle handles that may still be resident.
+func (s State) NeedsRelease() bool { return s.HasWork() || s.Status == Ready }
+
+// RetainedCleared reports verified managed cleanup after restore.
+func (s State) RetainedCleared() bool { return s.Status == Failed || s.Status == Released }
+
 // Fault pins a live failure to the last observed conversation.
 type Fault struct {
 	// ID identifies the managed chat.

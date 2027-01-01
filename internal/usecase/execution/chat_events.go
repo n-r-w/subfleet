@@ -70,7 +70,7 @@ func (a *chatActor) logStartingLoss(ctx context.Context, wasStarting bool, e Dri
 	if !wasStarting || a.record.State.Status != chat.Failed {
 		return
 	}
-	if e.Kind != ProcessExit && e.Kind != ObservationLost {
+	if !e.IsHandleLoss() {
 		return
 	}
 	cause := e.Cause
@@ -212,15 +212,14 @@ func (a *chatActor) clearStartupStatus() {
 
 // handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
 func (e DriverEvent) handleEvent() bool {
-	return e.Kind == ContextUsageUpdated || e.Kind == SessionUsageUpdated || e.Kind == ProcessExit ||
-		e.Kind == ObservationLost || e.Kind == BackendSessionBound || e.Kind == PrepareEffect || e.Kind == LaunchBound
+	return e.IsTelemetry() || e.IsHandleLoss() || e.IsSetupBarrier()
 }
 
 // drainable permits observations but not a fresh effect after Stop.
 func (e DriverEvent) drainable() bool {
-	return e.Kind == ContextUsageUpdated || e.Kind == SessionUsageUpdated || e.Kind == TurnSettled ||
-		e.Kind == Output || e.Kind == TurnAccepted || e.Kind == SteeringDelivered || e.Kind == SteeringUncertain ||
-		e.Kind == SteeringRefused || e.Kind == TargetClosed || e.Kind == BlockClosed || e.Kind == SubmissionRejected
+	return e.IsCommonDrainObservation() || e.Kind == TurnAccepted ||
+		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain || e.Kind == SteeringRefused ||
+		e.Kind == TargetClosed || e.Kind == BlockClosed || e.Kind == SubmissionRejected
 }
 
 // updateUsage skips duplicate writes and never revives a retired handle.
@@ -263,7 +262,7 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return updateUsage(r, e.ContextUsage)
 	case e.Kind == SessionUsageUpdated:
 		return updateSessionUsage(r, e.SessionUsage)
-	case e.Kind == ProcessExit || e.Kind == ObservationLost:
+	case e.IsHandleLoss():
 		cause := e.Cause
 		if cause == nil {
 			cause = errors.New(stdioLost)
@@ -296,7 +295,7 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 
 // inputEvent applies attempt-scoped barriers, output, delivery, and settlement events.
 func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
-	if e.Kind == InputSent || e.Kind == GuidedInputSent {
+	if e.IsInputBarrier() {
 		return inputBarrier(r, e.BackendID)
 	}
 	if r.State.Delivery != execution.Dispatching && r.State.Delivery != execution.Acknowledged {
@@ -395,10 +394,11 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	if !ok {
 		return ManagedChange{}, ErrStaleHandle
 	}
-	if result.Stopped && r.State.Stopping {
+	outcome := result.Outcome()
+	if outcome == execution.Stopped && r.State.Stopping {
 		return stopChat(r, nil, e.InterruptedAnswerID), nil
 	}
-	if result.Failure != nil || result.Stopped {
+	if outcome != execution.Completed {
 		cause := errors.Join(result.Failure, e.Cause)
 		if cause == nil {
 			cause = errors.New("assistant stopped unexpectedly")
@@ -411,10 +411,9 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return c, nil
 	}
 	c := acceptedChat(r)
-	turn := execution.Reserve(r.State.ID).BeginTurn().Settle(result)
 	c.Record.State.Status = chat.Ready
 	c.Record.State.ClosedToCorrections = true
-	c.Record.State.Outcome = turn.Outcome
+	c.Record.State.Outcome = mo.Some(outcome)
 	c.Record.State.StoppedBy = mo.None[string]()
 	c.Event = execution.TurnFinished
 	c.FinishInput = chat.Done

@@ -833,6 +833,13 @@ func TestStoppedSettlementReleasesChat(t *testing.T) {
 	}).ForAttempt(sent.Record.State.Version.AttemptID)
 	event.InterruptedAnswerID = mo.Some("partial-answer")
 
+	// Act and assert the same observation without a Stop is a managed failure.
+	unsolicited := sent.Record
+	unsolicited.State.Stopping = false
+	failed, err := settlementChange(unsolicited, event)
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(execution.Failed), failed.Record.State.Outcome)
+
 	// Act by observing the provider's cancellation during the drain.
 	stopped, err := settlementChange(sent.Record, event)
 

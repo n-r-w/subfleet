@@ -12,6 +12,34 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestStopWork distinguishes launch, stoppable input and idle resource cleanup.
+func TestStopWork(t *testing.T) {
+	t.Parallel()
+	// Arrange an empty launch.
+	var s State
+	s.Status = Starting
+	// Act and assert lifecycle release includes work that interactive Stop cannot interrupt.
+	require.True(t, s.StopPreparing())
+	require.True(t, s.NeedsRelease())
+	require.False(t, s.HasStoppableWork())
+	s.Delivery = execution.Preparing
+	require.True(t, s.HasStoppableWork())
+	s.Delivery = ""
+	s.Compaction = mo.Some("compact")
+	require.True(t, s.HasStoppableWork())
+	// Act and assert idle residency differs from verified release.
+	s.Compaction = mo.None[string]()
+	s.Status = Ready
+	require.True(t, s.NeedsRelease())
+	require.False(t, s.HasStoppableWork())
+	require.False(t, s.RetainedCleared())
+	s.Status = Released
+	require.False(t, s.NeedsRelease())
+	require.True(t, s.RetainedCleared())
+	s.Status = Failed
+	require.True(t, s.RetainedCleared())
+}
+
 // TestFaultOverlay preserves independently committed controls and terminal attribution.
 func TestFaultOverlay(t *testing.T) {
 	t.Parallel()

@@ -20,9 +20,7 @@ func (a *actor) applyEvent(ctx context.Context, ev DriverEvent) {
 			err = a.applyCurrent(ctx, ev)
 		}
 	}
-	if ev.Ack != nil {
-		ev.Ack <- err
-	}
+	ev.Acknowledge(err)
 }
 
 // bufferStopHandoff defers a parent stop's terminal and subsequent observations until cleanup is known.
@@ -49,9 +47,7 @@ func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
 func (a *actor) isStopObservation(ev DriverEvent) bool {
-	return ev.Kind == Output || ev.Kind == ContextUsageUpdated ||
-		ev.Kind == SessionUsageUpdated || ev.Kind == TurnSettled || ev.Kind == ProcessExit ||
-		ev.Kind == ObservationLost || a.queuedDisposition(ev)
+	return ev.IsCommonDrainObservation() || ev.IsHandleLoss() || a.queuedDisposition(ev)
 }
 
 // applyCurrent maps protocol events to domain transitions in stream order.

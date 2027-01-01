@@ -69,6 +69,48 @@ func verifyArchivedReaders(
 	require.True(t, boundary.IsSome())
 }
 
+// TestManagedArchiveAdmission distinguishes an idle resident from an empty launch.
+func TestManagedArchiveAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle managed project.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	execution := store.New(db, nil)
+	repo := lifecycle.New(db, execution)
+	_, err := writer.ExecContext(ctx, `UPDATE orchestrators SET physical_cwd='/main',managed_epoch=1 WHERE id='orch-1';
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'ready');`)
+	require.NoError(t, err)
+	var selection uc.Selection
+	selection.Project = projectid.Key("", "/main")
+	// Act and assert idle teardown inspects residency without a Stop.
+	admission, err := repo.AdmitArchive(ctx, selection, false)
+	require.NoError(t, err)
+	require.Len(t, admission.Members, 1)
+	require.False(t, admission.Members[0].Active)
+	require.NoError(t, execution.Fenced(ctx, "orch-1"))
+	require.NoError(t, repo.Abort(ctx, admission))
+	// Arrange a launch with no pending message or compaction.
+	_, err = writer.ExecContext(ctx, "UPDATE managed_conversations SET status='starting'")
+	require.NoError(t, err)
+	preview, err := stopService(execution).InspectBranch(ctx, branch.Target{
+		Task:    "orch-1",
+		Session: "",
+	})
+	require.NoError(t, err)
+	require.Empty(t, preview.Members)
+	// Act and assert confirmation rolls back the guard and a confirmed retry fences the launch.
+	_, err = repo.AdmitArchive(ctx, selection, false)
+	var active uc.ActiveWorkError
+	require.ErrorAs(t, err, &active)
+	require.Equal(t, 1, active.RunningChats)
+	admission, err = repo.AdmitArchive(ctx, selection, true)
+	require.NoError(t, err)
+	require.Len(t, admission.Members, 1)
+	require.True(t, admission.Members[0].Preparing)
+	require.ErrorIs(t, execution.Fenced(ctx, "orch-1"), branch.ErrFenced)
+}
+
 // TestProjectArchiveBatch verifies authoritative project membership, guard conflicts, and exact Undo.
 func TestProjectArchiveBatch(t *testing.T) {
 	t.Parallel()
