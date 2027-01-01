@@ -55,8 +55,8 @@ type Snapshot struct {
 	Tools               []string          `json:"tools"`                 // Explicitly allowed tool names.
 	ExcludeTools        []string          `json:"exclude_tools"`         // Explicitly excluded tool names.
 	UseAgent            string            `json:"use_agent"`             // Optional named Pi subagent.
-	Instructions        string            `json:"instructions"`          // Inline role instructions text.
-	InstructionsFile    string            `json:"instructions_file"`     // Path to role instructions file.
+	Instructions        string            `json:"instructions"`          // Resolved role instructions text.
+	InstructionsFile    string            `json:"instructions_file"`     // File-backed prompt in saved launches.
 	ReplaceSystemPrompt bool              `json:"replace_system_prompt"` // Replaces native system prompt when true.
 
 	// ManagedExtensions lists local paths loaded only by managed chats.

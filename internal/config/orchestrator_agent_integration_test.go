@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,7 +83,8 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 		agentsDir := filepath.Join(cfgDir, "agents")
 		require.NoError(t, os.MkdirAll(agentsDir, 0o750))
 		instrPath := filepath.Join(agentsDir, "main.md")
-		require.NoError(t, os.WriteFile(instrPath, []byte("\nFile instructions body.\n"), 0o600))
+		require.NoError(t, os.WriteFile(instrPath, []byte("\n{{../shared.txt}} body.\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "shared.txt"), []byte("File instructions"), 0o600))
 
 		cfgPath := filepath.Join(cfgDir, "config.yaml")
 		yamlText := `
@@ -103,22 +103,21 @@ orchestrator:
 		got, ok := gotOpt.Agent.Get()
 		require.True(t, ok)
 
-		body, err := got.ResolvedBody()
-		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(instrPath, []byte("Changed"), 0o600))
+		body := got.ResolvedBody()
 
-		// Assert resolved path, fields, and combined body joined with double newline.
+		// Assert fields, and combined body joined with double newline.
 		require.Equal(t, "subfleet-main", got.AgentName)
 		require.Empty(t, got.Clients)
-		require.Equal(t, mo.Some(instrPath), got.instructionsFile)
 		require.True(t, got.HasInstructions())
 		require.Equal(t, "Inline header.\n\nFile instructions body.", body)
 
-		// Act load the same document as the daemon.
+		// Act load the edited document as the daemon.
 		cfg, err := Load(cfgPath, nil, nil)
 
 		// Assert the published snapshot carries the complete resolved instructions.
 		require.NoError(t, err)
-		require.Equal(t, body, cfg.OrchestratorInstructions)
+		require.Equal(t, "Inline header.\n\nChanged", cfg.OrchestratorInstructions)
 	})
 
 	t.Run("rejects missing instructions_file, null orchestrator, and unknown keys", func(t *testing.T) {
@@ -130,7 +129,11 @@ orchestrator:
 		// Arrange missing instructions_file.
 		require.NoError(
 			t,
-			os.WriteFile(cfgPath, []byte("orchestrator: {agent_name: custom, instructions_file: missing.md}\n"), 0o600),
+			os.WriteFile(
+				cfgPath,
+				[]byte("orchestrator: {agent_name: custom, instructions: Inline, instructions_file: missing.md}\n"),
+				0o600,
+			),
 		)
 		// Act & Assert install loader rejects missing instructions_file.
 		_, err := LoadSetup(cfgPath, nil, false)
@@ -143,6 +146,7 @@ orchestrator:
 		require.True(t, ok)
 		require.Equal(t, "custom", uninstallCfg.AgentName)
 		require.True(t, uninstallCfg.HasInstructions())
+		require.Empty(t, uninstallCfg.ResolvedBody())
 
 		// Arrange invalid orchestrator.clients (unknown client and invalid client keys) and deleted instructions_file.
 		const invalidClientsYAML = "orchestrator:\n  agent_name: custom\n  instructions_file: missing.md\n" +

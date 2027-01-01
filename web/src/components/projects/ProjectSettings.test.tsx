@@ -699,7 +699,7 @@ it('shows matching branch tips and copies full checkout paths', async () => {
     const search = await screen.findByRole('textbox', { name: 'Search worktrees' });
     fireEvent.change(search, { target: { value: '/repo' } });
     expect(screen.queryByText('No matching worktrees')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy path for main' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy path for main' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), {
       target: { value: 'feat/26' },
     });

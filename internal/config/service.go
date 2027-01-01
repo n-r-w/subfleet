@@ -242,10 +242,7 @@ func (d document) resolveCatalog(
 	if err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
 	}
-	instructions, err := agent.ResolvedBody()
-	if err != nil {
-		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)
-	}
+	instructions := agent.ResolvedBody()
 	managed, err := adapters.readManaged(top, backends, instructions)
 	if err != nil {
 		return resolvedCatalog{}, fmt.Errorf("orchestrator: %w", err)

@@ -92,11 +92,7 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 			return fmt.Errorf("load setup configuration: %w", loadErr)
 		}
 		if cfg, ok := loaded.Agent.Get(); ok {
-			agent, resolveErr := resolveSetupAgent(cfg, client.Key, c.Uninstall)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			agentOpt = mo.Some(agent)
+			agentOpt = mo.Some(resolveSetupAgent(cfg, client.Key))
 		}
 	}
 	return newSetupController().Run(ctx, setup.Request{
@@ -112,20 +108,12 @@ func (c *setupCmd) Run(ctx context.Context, rt *cliRuntime) error {
 }
 
 // resolveSetupAgent prepares only the selected client's settings and installation instructions.
-func resolveSetupAgent(cfg config.OrchestratorAgent, key string, uninstall bool) (setup.OrchestratorAgent, error) {
-	var body string
-	if !uninstall {
-		resolved, err := cfg.ResolvedBody()
-		if err != nil {
-			return setup.OrchestratorAgent{}, fmt.Errorf("resolve orchestrator instructions: %w", err)
-		}
-		body = resolved
-	}
+func resolveSetupAgent(cfg config.OrchestratorAgent, key string) setup.OrchestratorAgent {
 	raw, present := cfg.Clients[key]
 	return setup.OrchestratorAgent{
 		Name:            cfg.AgentName,
 		HasInstructions: cfg.HasInstructions(),
-		Body:            body,
+		Body:            cfg.ResolvedBody(),
 		ClientSettings:  mo.TupleToOption(raw, present),
-	}, nil
+	}
 }

@@ -67,6 +67,11 @@ it.each([undefined, 'project/key'])(
     // Act
     const input = await screen.findByRole('textbox', { name: 'Instructions' });
     const save = screen.getByRole('button', { name: 'Save' });
+    const preview = screen
+      .getAllByText('View full prompt')
+      .find((node) => !node.closest('[hidden]'))
+      ?.closest('details');
+    expect(preview?.open).toBe(Boolean(project));
     if (project) {
       expect(input).toHaveValue('Inherited instructions\nSecond line');
       fireEvent.change(input, { target: { value: 'Temporary' } });

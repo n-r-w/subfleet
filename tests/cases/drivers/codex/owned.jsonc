@@ -5,7 +5,8 @@
     // Arrange two physical workspaces, an alias initially pointing to the first, and distinctive launch instructions.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"codex"}},
     {"id":"peer","kind":"prepare","handler":"PrepareCodex","request":{}},
-    {"id":"original-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture file B17.\nSecond line.\n"}},
+    {"id":"original-instructions","kind":"prepare","handler":"SetCodexInstructions","request":{"text":"Fixture file B17.\n{{second.txt}}\n"}},
+    {"id":"fragment","kind":"prepare","handler":"WriteReloadFile","request":{"path":"second.txt","content":"Second line."}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},

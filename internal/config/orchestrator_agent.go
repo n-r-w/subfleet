@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,39 +37,42 @@ type OrchestratorAgent struct {
 	AgentName string
 	// Clients maps registered orchestrator client names to their encoded settings payloads.
 	Clients map[string][]byte
-	// instructions holds optional inline orchestrator instructions when non-blank.
+	// instructions holds the loaded body, including explicitly configured empty files.
 	instructions mo.Option[string]
-	// instructionsFile holds the resolved path to an optional instructions file.
-	instructionsFile mo.Option[string]
 }
 
-// HasInstructions reports whether the orchestrator config defines inline or file instructions.
+// HasInstructions distinguishes an empty instruction file from an absent definition.
 func (a OrchestratorAgent) HasInstructions() bool {
-	if a.instructionsFile.IsPresent() {
-		return true
-	}
-	if inline, ok := a.instructions.Get(); ok && strings.TrimSpace(inline) != "" {
-		return true
-	}
-	return false
+	return a.instructions.IsSome()
 }
 
-// ResolvedBody combines non-empty trimmed inline and file instructions separated by a blank line.
-func (a OrchestratorAgent) ResolvedBody() (string, error) {
-	return resolveInstructions(a.instructions.OrEmpty(), a.instructionsFile)
+// ResolvedBody returns the instructions captured at configuration load.
+func (a OrchestratorAgent) ResolvedBody() string {
+	return a.instructions.OrEmpty()
 }
 
-// resolveInstructions reads file when present and joins trimmed inline and file bodies.
-func resolveInstructions(inline string, file mo.Option[string]) (string, error) {
-	fileBody := ""
-	if path, ok := file.Get(); ok {
-		data, err := os.ReadFile(path) //nolint:gosec // The operator owns the validated instructions_file path.
-		if err != nil {
-			return "", fmt.Errorf("read instructions_file %q: %w", path, err)
-		}
-		fileBody = strings.TrimSpace(string(data))
+// readInstructionsFile expands fragments relative to the authored file, preserving whitespace.
+func readInstructionsFile(path string) (string, error) {
+	if path == "" {
+		return "", nil
 	}
-	return joinInstructions(strings.TrimSpace(inline), fileBody), nil
+	data, err := fields.ReadRegularFile(path)
+	if err != nil {
+		return "", fmt.Errorf("instructions_file %q: %w", path, err)
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("instructions_file %q is not UTF-8", path)
+	}
+	body, err := expandReferences(string(data), filepath.Dir(path))
+	if err != nil {
+		return "", fmt.Errorf("instructions_file %q: %w", path, err)
+	}
+	return body, nil
+}
+
+// orchestratorBody trims each authored block before combining shared or managed instructions.
+func orchestratorBody(inline, fileBody string) string {
+	return joinInstructions(strings.TrimSpace(inline), strings.TrimSpace(fileBody))
 }
 
 // joinInstructions concatenates two non-empty instruction blocks with a blank line separator.
@@ -224,14 +226,14 @@ func readOrchestratorAgent(
 			agentName,
 		)
 	}
-	if validateDetails && instructionsFile != "" {
-		if err := checkInstructions(instructionsFile); err != nil {
+	var clients map[string][]byte
+	var body string
+	if validateDetails {
+		fileBody, err := readInstructionsFile(instructionsFile)
+		if err != nil {
 			return OrchestratorAgent{}, err
 		}
-	}
-	var clients map[string][]byte
-	if validateDetails {
-		var err error
+		body = orchestratorBody(instructions, fileBody)
 		clients, err = readOrchestratorClients(f, clientDecoders)
 		if err != nil {
 			return OrchestratorAgent{}, err
@@ -240,19 +242,10 @@ func readOrchestratorAgent(
 		_, _ = f.TakeNode(orchestratorClientsKey)
 		clients = map[string][]byte{}
 	}
-	instructionsOpt := mo.None[string]()
-	if strings.TrimSpace(instructions) != "" {
-		instructionsOpt = mo.Some(instructions)
-	}
-	instructionsFileOpt := mo.None[string]()
-	if instructionsFile != "" {
-		instructionsFileOpt = mo.Some(instructionsFile)
-	}
 	return OrchestratorAgent{
-		AgentName:        agentName,
-		Clients:          clients,
-		instructions:     instructionsOpt,
-		instructionsFile: instructionsFileOpt,
+		AgentName:    agentName,
+		Clients:      clients,
+		instructions: mo.TupleToOption(body, strings.TrimSpace(instructions) != "" || instructionsFile != ""),
 	}, nil
 }
 

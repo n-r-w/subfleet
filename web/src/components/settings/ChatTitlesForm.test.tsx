@@ -496,14 +496,10 @@ it('renders live single-source prompt previews in global and project modes', asy
     </QueryClientProvider>,
   );
 
-  // Act by opening View full prompt and editing instructions in project mode.
+  // Act by editing instructions with the project preview already open.
   const summary = await screen.findByText('View full prompt');
   const details = summary.closest('details') as HTMLDetailsElement;
-  const scrollIntoView = vi.fn();
-  details.scrollIntoView = scrollIntoView;
-  details.open = true;
-  fireEvent(details, new Event('toggle'));
-  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  expect(details.open).toBe(true);
   const textarea = screen.getByRole('textbox', { name: 'Instructions' });
   fireEvent.change(textarea, { target: { value: '  Prefix with ticket key.\n' } });
 
@@ -533,7 +529,6 @@ it('renders live single-source prompt previews in global and project modes', asy
     </QueryClientProvider>,
   );
   const escapedSummary = await screen.findByText('View full prompt');
-  fireEvent.click(escapedSummary);
   const escapedPre = escapedSummary.closest('details')?.querySelector('pre') as HTMLElement;
   expect(escapedPre.textContent).toContain(
     'Never include the project name ("Demo \\"API\\" \\\\ $& $$ core").',

@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/samber/mo"
@@ -226,31 +225,12 @@ func readLaunch(f fields.Fields, agent policy.Agent) (policy.Agent, error) {
 	if ttlSet && agent.IdleTTLSeconds <= 0 {
 		return policy.Agent{}, errors.New("idle_ttl_seconds must be positive when set")
 	}
-	if agent.InstructionsFile != "" {
-		if err := checkInstructions(agent.InstructionsFile); err != nil {
-			return policy.Agent{}, err
-		}
+	body, err := readInstructionsFile(agent.InstructionsFile)
+	if err != nil {
+		return policy.Agent{}, err
 	}
+	agent.Instructions = joinInstructions(agent.Instructions, body)
 	return agent, nil
-}
-
-// checkInstructions verifies that an instructions file is a readable regular file.
-func checkInstructions(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("instructions_file %q: %w", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("instructions_file %q is not a regular file", path)
-	}
-	file, err := os.Open(path) //nolint:gosec // The operator owns the authored path.
-	if err != nil {
-		return fmt.Errorf("instructions_file %q: %w", path, err)
-	}
-	if closeErr := file.Close(); closeErr != nil {
-		return fmt.Errorf("instructions_file %q: %w", path, closeErr)
-	}
-	return nil
 }
 
 // validName requires an unambiguous nonempty installation name.

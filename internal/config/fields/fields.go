@@ -112,6 +112,18 @@ func (f Fields) CheckEmpty() error {
 	return nil
 }
 
+// ReadRegularFile reads an operator-selected text source without opening devices or pipes.
+func ReadRegularFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%q is not a regular file", path)
+	}
+	return os.ReadFile(path) //nolint:gosec // Operator-authored configuration path.
+}
+
 // ReadFile decodes a single-document YAML file into the projection requested by its caller.
 func ReadFile(path string, target any) error {
 	file, err := os.Open(path) //nolint:gosec // The operator selects the configuration file.

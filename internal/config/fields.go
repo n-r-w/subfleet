@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -81,6 +80,15 @@ func readPrompt(f fields.Fields) (string, error) {
 	if err := f.ReadNonempty(promptKey, &raw); err != nil || raw == "" {
 		return "", err
 	}
+	expanded, err := expandReferences(raw, f.Base())
+	if err == nil && strings.TrimSpace(expanded) == "" {
+		return "", errors.New("prompt is blank after expansion")
+	}
+	return expanded, err
+}
+
+// expandReferences substitutes relative files once, leaving their contents literal.
+func expandReferences(raw, base string) (string, error) {
 	var expanded strings.Builder
 	for {
 		prefix, rest, found := strings.Cut(raw, "{{")
@@ -98,8 +106,7 @@ func readPrompt(f fields.Fields) (string, error) {
 		if filepath.IsAbs(path) {
 			return "", fmt.Errorf("prompt: absolute reference %q", path)
 		}
-		// The trusted workflow author selects the relative file.
-		data, err := os.ReadFile(filepath.Join(f.Base(), path)) //nolint:gosec // Operator-authored reference.
+		data, err := fields.ReadRegularFile(filepath.Join(base, path))
 		if err != nil {
 			return "", fmt.Errorf("prompt: read reference %q: %w", path, err)
 		}
@@ -108,9 +115,6 @@ func readPrompt(f fields.Fields) (string, error) {
 		}
 		expanded.Write(data)
 		raw = suffix
-	}
-	if strings.TrimSpace(expanded.String()) == "" {
-		return "", errors.New("prompt is blank after expansion")
 	}
 	return expanded.String(), nil
 }

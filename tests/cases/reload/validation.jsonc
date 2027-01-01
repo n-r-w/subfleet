@@ -9,6 +9,12 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
+    // Arrange a role whose referenced fragment is missing.
+    {"id":"broken-role","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"{{missing.txt}}"}},
+    // Act and assert reload rejects the unresolved instruction before publishing the candidate.
+    {"id":"reject-fragment","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},
+      "expect_mode":"partial","expect":{"status":400,"body":{"error":{"$contains":"missing.txt"}}}},
+    {"id":"restore-role","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"invalid","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: unresolved"}},
     // Act by submitting the unresolved backend to reload.
     {"id":"reject","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload","capture_headers":["Mcp-Session-Id"]},

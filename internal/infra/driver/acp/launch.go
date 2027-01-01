@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -25,13 +24,9 @@ func (s *Service) PrepareLaunch(
 	settings executionuc.LaunchSettings,
 	physicalCWD string,
 ) (executionuc.PreparedLaunch, error) {
-	instructions, err := common.ReadInstructions(settings.Role.Instructions, settings.Role.InstructionsFile)
-	if err != nil {
-		return executionuc.PreparedLaunch{}, fmt.Errorf("read role instructions: %w", err)
-	}
 	var roleOpts agentSettings
 	if len(settings.Role.Settings) != 0 {
-		if err = json.Unmarshal(settings.Role.Settings, &roleOpts); err != nil {
+		if err := json.Unmarshal(settings.Role.Settings, &roleOpts); err != nil {
 			return executionuc.PreparedLaunch{}, fmt.Errorf("decode ACP role settings: %w", err)
 		}
 	}
@@ -43,7 +38,7 @@ func (s *Service) PrepareLaunch(
 		Model:           settings.Role.Model,
 		Thinking:        settings.Role.Thinking,
 		Mode:            roleOpts.Mode,
-		Instructions:    instructions,
+		Instructions:    settings.Role.Instructions,
 		ManagedAgent:    "",
 		BackendSettings: slices.Clone(settings.Backend.Settings),
 		RoleSettings:    slices.Clone(roleOpts.ProfileSettings),

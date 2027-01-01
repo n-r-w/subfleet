@@ -36,7 +36,7 @@ func (s *Service) PrepareLaunch(
 	snapshot.Model, snapshot.Thinking = role.Model, role.Thinking
 	snapshot.Tools, snapshot.ExcludeTools = slices.Clone(role.Tools), slices.Clone(role.ExcludeTools)
 	snapshot.UseAgent = options.UseAgent
-	snapshot.Instructions, snapshot.InstructionsFile = role.Instructions, role.InstructionsFile
+	snapshot.Instructions = role.Instructions
 	snapshot.ReplaceSystemPrompt = options.ReplaceSystemPrompt
 	return s.prepare(ctx, snapshot, physicalCWD)
 }

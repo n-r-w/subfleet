@@ -54,13 +54,63 @@
   max-height: none;
   min-height: 0;
 }
-.sf-project-content .sf-project-slot:not(.sf-project-worktrees),
-.sf-project-content .sf-settings-slot {
-  max-width: 760px;
+.sf-project-content :is(.sf-project-general, .sf-project-memory) {
+  padding-block: 0;
+}
+.sf-project-content :is(.sf-git-settings, .sf-chat-title-settings) {
+  height: 100%;
+  container-type: inline-size;
+}
+.sf-project-content .sf-git-settings > div:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.sf-project-content
+  :is(
+    .sf-git-settings-form,
+    .sf-chat-title-settings-form,
+    .sf-git-settings-slot,
+    .sf-chat-title-settings-slot
+  ) {
+  flex: 1;
+}
+.sf-project-content .sf-git-settings-actions:empty {
+  display: none;
+}
+.sf-project-content .sf-prompt-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sf-project-content .sf-prompt-workspace > :is(:has(textarea), details[open]) {
+  flex: 1 0 180px;
+  min-width: 0;
+}
+.sf-project-content .sf-prompt-workspace textarea.ant-input {
+  flex: 1;
+  min-height: 140px;
+  resize: none;
+}
+.sf-project-content .sf-prompt-workspace details[open] {
+  position: relative;
+  min-height: 180px;
+}
+.sf-project-content .sf-prompt-workspace pre {
+  position: absolute;
+  /* Keep long previews scrollable without growing the editor row. */
+  inset: 20px 0 0;
+  overflow: auto;
+}
+@container (min-width: 960px) {
+  .sf-project-content .sf-prompt-workspace:has(details[open]) {
+    flex-direction: row;
+  }
 }
 .sf-project-content .sf-project-setup {
   min-height: 360px;
-  height: min(100%, 520px);
+  height: 100%;
 }
 .sf-project-content .sf-project-worktrees {
   height: 100%;
@@ -167,10 +217,6 @@
 }
 .sf-project-overview {
   container-type: inline-size;
-}
-.sf-project-content .sf-project-env {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow-wrap: anywhere;
 }
 @media (max-width: 500px) {
   .sf-project-content .sf-project-help {

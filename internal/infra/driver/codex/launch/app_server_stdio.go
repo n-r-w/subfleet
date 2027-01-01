@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
-	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -91,11 +90,7 @@ func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
 	if decodeErr := json.Unmarshal(role.Settings, &options); decodeErr != nil {
 		return Snapshot{}, fmt.Errorf("read Codex role settings: %w", decodeErr)
 	}
-	instructions, err := common.ReadInstructions(role.Instructions, role.InstructionsFile)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("read Codex instructions: %w", err)
-	}
-	return capture(settings.Backend, options.Mode, role.Model, role.Thinking, instructions)
+	return capture(settings.Backend, options.Mode, role.Model, role.Thinking, role.Instructions)
 }
 
 // CaptureManaged selects full access independently of delegated roles.

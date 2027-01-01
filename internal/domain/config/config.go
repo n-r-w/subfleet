@@ -180,9 +180,9 @@ type Agent struct {
 	Model string
 	// Thinking is the optional thinking level override for this role.
 	Thinking string
-	// Instructions holds inline role instructions.
+	// Instructions holds the combined, expanded role text.
 	Instructions string
-	// InstructionsFile is the resolved path to an optional instructions file.
+	// InstructionsFile records the source path for diagnostics, not launch-time reads.
 	InstructionsFile string
 	// Tools lists explicitly allowed tool names when configured.
 	Tools []string

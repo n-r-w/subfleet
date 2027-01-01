@@ -301,7 +301,7 @@ function NamespaceForm({
             placeholder={instructionsPlaceholder}
             value={value}
             disabled={disabled}
-            autoSize={{ minRows: 3, maxRows: 5 }}
+            autoSize={project ? false : { minRows: 3, maxRows: 5 }}
             onChange={(event) => change(event.target.value)}
           />
         ) : (
@@ -376,27 +376,29 @@ function NamespaceForm({
         {execFields.length > 0 && (
           <div className="sf-git-exec-grid">{execFields.map(renderField)}</div>
         )}
-        {instructionsField && renderField(instructionsField)}
-        {remainingFields.map(renderField)}
-        {basePrompt && (
-          <details className="sf-git-prompt-preview">
-            <summary>
-              <RightOutlined className="sf-git-prompt-chevron" aria-hidden />
-              <span>View full prompt</span>
-            </summary>
-            <pre className="sf-git-prompt-pre">
-              <span className="sf-git-prompt-fixed">{basePrompt.task}</span>
-              {trimmedInstructions ? (
-                <>
-                  {`\n\n${trimmedInstructions}`}
-                  <span className="sf-git-prompt-fixed">{`\n\n---\n${basePrompt.outputFormat}`}</span>
-                </>
-              ) : (
-                <span className="sf-git-prompt-fixed">{`\n\n${basePrompt.outputFormat}`}</span>
-              )}
-            </pre>
-          </details>
-        )}
+        <div className="sf-prompt-workspace">
+          {instructionsField && renderField(instructionsField)}
+          {remainingFields.map(renderField)}
+          {basePrompt && (
+            <details open={Boolean(project)} className="sf-git-prompt-preview">
+              <summary>
+                <RightOutlined className="sf-git-prompt-chevron" aria-hidden />
+                <span>View full prompt</span>
+              </summary>
+              <pre className="sf-git-prompt-pre">
+                <span className="sf-git-prompt-fixed">{basePrompt.task}</span>
+                {trimmedInstructions ? (
+                  <>
+                    {`\n\n${trimmedInstructions}`}
+                    <span className="sf-git-prompt-fixed">{`\n\n---\n${basePrompt.outputFormat}`}</span>
+                  </>
+                ) : (
+                  <span className="sf-git-prompt-fixed">{`\n\n${basePrompt.outputFormat}`}</span>
+                )}
+              </pre>
+            </details>
+          )}
+        </div>
         {error && !(error instanceof SettingsValidationError) && (
           <div role="alert">{error.message}</div>
         )}

@@ -55,6 +55,8 @@ backends:
     # Pi only: local extension paths for managed chats, not delegated roles. Default: [].
     # Example: [./extensions/compaction.ts, ~/.pi/agent/extensions/restore-skills.ts]
     managed_extensions: []
+    # Optional literal file for Pi launches, relative to this YAML or under ~/.
+    # append_system_prompt_file: rules/pi.txt
     # Optional on every backend. One argument per item, not a shell command. Default: [].
     # Pi: do not override --mode or --session-id.
     # ACP Antigravity: do not pass --stdio, --log-file, --cli_log_file, --resume, --mode,

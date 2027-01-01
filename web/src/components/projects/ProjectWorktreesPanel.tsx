@@ -285,16 +285,14 @@ export function ProjectWorktreesPanel({
               </>
             ) : (
               <>
-                {(trees.length > 0 || search) && (
-                  <Input
-                    size="small"
-                    aria-label="Search worktrees"
-                    placeholder="Search branch or path"
-                    value={search}
-                    allowClear
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                )}
+                <Input
+                  size="small"
+                  aria-label="Search worktrees"
+                  placeholder="Search branch or path"
+                  value={search}
+                  allowClear
+                  onChange={(event) => setSearch(event.target.value)}
+                />
                 <Button
                   size="small"
                   type="text"

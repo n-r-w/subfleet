@@ -60,7 +60,7 @@ type launchRecord struct {
 	Model string `json:"model"`
 	// Thinking is the configured thinking/reasoning setting, if any.
 	Thinking string `json:"thinking"`
-	// Instructions holds inline role instructions captured at launch.
+	// Instructions holds the role text captured at launch.
 	Instructions string `json:"instructions"`
 	// InstructionsFile holds the path to role instructions file captured at launch.
 	InstructionsFile string `json:"instructions_file"`

@@ -147,7 +147,7 @@ done
 		Driver:    "",
 		Profile:   "",
 		Bin:       bin,
-		ExtraArgs: []string{"--provider", "openai"},
+		ExtraArgs: []string{"--append-system-prompt", "/tmp/rules.txt", "--provider", "openai"},
 		Env:       nil,
 		Settings:  []byte(`{"session_dir":"/tmp/pi-native"}`),
 	}
@@ -166,8 +166,8 @@ done
 			Description:      "",
 			Model:            "gpt-4o",
 			Thinking:         "",
-			Instructions:     "",
-			InstructionsFile: "",
+			Instructions:     "resolved worker rules",
+			InstructionsFile: "role.md",
 			Tools:            nil,
 			ExcludeTools:     nil,
 			Tags:             nil,
@@ -351,6 +351,11 @@ done
 	lines := strings.Split(strings.TrimSpace(string(recordedArgv)), "\n")
 	require.Contains(t, lines, "--v2-route")
 	require.Contains(t, lines, "gpt-4o")
+	require.Contains(
+		t,
+		string(recordedArgv),
+		"--append-system-prompt\nresolved worker rules\n--append-system-prompt\n/tmp/rules.txt\n",
+	)
 
 	// Assert startup and initial dispatch use the acquiring attempt.
 	expect(17, executionuc.PrepareEffect, executionuc.InputSent, executionuc.TurnAccepted)

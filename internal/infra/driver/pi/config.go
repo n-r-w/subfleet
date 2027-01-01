@@ -14,11 +14,13 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 )
 
 // Pi YAML keys for installation and role options.
 const (
 	sessionDirKey        = "session_dir"
+	appendPromptFileKey  = "append_system_prompt_file"
 	managedExtensionsKey = "managed_extensions"
 )
 
@@ -121,9 +123,11 @@ func (d *ConfigDecoder) DecodeBackend(
 		backend.Bin = defaultBin
 	}
 	var options backendSettings
+	var appendFile string
 	if err := errors.Join(
 		f.ReadPath(sessionDirKey, &options.SessionDir),
 		options.readManagedExtensions(f),
+		f.ReadPath(appendPromptFileKey, &appendFile),
 		f.CheckEmpty(),
 	); err != nil {
 		return policy.Backend{}, err
@@ -133,6 +137,13 @@ func (d *ConfigDecoder) DecodeBackend(
 	}
 	if err := d.validateExtraArgs(backend.ExtraArgs); err != nil {
 		return policy.Backend{}, err
+	}
+	if appendFile != "" {
+		if _, err := fields.ReadRegularFile(appendFile); err != nil {
+			return policy.Backend{}, fmt.Errorf("%s: %w", appendPromptFileKey, err)
+		}
+		// User arguments may end option parsing with --.
+		backend.ExtraArgs = append([]string{launch.ArgAppendPrompt, appendFile}, backend.ExtraArgs...)
 	}
 	data, err := json.Marshal(options)
 	backend.Settings = data

@@ -81,15 +81,10 @@ func readManagedChoice(f fields.Fields, shared string) (policy.ManagedOrchestrat
 	if err := f.CheckEmpty(); err != nil {
 		return policy.ManagedOrchestrator{}, err
 	}
-	if path != "" {
-		if err := checkInstructions(path); err != nil {
-			return policy.ManagedOrchestrator{}, err
-		}
-	}
-	body, err := resolveInstructions(inline, mo.EmptyableToOption(path))
+	fileBody, err := readInstructionsFile(path)
 	if err != nil {
 		return policy.ManagedOrchestrator{}, err
 	}
-	choice.Instructions = joinInstructions(shared, body)
+	choice.Instructions = joinInstructions(shared, orchestratorBody(inline, fileBody))
 	return choice, nil
 }

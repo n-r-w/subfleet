@@ -24,6 +24,32 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 )
 
+// TestPiInstructionSources checks role expansion and the separate native Pi addendum.
+func TestPiInstructionSources(t *testing.T) {
+	t.Parallel()
+	// Arrange an inline role, a single-pass include and a literal Pi file.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	const document = `backends:
+  local: {type: pi, append_system_prompt_file: shared.txt, extra_args: [--, literal]}
+agents:
+  worker: {backend: local, description: Work, instructions: Inline, instructions_file: role.md}
+`
+	require.NoError(t, os.WriteFile(path, []byte(document), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "role.md"), []byte("Role {{shared.txt}}"), 0o600))
+	shared := filepath.Join(dir, "shared.txt")
+	require.NoError(t, os.WriteFile(shared, []byte("{{literal}}"), 0o600))
+
+	// Act
+	cfg, err := LoadConfig(path)
+
+	// Assert the role keeps the source path alongside the combined instructions.
+	require.NoError(t, err)
+	require.Equal(t, "Inline\n\nRole {{literal}}", cfg.Agents["worker"].Instructions)
+	require.Equal(t, filepath.Join(dir, "role.md"), cfg.Agents["worker"].InstructionsFile)
+	require.Equal(t, []string{"--append-system-prompt", shared, "--", "literal"}, cfg.Backends["local"].ExtraArgs)
+}
+
 // TestManagedCatalogReload checks atomic launch choices and policy across real daemon reloads.
 func TestManagedCatalogReload(t *testing.T) {
 	t.Parallel()
@@ -81,7 +107,8 @@ orchestrator:
       max_wait_seconds: 240
     coding: {backend: local}
 `
-	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "extra.md"), []byte(" File\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "extra.md"), []byte(" {{shared.txt}}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "shared.txt"), []byte("File"), 0o600))
 	require.NoError(t, os.WriteFile(path, []byte(base+choices), 0o600))
 
 	// Act by publishing and selecting by name from the reviewed revision.
@@ -585,6 +612,11 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"backends: {named: {type: codex}}\n" +
 				"agents: {reviewer: {backend: named, description: Review, mode: invalid}}",
 			`unsupported Codex mode "invalid"`,
+		},
+		{
+			"missing Pi append file",
+			"backends: {example: {type: pi, append_system_prompt_file: missing.md}}",
+			"missing.md",
 		},
 		{
 			"missing instructions file",

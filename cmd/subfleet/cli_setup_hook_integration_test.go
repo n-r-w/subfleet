@@ -134,7 +134,7 @@ func TestSetupAndHookCLICommands(t *testing.T) {
 	require.Contains(t, stderr.String(), "Usage: "+appName+" "+hookCommand)
 }
 
-// TestResolveSetupAgent checks settings presence and instruction reads between loading and dispatch.
+// TestResolveSetupAgent checks instruction presence and client-specific settings.
 func TestResolveSetupAgent(t *testing.T) {
 	t.Parallel()
 
@@ -150,28 +150,20 @@ func TestResolveSetupAgent(t *testing.T) {
 	cfg.Clients = map[string][]byte{"codex": {}}
 
 	// Act: resolve the selected settings on install.
-	agent, err := resolveSetupAgent(cfg, "codex", false)
+	agent := resolveSetupAgent(cfg, "codex")
 
 	// Assert an empty body and a present empty value retain their respective presence flags.
-	require.NoError(t, err)
 	require.True(t, agent.HasInstructions)
 	require.Empty(t, agent.Body)
 	require.Empty(t, agent.ClientSettings.MustGet())
 
-	// Act: lose the file after validation, then uninstall for another client.
-	require.NoError(t, os.Remove(path))
-	agent, err = resolveSetupAgent(cfg, "claude", true)
+	// Act: select a client without settings.
+	agent = resolveSetupAgent(cfg, "claude")
 
-	// Assert uninstall skips the read and does not inherit another client's settings.
-	require.NoError(t, err)
+	// Assert the selected client does not inherit another client's settings.
 	require.True(t, agent.HasInstructions)
 	require.Empty(t, agent.Body)
 	require.True(t, agent.ClientSettings.IsNone())
-
-	// Act & Assert installation preserves the read error and its distinct context.
-	_, err = resolveSetupAgent(cfg, "codex", false)
-	require.ErrorIs(t, err, os.ErrNotExist)
-	require.ErrorContains(t, err, "resolve orchestrator instructions")
 }
 
 // TestSetupAntigravityOrchestratorAgentCLI verifies --config, dry-run, conflict protection, and uninstall end-to-end.

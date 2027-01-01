@@ -284,10 +284,13 @@ function LastFailureBanner({
 
 /** Renders the collapsible live full-prompt preview directly from the daemon prompt template. */
 function PromptPreview({
+  expanded,
   template,
   instructions,
   projectName,
 }: {
+  /** Project previews start open without moving the editor out of view. */
+  expanded: boolean;
   /** Single-source prompt template framing returned by GET /api/v1/web/chat-titles/status. */
   template: ChatTitleSchemas['WebChatTitlePromptTemplate'];
   /** Current instructions value including unsaved edits. */
@@ -308,9 +311,14 @@ function PromptPreview({
   );
   return (
     <details
+      open={expanded}
       className="sf-chat-title-prompt-preview"
       onToggle={(event) => {
-        if (event.currentTarget.open && typeof event.currentTarget.scrollIntoView === 'function') {
+        if (
+          !expanded &&
+          event.currentTarget.open &&
+          typeof event.currentTarget.scrollIntoView === 'function'
+        ) {
           event.currentTarget.scrollIntoView({ block: 'nearest' });
         }
       }}
@@ -563,7 +571,7 @@ function ChatTitlesNamespaceForm({
             }
             value={value}
             disabled={disabled}
-            autoSize={{ minRows: 3, maxRows: 5 }}
+            autoSize={project ? false : { minRows: 3, maxRows: 5 }}
             onChange={(event) => change(event.target.value)}
           />
         ) : (
@@ -669,14 +677,17 @@ function ChatTitlesNamespaceForm({
         {!project && execFields.length > 0 && (
           <div className="sf-chat-title-exec-grid">{execFields.map(renderStringField)}</div>
         )}
-        {instructionsField && renderStringField(instructionsField)}
-        {!suggestions && statusData?.prompt_template && (
-          <PromptPreview
-            template={statusData.prompt_template}
-            instructions={instructionsValue}
-            projectName={project ? projectName : undefined}
-          />
-        )}
+        <div className="sf-prompt-workspace">
+          {instructionsField && renderStringField(instructionsField)}
+          {!suggestions && statusData?.prompt_template && (
+            <PromptPreview
+              expanded={Boolean(project)}
+              template={statusData.prompt_template}
+              instructions={instructionsValue}
+              projectName={project ? projectName : undefined}
+            />
+          )}
+        </div>
         {unrenderedValidationErrors.map((item) => (
           <div role="alert" key={`${item.field}:${item.message}`}>
             {formatUnrenderedFieldError(item, project)}

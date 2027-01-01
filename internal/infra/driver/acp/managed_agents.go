@@ -10,7 +10,6 @@ import (
 
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
-	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 )
@@ -40,14 +39,10 @@ func (s *Service) Materialize(ctx context.Context, cfg policy.Config) (daemon.Ma
 		if !needed {
 			continue
 		}
-		body, err := common.ReadInstructions(agent.Instructions, agent.InstructionsFile)
-		if err != nil {
-			return daemon.ManagedDefinitions{}, fmt.Errorf("agents.%s: read instructions: %w", name, err)
-		}
 		encoded, err := s.materializeEntry(managedDefinitionPrefix, dir, DefinitionInput{
 			Name:         name,
 			Description:  agent.Description,
-			Body:         body,
+			Body:         agent.Instructions,
 			Tools:        agent.Tools,
 			ExcludeTools: agent.ExcludeTools,
 		}, mdp, "agents."+name)
