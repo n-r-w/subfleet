@@ -1,9 +1,16 @@
-import { CopyOutlined, ScissorOutlined, SelectOutlined, SnippetsOutlined } from '@ant-design/icons';
+import {
+  CopyOutlined,
+  ScissorOutlined,
+  SearchOutlined,
+  SelectOutlined,
+  SnippetsOutlined,
+} from '@ant-design/icons';
 import { selectAll } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import { App, type MenuProps } from 'antd';
 import { useCallback, useId, useState } from 'react';
 import { formatLineLocator } from '../../utils/fileReferences';
+import { type SymbolHit, symbolAt } from '../codenav/navigationExtension';
 import { useOpenInEditorMenuItem } from '../editor/OpenInEditorMenuItem';
 import { type ReferenceActionsProps, useCopyReferenceItems } from '../files/ReferenceActions';
 import { PointDropdown, type PointMenuAnchor, useDismissPointMenuOnScroll } from '../ui/ActionRow';
@@ -11,7 +18,8 @@ import { editorLines } from './lineSelection';
 import './EditorContextMenu.css';
 
 /** Menu commands and platform-specific keyboard hints. */
-const cut = 'Cut',
+const findLabel = 'Find References',
+  cut = 'Cut',
   copyLabel = 'Copy',
   paste = 'Paste',
   restricted = 'Paste (restricted)',
@@ -53,6 +61,8 @@ interface MenuTarget {
   text: string;
   /** Deleted widget, outside the CodeMirror document. */
   chunk?: Element;
+  /** Hit before the dropdown takes focus. */
+  symbol?: SymbolHit;
 }
 
 /** A refresh can preserve offsets but replace the selected text. */
@@ -96,11 +106,13 @@ function menuTarget(
   event: MouseEvent | KeyboardEvent,
   view: EditorView,
   baseline: boolean,
+  navigable: boolean,
 ): MenuTarget | undefined {
   const element = event.target instanceof Element ? event.target : null;
   const origin = view.contentDOM;
   const { main } = view.state.selection;
   let anchor: PointMenuAnchor;
+  let offset: number | undefined;
   if (event instanceof KeyboardEvent) {
     if (element?.closest('a[href]')) return;
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
@@ -120,17 +132,28 @@ function menuTarget(
     // At a shared insertion boundary, CodeMirror identifies which glyph was hit.
     const { pos, assoc } = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY }, false);
     const hit = assoc < 0 ? pos - 1 : pos;
+    offset = hit;
     // Beyond a row's text the closest glyph may still be its selected last character.
     const inside = hit >= main.from && hit < main.to;
     const edge = inside && (pos === main.from || pos === main.to) && view.coordsForChar(hit);
     if (!inside || (edge && !hitsText(event, edge))) view.dispatch({ selection: { anchor: pos } });
   }
   const { from, to } = view.state.selection.main;
-  return { view, state: view.state, anchor, baseline, text: view.state.sliceDoc(from, to) };
+  return {
+    view,
+    state: view.state,
+    anchor,
+    baseline,
+    symbol: navigable && !baseline ? symbolAt(view, event, offset) : undefined,
+    text: view.state.sliceDoc(from, to),
+  };
 }
 
 /** Shares one context menu between the panes of a viewer. */
-export function useEditorContextMenu({ absPath, baseDir, editorPath }: EditorMenuOptions = {}) {
+export function useEditorContextMenu(
+  { absPath, baseDir, editorPath }: EditorMenuOptions = {},
+  findReferences?: (view: EditorView, hit: SymbolHit) => void,
+) {
   const [opened, setTarget] = useState<MenuTarget>();
   const target = opened && isCurrent(opened) ? opened : undefined;
   if (opened && !target) setTarget(undefined);
@@ -138,13 +161,13 @@ export function useEditorContextMenu({ absPath, baseDir, editorPath }: EditorMen
   useDismissPointMenuOnScroll(target?.anchor.origin, dismiss);
   const openMenu = useCallback(
     (event: MouseEvent | KeyboardEvent, view: EditorView, baseline = false) => {
-      const next = menuTarget(event, view, baseline);
+      const next = menuTarget(event, view, baseline, !!findReferences);
       if (!next) return false;
       event.preventDefault();
       setTarget(next);
       return true;
     },
-    [],
+    [findReferences],
   );
   const { message } = App.useApp();
   const noticeKey = useId();
@@ -224,6 +247,20 @@ export function useEditorContextMenu({ absPath, baseDir, editorPath }: EditorMen
         }
       },
     });
+    const { symbol } = target;
+    if (symbol && findReferences)
+      items.push(
+        { type: 'divider' },
+        {
+          key: findLabel,
+          label: findLabel,
+          icon: <SearchOutlined aria-hidden />,
+          onClick: () => {
+            dismiss();
+            if (view.dom.isConnected && isCurrent(target)) findReferences(view, symbol);
+          },
+        },
+      );
     if (references.items.length) items.push({ type: 'divider' }, ...references.items);
     if (open) items.push({ type: 'divider' }, open);
   }

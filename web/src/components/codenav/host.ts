@@ -1,0 +1,58 @@
+import { useState } from 'react';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import type { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
+import type { CodeNavigation, CodePosition } from './types';
+
+/** An absent grant denotes the original inspection, including browser opens and diffs. */
+interface Stop {
+  /** Only daemon-issued jump grants open another document. */
+  token?: string;
+  /** Selection to restore when returning to this document. */
+  position?: CodePosition;
+}
+
+/** Keep transient symbol history separate from route and Markdown link history. */
+export function useCodeHistory() {
+  const { confirmNavigation } = useDirtyGuard();
+  const [stack, setStack] = useState<Stop[]>([{}]);
+  const current: Stop = stack.at(-1) ?? {};
+  const previous = stack.at(-2);
+  const onJump: CodeNavigation['onJump'] = (destination, origin) => {
+    const advance = () =>
+      setStack([
+        ...stack.slice(0, -1),
+        { token: current.token, position: { ...origin } },
+        {
+          token: destination.same_file ? current.token : destination.token,
+          position: { ...destination },
+        },
+      ]);
+    if (destination.same_file) advance();
+    else confirmNavigation(advance);
+  };
+  const back = () => {
+    const restore = () => setStack(stack.slice(0, -1));
+    if (current.token === previous?.token) restore();
+    else confirmNavigation(restore);
+  };
+  return {
+    token: current.token,
+    navigationReveal: current.position,
+    onJump,
+    back: previous ? back : undefined,
+  };
+}
+
+/** Bind lookups to the editor snapshot; flatten a dirty document only on request. */
+export function codeRevision({
+  dirty,
+  state,
+}: ReturnType<typeof useDocumentBuffer>): CodeNavigation['revision'] {
+  return dirty
+    ? {
+        get content() {
+          return state.currentDoc.toString();
+        },
+      }
+    : { expected_hash: state.savedHash };
+}

@@ -67,6 +67,131 @@ function renderSource({
 }
 
 describe('CodeSourceSurface', () => {
+  // A direct jump uses the hit identifier rather than the caret, including UTF-16 prefixes.
+  it('navigates a clean symbol and cancels a subsequent lookup on edit', async () => {
+    // Arrange
+    const handleRef = createRef<CodeSourceHandle>();
+    const onJump = vi.fn();
+    const location = {
+      token: 'dest',
+      path: '/a.ts',
+      display_path: 'a.ts',
+      line: 0,
+      character: 0,
+      end_line: 0,
+      end_character: 4,
+      same_file: false,
+      read_only: false,
+    };
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ status: 'ok', locations: [location] }))
+      .mockImplementationOnce(() => new Promise<Response>(() => {}));
+    render(
+      <CodeSourceSurface
+        handleRef={handleRef}
+        editable
+        doc={Text.of(['start', '😀 foo()'])}
+        externalSyncVersion={0}
+        navigation={{
+          path: 'file.ts',
+          source: { token: 'src' },
+          revision: { expected_hash: 'hash' },
+          onJump,
+        }}
+      />,
+    );
+    const view = handleRef.current?.getView();
+    if (!view) throw Error();
+    vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 12, assoc: -1 });
+    const line = view.contentDOM.lastElementChild as HTMLElement;
+    // Act
+    fireEvent.mouseMove(line, { ctrlKey: true });
+    fireEvent.click(line, { ctrlKey: true });
+    // Assert
+    await vi.waitFor(() =>
+      expect(onJump).toHaveBeenCalledWith(location, {
+        line: 1,
+        character: 3,
+        end_line: 1,
+        end_character: 6,
+      }),
+    );
+    expect(request.mock.calls[0]?.[0]).toBe('/api/v1/web/code/definition');
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+      token: 'src',
+      expected_hash: 'hash',
+      line: 1,
+      character: 3,
+    });
+    // Act
+    fireEvent.click(line, { metaKey: true });
+    act(() => view.dispatch({ changes: { from: 0, insert: 'x' } }));
+    // Assert
+    expect(request.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    request.mockRestore();
+  });
+
+  // References preserve selection and support keyboard choice after filtering grouped previews.
+  it('opens references from the selection menu against the current draft', async () => {
+    // Arrange
+    const handleRef = createRef<CodeSourceHandle>();
+    const onJump = vi.fn();
+    const content = 'foo()';
+    const locations = ['one', 'two', 'three'].map((token, line) => ({
+      token,
+      line,
+      path: `/${token}`,
+      display_path: token,
+      character: 12,
+      end_character: 15,
+      end_line: line,
+      same_file: false,
+      read_only: false,
+      preview: 'x foo()',
+      preview_start: 10,
+    }));
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ status: 'ok', locations, truncated: true }));
+    render(
+      <AntApp>
+        <CodeSourceSurface
+          handleRef={handleRef}
+          editable
+          doc={Text.of([content])}
+          externalSyncVersion={0}
+          navigation={{ path: 'file.ts', source: { token: 'src' }, revision: { content }, onJump }}
+        />
+      </AntApp>,
+    );
+    const view = handleRef.current?.getView();
+    if (!view) throw Error();
+    act(() => view.dispatch({ selection: { anchor: 0, head: 5 } }));
+    vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
+    // Act
+    fireEvent.contextMenu(view.contentDOM.firstElementChild as HTMLElement);
+    fireEvent.click(await screen.findByText('Find References'));
+    const filter = await screen.findByRole('combobox');
+    fireEvent.change(filter, { target: { value: 't' } });
+    // Assert
+    expect(view.state.selection.main.to).toBe(5);
+    expect(request.mock.calls[0]?.[0]).toBe('/api/v1/web/code/references');
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+      token: 'src',
+      content,
+      line: 0,
+      character: 0,
+    });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getAllByText('foo', { selector: 'mark' })).toHaveLength(2);
+    // Act
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    // Assert
+    expect(onJump.mock.calls[0]?.[0]).toEqual(locations[2]);
+    request.mockRestore();
+  });
   // Renders virtualized CM6 lines, forwards edits as immutable Text, and handles Cmd/Ctrl+S.
   it('edits lines in place and triggers onSave on Cmd/Ctrl+S', () => {
     // Arrange an editable CodeSourceSurface with an imperative handle.

@@ -26,9 +26,13 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
+import { selectSymbol } from '../codenav/navigationExtension';
+import type { CodeNavigation, CodePosition } from '../codenav/types';
+import { useCodeNavigation } from '../codenav/useCodeNavigation';
 import { IconButton } from '../ui/ViewHeader';
 import {
   createBaseEditorExtensions,
@@ -200,6 +204,10 @@ export interface CodeDiffHandle {
 
 /** Props for the unified CodeMirror 6 diff surface supporting Split and Unified layouts. */
 export interface CodeDiffSurfaceProps {
+  /** Verified current source, absent on historical panes. */
+  navigation?: CodeNavigation;
+  /** New identity requests a one-time range reveal. */
+  navigationReveal?: CodePosition;
   /** File actions available for this comparison. */
   menuOptions?: EditorMenuOptions;
   /** Clears current-file targeting when a historical pane becomes active. */
@@ -249,6 +257,8 @@ export interface CodeDiffSurfaceProps {
  * unifiedMergeView (Unified), preserving undo/redo and selection across layout switches.
  */
 export function CodeDiffSurface({
+  navigation,
+  navigationReveal,
   menuOptions,
   onLineTarget,
   oldDoc,
@@ -271,7 +281,11 @@ export function CodeDiffSurface({
   onExpandUnchanged,
   handleRef,
 }: CodeDiffSurfaceProps) {
-  const { openMenu, menu } = useEditorContextMenu(menuOptions);
+  const { extension, findReferences, popover } = useCodeNavigation(
+    deletedFile ? undefined : navigation,
+    navigationReveal,
+  );
+  const { openMenu, menu } = useEditorContextMenu(menuOptions, findReferences);
   const containerRef = useRef<HTMLDivElement>(null);
   const originalRevealContainerRef = useRef<HTMLDivElement>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
@@ -376,8 +390,7 @@ export function CodeDiffSurface({
     dispatchToAllViews(setJumpHighlight.of(null));
   }, [dispatchToAllViews]);
 
-  useImperativeHandle(
-    handleRef,
+  const handle = useMemo<CodeDiffHandle>(
     () => ({
       focus: () => {
         const target = mergeViewRef.current?.b ?? unifiedViewRef.current;
@@ -615,6 +628,8 @@ export function CodeDiffSurface({
     [clearJumpHighlight],
   );
 
+  useImperativeHandle(handleRef, () => handle, [handle]);
+
   function reportTarget(view: EditorView, baseline: boolean, passive = false) {
     onLineTarget?.(baseline ? undefined : editorTarget(view), passive);
   }
@@ -629,7 +644,7 @@ export function CodeDiffSurface({
     const view = EditorView.findFromDOM(pane);
     if (!view) return;
     const baseline =
-      !editable ||
+      (!editable && !navigation) ||
       deletedFile ||
       view === mergeViewRef.current?.a ||
       view === originalRevealViewRef.current ||
@@ -707,6 +722,7 @@ export function CodeDiffSurface({
         onSaveRef,
       }),
       ...historyExtensions,
+      extension,
       compartments.editable.of(editableExtensions(currentEditable)),
       compartments.wrap.of(currentWrap),
       compartments.language.of([]),
@@ -829,7 +845,7 @@ export function CodeDiffSurface({
       unifiedViewRef.current = null;
       onLayoutChangeRef.current?.();
     };
-  }, [layout, deletedFile, clearJumpHighlight]);
+  }, [layout, deletedFile, clearJumpHighlight, extension]);
 
   // Dismiss the virtualized original-side reveal pane when leaving Unified layout or closing find extensions.
   useEffect(() => {
@@ -1001,6 +1017,19 @@ export function CodeDiffSurface({
     replaceViewDoc(working, newDoc);
   }, [newDoc, externalSyncVersion, deletedFile, editable, layout]);
 
+  // Reveal after merge configuration and the initial buffer have settled.
+  const revealed = useRef<CodePosition | undefined>(undefined);
+  useEffect(() => {
+    if (!navigationReveal || deletedFile || revealed.current === navigationReveal) return;
+    const { b, unified } = handle.getViews();
+    const view = b ?? unified;
+    if (!view?.state.doc.length || !newDoc.length) return;
+    revealed.current = navigationReveal;
+    selectSymbol(view, navigationReveal, (from, to) =>
+      handle.revealMatch({ side: b ? 'b' : 'unified', from, to }),
+    );
+  }, [navigationReveal, deletedFile, handle, newDoc.length]);
+
   const surfaceClass =
     layout === 'unified' && deletedFile ? 'sf-diff-surface sf-cm-deleted-file' : 'sf-diff-surface';
   const showOriginalReveal = originalRevealOpen && layout === 'unified' && !deletedFile;
@@ -1019,6 +1048,7 @@ export function CodeDiffSurface({
       data-editable={editable && !deletedFile ? 'true' : 'false'}
     >
       {menu}
+      {popover}
       {showOriginalReveal && (
         <section className="sf-diff-original-reveal" aria-label={originalRevealLabels.region}>
           <div className="sf-diff-original-reveal-head">

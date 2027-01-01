@@ -2,6 +2,9 @@ import { history } from '@codemirror/commands';
 import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { selectSymbol } from '../codenav/navigationExtension';
+import type { CodeNavigation, CodePosition } from '../codenav/types';
+import { useCodeNavigation } from '../codenav/useCodeNavigation';
 import {
   createBaseEditorExtensions,
   editableExtensions,
@@ -30,6 +33,10 @@ export interface CodeSourceHandle {
 
 /** Props for the unified virtualized CodeMirror 6 single-document surface. */
 export interface CodeSourceSurfaceProps {
+  /** Verified current source, absent on historical panes. */
+  navigation?: CodeNavigation;
+  /** New identity requests a one-time range reveal. */
+  navigationReveal?: CodePosition;
   /** Logical LF CodeMirror Text document to display and edit. */
   doc: Text;
   /** Monotonic version bumped when external sync or Discard must replace mounted editor text. */
@@ -81,6 +88,8 @@ function selectLocator(view: EditorView, range: LineRange) {
 
 /** Virtualized CodeMirror 6 source viewer/editor with line selection, context menu, and extensions. */
 export function CodeSourceSurface({
+  navigation,
+  navigationReveal,
   doc,
   externalSyncVersion,
   language,
@@ -129,7 +138,8 @@ export function CodeSourceSurface({
     extra: new Compartment(),
   });
 
-  const { openMenu, menu } = useEditorContextMenu(reference);
+  const { extension, findReferences, popover } = useCodeNavigation(navigation, navigationReveal);
+  const { openMenu, menu } = useEditorContextMenu(reference, findReferences);
 
   useImperativeHandle(
     handleRef,
@@ -154,6 +164,7 @@ export function CodeSourceSurface({
       doc: docRef.current,
       extensions: [
         history(),
+        extension,
         ...createBaseEditorExtensions({
           handleSaveShortcut: true,
           onSaveRef,
@@ -190,7 +201,7 @@ export function CodeSourceSurface({
       viewRef.current = null;
       targetRef.current?.();
     };
-  }, []);
+  }, [extension]);
 
   // Reconfigure editability in place without remounting.
   useEffect(() => {
@@ -260,6 +271,20 @@ export function CodeSourceSurface({
     else pendingLocator.current = locator;
   }, [lineStart, lineEnd]);
 
+  const revealed = useRef<CodePosition | undefined>(undefined);
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (
+      !navigationReveal ||
+      revealed.current === navigationReveal ||
+      !view?.state.doc.length ||
+      !doc.length
+    )
+      return;
+    revealed.current = navigationReveal;
+    selectSymbol(view, navigationReveal, (from, to) => revealCodeRange(view, from, to));
+  }, [navigationReveal, doc.length]);
+
   return (
     <div className={className ? `sf-code-surface ${className}` : 'sf-code-surface'}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Delegates native events from the mounted CodeMirror editor. */}
@@ -275,6 +300,7 @@ export function CodeSourceSurface({
         }}
       />
       {menu}
+      {popover}
     </div>
   );
 }

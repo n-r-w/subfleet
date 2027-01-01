@@ -12,6 +12,7 @@ import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import type { TextFormat } from '../codeeditor/textFormat';
 import type { ExternalDiskNotice, SaveConflict } from '../codeeditor/useDocumentBuffer';
+import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { ReadStatus } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { BlameErrorBar, BlamePopover } from './BlamePopover';
@@ -68,6 +69,10 @@ const previewSpinnerDelay = 150;
 
 // Inspection state and navigation inputs for the viewer body.
 interface BodyProps {
+  /** Source identity and revision for symbol requests. */
+  navigation?: CodeNavigation;
+  /** Range to select in the live editor. */
+  navigationReveal?: CodePosition;
   // Previously or currently inspected file.
   file?: WebFileResponse;
   /** Live logical LF CodeMirror Text snapshot owned by FileViewer's document buffer. */
@@ -146,7 +151,7 @@ interface BodyProps {
   onDownloadFailure: () => void;
   /** Display hint carried by native links to other granted documents. */
   registeredBase?: string;
-  onNavigateFile: (target: FileTarget) => void;
+  onNavigateFile?: (target: FileTarget) => void;
   /** Optional deferred CM6 extensions attached while in-file find is open. */
   findExtensions?: readonly Extension[];
   /** Imperative CodeSourceSurface handle shared with FileFindBar. */
@@ -175,7 +180,7 @@ function MarkdownPreview({
     const root = ref.current;
     if (!root) return;
     function handleClick(event: MouseEvent) {
-      if (!isPlainClick(event) || !(event.target instanceof Element)) return;
+      if (!onNavigateFile || !isPlainClick(event) || !(event.target instanceof Element)) return;
       const anchor = event.target.closest<HTMLAnchorElement>('a[href^="/files/"]');
       // The display query is not part of the grant or line locator.
       const target = anchor && parseFileViewerRoute(anchor.pathname + anchor.hash);
@@ -433,7 +438,9 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
         externalSyncVersion={externalSyncVersion}
         language={file.preview_kind === 'markdown' ? 'markdown' : file.language}
         filename={file.name}
-        editable={!stale}
+        editable={!stale && !file.read_only}
+        navigation={props.navigation}
+        navigationReveal={props.navigationReveal}
         lineStart={lineStart}
         lineEnd={lineEnd}
         reference={{
@@ -444,7 +451,7 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
         extensions={editorExtensions}
         className={blameIndex ? 'sf-cm-has-blame' : undefined}
         onDocChange={onDocChange}
-        onSave={() => onSave()}
+        onSave={file.read_only ? undefined : () => onSave()}
         onTargetChange={onTargetChange}
         onActiveLineChange={setActiveLine}
         handleRef={sourceHandleRef}

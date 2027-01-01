@@ -6,10 +6,11 @@ import {
   ExportOutlined,
   HistoryOutlined,
   LoadingOutlined,
+  LockOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import { App as AntApp, Button, type MenuProps, Segmented, Tooltip } from 'antd';
-import { type MouseEvent, type Ref, useRef } from 'react';
+import { type MouseEvent, type ReactNode, type Ref, useRef } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
@@ -61,6 +62,8 @@ const previewLabel = 'Preview';
 const rawLabel = 'Raw';
 const findFileLabel = 'Find in file';
 const fileTitle = 'File viewer';
+/** Explains the locked source indicator. */
+const readOnlyLabel = 'Read only';
 /** Fixed layout metrics used to budget inline file tools and Tier 2 header badges. */
 const FILE_HEADER_BASE_WIDTH = 24;
 const FILE_HEADER_BACK_WIDTH = 32;
@@ -117,6 +120,8 @@ interface HeaderProps {
   onDownloadFailure: () => void;
   onBack?: () => void;
   onClose?: () => void;
+  /** Sidebar control retained in standalone comparison tabs. */
+  changesToggle?: ReactNode;
   /** Whether the viewer currently has unsaved source edits. */
   dirty?: boolean;
   /** Whether a save request is currently in flight. */
@@ -221,6 +226,7 @@ export function FileViewerHeader({
   onDownloadFailure,
   onBack,
   onClose,
+  changesToggle,
   dirty = false,
   saving = false,
   saveDisabled = false,
@@ -321,6 +327,7 @@ export function FileViewerHeader({
     FILE_HEADER_BASE_WIDTH +
     (onBack ? FILE_HEADER_BACK_WIDTH : 0) +
     (file ? FILE_HEADER_ICON_WIDTH : 0) +
+    (file?.read_only ? FILE_HEADER_ICON_WIDTH : 0) +
     (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     FILE_HEADER_TITLE_MIN_WIDTH +
     (path ? FILE_HEADER_PATH_COPY_WIDTH : 0) +
@@ -328,7 +335,7 @@ export function FileViewerHeader({
     (showDirtyDivider ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (file && findButton !== 'hidden' ? ICON_ACTION_WIDTH : 0) +
     (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
-    (onClose ? FILE_HEADER_CLOSE_WIDTH : 0);
+    (onClose || changesToggle ? FILE_HEADER_CLOSE_WIDTH : 0);
   const hideSizeBadge =
     Boolean(file) &&
     (isBelowWidth(headerWidth, FILE_HEADER_SIZE_BADGE_MIN_WIDTH) ||
@@ -447,6 +454,7 @@ export function FileViewerHeader({
         className="sf-viewer-header"
         onBack={onBack}
         onClose={onClose}
+        lifecycle={changesToggle}
         heading={
           <>
             {file && <FileTypeIcon kind="file" name={name} size={16} />}
@@ -456,6 +464,11 @@ export function FileViewerHeader({
               width={headerWidth}
               overflowing={overflowKeys.size > 0}
             />
+            {file?.read_only && (
+              <Tooltip title={readOnlyLabel}>
+                <LockOutlined aria-label={readOnlyLabel} />
+              </Tooltip>
+            )}
             {dirty && <DirtyIndicatorDot />}
             {path && (
               <PathCopyMenu

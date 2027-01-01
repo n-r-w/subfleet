@@ -2,6 +2,7 @@ import type { Extension } from '@codemirror/state';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   lazy,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -33,6 +34,8 @@ import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisi
 import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
+import { codeRevision, useCodeHistory } from '../codenav/host';
+import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
@@ -90,7 +93,7 @@ type ViewerProps = ViewerSource & {
   /** Changes the center-stage width. */
   onToggleFocus?: () => void;
   /** Opens a nested document link. */
-  onNavigateFile: (target: FileTarget) => void;
+  onNavigateFile?: (target: FileTarget) => void;
   /** Recovers a dead conversation grant using its original access path. */
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Covered viewers do not issue background reads. */
@@ -108,8 +111,38 @@ const htmlPreviewFindReason = 'Switch to Raw to find in source';
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
-// Coordinates inspection, in-place editing, live reconciliation, and download recovery for one file.
-export function FileViewer({
+/** Scope symbol history to the active browser, transcript or standalone inspection. */
+export function FileViewer(props: ViewerProps) {
+  const { token, navigationReveal, onJump, back } = useCodeHistory();
+  const source: ViewerProps = token
+    ? {
+        ...props,
+        token,
+        browserRequest: undefined,
+        lineStart: undefined,
+        lineEnd: undefined,
+        recoverGrant: undefined,
+        scrollKey: token,
+        onNavigateFile: undefined,
+      }
+    : props;
+  return (
+    <FileInspection
+      key={token}
+      {...source}
+      navigationReveal={navigationReveal}
+      onJump={onJump}
+      onBack={back ?? props.onBack}
+      onClose={props.onClose ?? (back && props.onBack)}
+    />
+  );
+}
+
+/** Coordinates one granted file's editor, live reconciliation and download recovery. */
+export function FileInspection({
+  onJump,
+  navigationReveal,
+  changesToggle,
   token = '',
   positions,
   lineStart,
@@ -129,12 +162,19 @@ export function FileViewer({
   recoverGrant,
   exposed = true,
   revokedToken,
-}: ViewerProps) {
+}: ViewerProps & {
+  /** Transition owned by the active inspection stack. */
+  onJump: CodeNavigation['onJump'];
+  /** Range selected by a symbol jump or Back. */
+  navigationReveal?: CodePosition;
+  /** Sidebar control for a standalone comparison. */
+  changesToggle?: ReactNode;
+}) {
   const [target, setTarget] = useState<EditorTarget>();
   const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
   const [saveDenial, setSaveDenial] = useState<WebFileApiError>();
   const [admittedSourceFile, setAdmittedSourceFile] = useState<WebFileResponse>();
-  const [mode, setMode] = useState<PreviewMode>(lineStart ? 'raw' : 'preview');
+  const [mode, setMode] = useState<PreviewMode>(lineStart || navigationReveal ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [locator, setLocator] = useState({ lineStart, lineEnd });
   const [findOpen, setFindOpen] = useState(false);
@@ -385,7 +425,8 @@ export function FileViewer({
 
   const handleSave = useCallback(
     async (overrideExpectedHash?: string): Promise<boolean> => {
-      if (!inspected || !showsSource(inspected.preview_kind, 'raw')) return false;
+      if (!inspected || inspected.read_only || !showsSource(inspected.preview_kind, 'raw'))
+        return false;
       if (!overrideExpectedHash && saveBlocked) return false;
       const activeToken = inspected.token;
       return buffer.submitSave(
@@ -769,6 +810,7 @@ export function FileViewer({
           onModeChange={changeMode}
           onRefresh={refresh}
           onClose={onClose}
+          changesToggle={changesToggle}
           onBack={onBack}
           focusExpanded={focusExpanded}
           canToggleFocus={canToggleFocus}
@@ -804,6 +846,17 @@ export function FileViewer({
             }
           >
             <FileViewerBody
+              navigation={
+                inspected && exposed && !stale && buffer.state.savedHash
+                  ? {
+                      source: { token: inspected.token },
+                      path: inspected.path,
+                      revision: codeRevision(buffer),
+                      onJump,
+                    }
+                  : undefined
+              }
+              navigationReveal={buffer.state.savedHash ? navigationReveal : undefined}
               file={inspected}
               sourceDoc={buffer.state.currentDoc}
               sourceFormat={buffer.state.format}
@@ -842,7 +895,7 @@ export function FileViewer({
               onTargetChange={setTarget}
               mode={mode}
               refreshingPreview={refreshingPreview}
-              {...locator}
+              {...(navigationReveal ? {} : locator)}
               onNavigateFile={onNavigateFile}
               findExtensions={findExtensions}
               sourceHandleRef={sourceHandleRef}

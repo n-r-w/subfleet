@@ -28,6 +28,11 @@ export function workspaceTargetKey(target: WorkspaceTarget): string {
   return `${target.kind}:${encodeURIComponent(owner)}${checkout === undefined ? '' : `:${encodeURIComponent(checkout)}`}`;
 }
 
+/** Revision-bound symbol lookup. */
+export type CodeNavigationRequest = components['schemas']['WebCodeNavigationRequest'];
+/** Ordered admitted symbol results. */
+export type CodeNavigationResponse = components['schemas']['WebCodeNavigationResponse'];
+
 /** Complete desired workspace coverage for one SSE connection. */
 export type MonitorDemand = components['schemas']['WebMonitorDemand'];
 /** One authorized workspace observation selector. */

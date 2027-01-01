@@ -14,6 +14,8 @@ import type {
   BoardResponse,
   Changes,
   Chat,
+  CodeNavigationRequest,
+  CodeNavigationResponse,
   ConversationFindQuery,
   CreateWorkStageRequest,
   Diff,
@@ -305,6 +307,19 @@ export function openWebFile(
   signal?: AbortSignal,
 ): Promise<WebFileResponse> {
   return readWebFile(`${webUrl}/files/open`, { ...jsonBody(request), signal, cache: 'no-store' });
+}
+
+/** Looks up a symbol in one verified revision without caching draft text. */
+export function navigateCode(
+  operation: 'definition' | 'references',
+  body: CodeNavigationRequest,
+  signal: AbortSignal,
+) {
+  return requestJson<CodeNavigationResponse>(`${webUrl}/code/${operation}`, {
+    ...jsonBody(body),
+    signal,
+    cache: 'no-store',
+  });
 }
 
 /** Grants a browser file to exactly one owner; host browsing is checkout-independent. */

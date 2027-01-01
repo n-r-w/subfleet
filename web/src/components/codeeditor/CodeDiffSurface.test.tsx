@@ -9,6 +9,35 @@ import { type CodeDiffHandle, CodeDiffSurface } from './CodeDiffSurface';
 import { describeDiffChunk, JUMP_TARGET_LINE } from './diffHighlights';
 
 describe('CodeDiffSurface', () => {
+  // Navigation selects the working range inside folded context, independently of Find.
+  it.each(['split', 'unified'] as const)('reveals folded symbol in %s', async (layout) => {
+    // Arrange
+    const handleRef = createRef<CodeDiffHandle>();
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+    const props = {
+      layout,
+      handleRef,
+      editable: true,
+      lineWrap: false,
+      expandUnchanged: false,
+      oldDoc: Text.of(['before', ...lines]),
+      newDoc: Text.of(['after', ...lines]),
+    };
+    const { container, rerender } = render(<CodeDiffSurface {...props} />);
+    expect(container.querySelector('.cm-collapsedLines')).not.toBeNull();
+    // Act
+    rerender(
+      <CodeDiffSurface
+        {...props}
+        navigationReveal={{ line: 13, character: 5, end_line: 13, end_character: 7 }}
+      />,
+    );
+    // Assert
+    const views = handleRef.current?.getViews();
+    const state = (views?.b ?? views?.unified)?.state;
+    expect(state?.sliceDoc(state.selection.main.from, state.selection.main.to)).toBe('12');
+    expect(container.querySelector('.cm-collapsedLines')).toBeNull();
+  });
   // Full lines use only the row tint, even alongside a word replacement.
   it.each(['split', 'unified'] as const)(
     'emphasizes only partial changes in %s',

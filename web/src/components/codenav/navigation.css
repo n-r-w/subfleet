@@ -1,0 +1,96 @@
+.sf-nav-picker {
+  position: fixed;
+  z-index: 1060;
+  width: min(440px, 100vw - 16px);
+  max-height: min(354px, 100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--sf-surface);
+  color: var(--sf-text);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 26px #0004;
+  overflow: hidden;
+  font-size: 13px;
+}
+.sf-nav-picker header,
+.sf-nav-message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px 5px 12px;
+}
+.sf-nav-picker strong {
+  margin-right: auto;
+}
+.sf-nav-picker input {
+  margin: 0 9px 7px;
+  border: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+  color: inherit;
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.sf-nav-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--sf-border);
+  padding-bottom: 4px;
+}
+.sf-nav-group,
+.sf-nav-results span {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-nav-group {
+  position: sticky;
+  top: 0;
+  padding: 7px 12px 4px;
+  background: var(--sf-surface);
+  direction: rtl;
+  text-align: left;
+}
+.sf-nav-results button {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  align-items: center;
+  font: 12px / 1.5 monospace;
+  padding: 5px 12px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  scroll-margin-top: 32px;
+}
+.sf-nav-results button:hover {
+  background: var(--sf-surface-hover);
+}
+.sf-nav-results button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+  box-shadow: inset 3px 0 var(--sf-accent);
+}
+.sf-nav-picker small,
+.sf-nav-message {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+.sf-nav-results small {
+  min-width: 6ch;
+  text-align: right;
+}
+.sf-nav-preview {
+  display: flex;
+}
+.sf-nav-preview > span {
+  min-width: 0;
+}
+.sf-nav-results mark {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
+  color: var(--sf-link);
+}

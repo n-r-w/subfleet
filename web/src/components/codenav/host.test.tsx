@@ -1,0 +1,226 @@
+import { Text } from '@codemirror/state';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntApp, ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import { BrowserFilePreview } from '../fileviewer/BrowserFilePreview';
+import { file } from '../fileviewer/FileViewer.testHelpers';
+import { FindShortcutProvider } from '../find/FindShortcutContext';
+import type { CodeLocation, CodeNavigation, CodePosition } from './types';
+
+/** Selection before the jump. */
+const origin = { line: 0, character: 6, end_line: 0, end_character: 7 };
+/** Granted source outside the checkout. */
+const destination: CodeLocation = {
+  ...origin,
+  character: 2,
+  end_character: 3,
+  token: 'external',
+  path: '/lib/x.ts',
+  display_path: 'x.ts',
+  same_file: false,
+  read_only: true,
+};
+
+/** Exercise host actions separately from pointer hit testing. */
+function Surface({
+  navigation,
+  navigationReveal,
+  editable,
+  onDocChange,
+}: {
+  navigation?: CodeNavigation;
+  navigationReveal?: CodePosition;
+  editable: boolean;
+  onDocChange?: (doc: Text) => void;
+}) {
+  return (
+    <>
+      <output data-testid="revision">{JSON.stringify(navigation?.revision)}</output>
+      <output data-testid="source">{JSON.stringify(navigation?.source)}</output>
+      <output data-testid="position">{navigationReveal?.character}</output>
+      {editable && (
+        <button type="button" onClick={() => onDocChange?.(Text.of(['']))}>
+          Edit
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() =>
+          navigation?.onJump(
+            {
+              ...destination,
+              token: file.token,
+              path: file.path,
+              read_only: false,
+              same_file: true,
+            },
+            origin,
+          )
+        }
+      >
+        Local
+      </button>
+      <button type="button" onClick={() => navigation?.onJump(destination, origin)}>
+        External
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          navigation?.onJump(
+            { ...destination, token: 'peer', path: '/repo/x.ts', read_only: false },
+            origin,
+          )
+        }
+      >
+        Peer
+      </button>
+    </>
+  );
+}
+vi.mock('../codeeditor/CodeSourceSurface', () => ({ CodeSourceSurface: Surface }));
+vi.mock('../codeeditor/CodeDiffSurface', () => ({ CodeDiffSurface: Surface }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState({}, '', '/');
+});
+
+/** Back restores the working comparison after inspecting a granted source. */
+it('binds a working diff to its checkout and returns from a read-only target', async () => {
+  // Arrange
+  vi.stubGlobal('innerWidth', 390);
+  const change = {
+    path: 'file.ts',
+    preview: 'text',
+    index: { status: '' },
+    worktree: { status: 'M' },
+  };
+  vi.stubGlobal('fetch', async (input: string) => {
+    const path = new URL(input, 'http://localhost').pathname;
+    if (path.endsWith('/changes'))
+      return Response.json({ root: '/repo', branch: 'main', files: [change], workspaces: [] });
+    if (path.endsWith('/diff'))
+      return Response.json({
+        file: change,
+        sections: [
+          {
+            section: 'unstaged',
+            kind: 'text',
+            editable: true,
+            old_content: '',
+            new_content: file.text,
+            content_hash: 'working',
+          },
+        ],
+      });
+    if (path.endsWith('/files/external'))
+      return Response.json({ ...file, ...destination, name: 'x.ts' });
+    return Response.json({});
+  });
+  window.history.replaceState({}, '', '/tasks/one/diff?root=/repo&diff=file.ts');
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App />
+    </ConfigProvider>,
+  );
+  // Act and assert
+  await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'), {
+    timeout: 5000,
+  });
+  expect(JSON.parse(screen.getByTestId('source').textContent ?? '')).toEqual({
+    target: { kind: 'task', taskId: 'one' },
+    root: '/repo',
+    path: 'file.ts',
+  });
+  fireEvent.click(screen.getByText('External'));
+  await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('external'));
+  expect(screen.getByTestId('position')).toHaveTextContent('2');
+  expect(screen.queryByText('Edit')).toBeNull();
+  expect(screen.getByLabelText('Read only')).toBeInTheDocument();
+  const show = screen.getByRole('button', { name: 'Show Changes' });
+  fireEvent.click(show);
+  expect(show.closest('[inert]')).not.toBeNull();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'));
+  expect(screen.getByTestId('position')).toHaveTextContent('6');
+});
+
+/** Files previews use the inspected grant, and Back protects a dirty jump destination. */
+it('returns through the original browser request only after discard', async () => {
+  // Arrange
+  const close = vi.fn();
+  const entry = {
+    kind: 'browser',
+    scope: 'project',
+    path: file.name,
+    name: file.name,
+    requestId: 1,
+    scrollKey: 'root',
+  } as const;
+  vi.stubGlobal('fetch', async (input: string) => {
+    if (input.endsWith('/open')) return Response.json(file);
+    if (input.endsWith('/files/peer'))
+      return Response.json({ ...file, token: 'peer', path: '/repo/x.ts', name: 'x.ts' });
+    return Response.json({});
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AntApp>
+          <DirtyGuardProvider>
+            <FindShortcutProvider>
+              <BrowserFilePreview
+                target={{ kind: 'task', taskId: 'one' }}
+                stack={[entry]}
+                positions={new Map()}
+                onClose={close}
+                onBack={vi.fn()}
+                onOpenNested={vi.fn()}
+              />
+            </FindShortcutProvider>
+          </DirtyGuardProvider>
+        </AntApp>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  // Act
+  await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('file'));
+  fireEvent.click(screen.getByText('Peer'));
+  await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('peer'));
+  fireEvent.click(screen.getByText('Edit'));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  // Assert
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('file'));
+  expect(screen.getByTestId('position')).toHaveTextContent('6');
+  expect(close).not.toHaveBeenCalled();
+});
+
+/** Same-document jumps preserve the live draft, while crossing files asks first. */
+it('keeps an empty draft through a same-file round trip and a cancelled exit', async () => {
+  // Arrange
+  vi.stubGlobal('fetch', async (input: string) =>
+    Response.json(input.endsWith('/files/file') ? file : {}),
+  );
+  window.history.replaceState({}, '', '/files/file');
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App />
+    </ConfigProvider>,
+  );
+  // Act and assert
+  await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('first'));
+  fireEvent.click(screen.getByText('Edit'));
+  fireEvent.click(screen.getByText('Local'));
+  expect(screen.getByTestId('position')).toHaveTextContent('2');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByTestId('position')).toHaveTextContent('6');
+  fireEvent.click(screen.getByText('External'));
+  fireEvent.click(await screen.findByText('Cancel'));
+  expect(screen.getByTestId('revision')).toHaveTextContent('{"content":""}');
+});

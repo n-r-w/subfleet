@@ -47,6 +47,8 @@ import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { parseDiskText } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
+import { codeRevision, useCodeHistory } from '../codenav/host';
+import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
@@ -56,7 +58,7 @@ import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton, useFindFocus } from '../find/FindTrigger';
 import '../find/FindViewport.css';
-import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { ReadStatus } from '../ui/ReadIssue';
@@ -311,14 +313,73 @@ function ReadOnlyTextSection({
 export function DiffView(props: DiffViewProps) {
   const { selection, target } = props;
   return selection ? (
-    <SelectedDiff key={diffViewKey(target, selection)} {...props} selection={selection} />
+    <DiffInspection key={diffViewKey(target, selection)} {...props} selection={selection} />
   ) : (
     <Problem error={Error(unavailable)} />
   );
 }
 
+/** Load the source viewer only after leaving the diff for a granted result. */
+const LazyInspection = lazy(() =>
+  import('../fileviewer/FileViewer').then(({ FileInspection }) => ({ default: FileInspection })),
+);
+
+/** Heading before file inspection finishes loading. */
+const navigationFileTitle = 'File viewer';
+
+/** A selected comparison is the root of its own symbol return stack. */
+function DiffInspection(
+  props: DiffViewProps & { /** Current comparison. */ selection: DiffSelection },
+) {
+  const { token, navigationReveal, onJump, back } = useCodeHistory();
+  const [positions] = useState(() => new Map<string, number>());
+  if (!token)
+    return (
+      <SelectedDiff
+        {...props}
+        navigationReveal={navigationReveal}
+        onJump={onJump}
+        onBack={back ?? props.onBack}
+      />
+    );
+
+  const navigation = (
+    <ViewHeader
+      heading={<strong>{navigationFileTitle}</strong>}
+      onBack={back}
+      onClose={props.onBack}
+      lifecycle={props.changesToggle}
+    />
+  );
+  return (
+    <div className="sf-diff-source" inert={props.exposed === false || undefined}>
+      <ChunkErrorBoundary key={token} navigation={navigation}>
+        <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+          <LazyInspection
+            changesToggle={props.changesToggle}
+            token={token}
+            positions={positions}
+            registeredBase={props.selection.baseDir}
+            presentation={props.onOpenStandalone ? 'embedded' : 'standalone'}
+            exposed={props.exposed}
+            focusExpanded={props.focusExpanded}
+            canToggleFocus={props.canToggleFocus}
+            onToggleFocus={props.onToggleFocus}
+            onBack={back}
+            onClose={props.onBack}
+            navigationReveal={navigationReveal}
+            onJump={onJump}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
+    </div>
+  );
+}
+
 /** Manages one authorized comparison, working-tree editing lifecycle, and live refresh reconciliation. */
 function SelectedDiff({
+  onJump,
+  navigationReveal,
   selection,
   checkout,
   target,
@@ -333,7 +394,13 @@ function SelectedDiff({
   canToggleFocus,
   onToggleFocus,
   changesToggle,
-}: DiffViewProps & { /** Stable selected comparison. */ selection: DiffSelection }) {
+}: DiffViewProps & {
+  /** Stable selected comparison. */ selection: DiffSelection;
+  /** Transition owned by the comparison host. */
+  onJump: CodeNavigation['onJump'];
+  /** Live selection restored by the comparison host. */
+  navigationReveal?: CodePosition;
+}) {
   const { modal } = AntApp.useApp();
   const { root, path, layer, commit, baseDir, uncommitted } = selection;
   // The standalone URL also carries the list base, which is not an input to local patches.
@@ -1514,7 +1581,20 @@ function SelectedDiff({
                                 <LazyCodeDiffSurface
                                   menuOptions={menuOptions}
                                   onLineTarget={updateLineTarget}
-                                  revealFirstChange={sectionIndex === 0}
+                                  navigation={
+                                    exposed && !deleted && buffer.state.savedHash
+                                      ? {
+                                          source: { target, root, path },
+                                          path,
+                                          revision: codeRevision(buffer),
+                                          onJump,
+                                        }
+                                      : undefined
+                                  }
+                                  navigationReveal={
+                                    buffer.state.savedHash ? navigationReveal : undefined
+                                  }
+                                  revealFirstChange={!navigationReveal && sectionIndex === 0}
                                   oldDoc={editableOldDoc}
                                   newDoc={buffer.state.currentDoc}
                                   externalSyncVersion={buffer.state.externalSyncVersion}

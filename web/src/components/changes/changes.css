@@ -383,6 +383,13 @@
   background: var(--sf-bg);
   color: var(--sf-text);
 }
+.sf-diff-source {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
 .sf-standalone-diff > .sf-diff {
   display: flex;
   flex-direction: column;
