@@ -446,12 +446,50 @@
   .proj-head {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 4px;
+    gap: 2px;
+    padding: 3px 2px 3px 4px;
     font-size: 12px;
     font-weight: 600;
     color: var(--sf-text-secondary);
+    position: relative;
   }
+  .proj-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+  .proj-menu {
+    position: absolute;
+    top: 28px;
+    right: 2px;
+    width: 196px;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    padding: 4px;
+    z-index: 45;
+  }
+  .seg-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    align-self: flex-start;
+  }
+  .seg-tab {
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    padding: 4px 12px;
+    border-radius: 5px;
+    font: 500 12px/1.2 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .seg-tab:hover { color: var(--sf-text); }
+  .seg-tab.active { background: var(--sf-surface-active); color: var(--sf-text); font-weight: 600; }
   .proj-name {
     display: inline-flex;
     align-items: center;
@@ -1142,6 +1180,51 @@
     z-index: 15;
   }
 
+  .proj-name-btn {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 2px 4px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+    cursor: pointer;
+    text-align: left;
+  }
+  .proj-name-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .proj-name-btn.active-page { background: var(--sf-surface-active); color: var(--sf-text); }
+  .proj-tabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 12px;
+    height: 34px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    overflow-x: auto;
+  }
+  .queue-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    flex-wrap: wrap;
+  }
+  .queue-row.active-row { border-color: var(--sf-info-border); }
+  .queue-row.warn-row { border-color: var(--sf-warn-border); }
+  .queue-row-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 220px; }
+  .queue-row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; flex-wrap: wrap; }
+  .queue-row-meta { font-size: 11.5px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .queue-row-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; flex-wrap: wrap; }
   .toast {
     position: absolute;
     bottom: 14px;
@@ -1174,13 +1257,14 @@
     <div class="rv-group" id="rv-state-group">
       <span class="rv-label">State</span>
       <div class="rv-seg" data-rv-group="state">
-        <button class="rv-btn" type="button" data-value="new_order" aria-pressed="false">1. New Order</button>
+        <button class="rv-btn" type="button" data-value="new_order" aria-pressed="false">1. New Chat / Order</button>
         <button class="rv-btn" type="button" data-value="planner" aria-pressed="true">2. Order Planner</button>
         <button class="rv-btn" type="button" data-value="design" aria-pressed="false">3. Design</button>
         <button class="rv-btn" type="button" data-value="build" aria-pressed="false">4. Wave Build</button>
         <button class="rv-btn" type="button" data-value="accept" aria-pressed="false">5. Acceptance</button>
         <button class="rv-btn" type="button" data-value="sealed" aria-pressed="false">6. Sealed &amp; Reopen</button>
         <button class="rv-btn" type="button" data-value="escalation" aria-pressed="false">7. Escalation</button>
+        <button class="rv-btn" type="button" data-value="queue" aria-pressed="false">8. Project Queue</button>
       </div>
     </div>
 
@@ -1260,10 +1344,11 @@
     inspectorTab: 'activity',
     wtMenuOpen: false,
     activeWorktree: 'sf/webhook-batch/outbox',
-    // State 1 (New Order)
+    // State 1 (Unified New Chat / Order dialog)
+    launchKind: 'order', // 'chat' | 'order' (clicking project '+' defaults to 'chat'; project '⋮ -> New order' opens 'order')
     launchMode: 'planner',
     selectedTemplate: 'feature-dag',
-    checkpointProfile: 'balanced',
+    projMenuOpen: null,
     // State 2 (Order Planner)
     plannerPins: { design: true, wavePlan: true, build: false, merge: true, accept: true },
     saveTplOpen: false,
@@ -1286,18 +1371,26 @@
     reopenedRev: 1,
     // State 7 (Escalation)
     escalationResolved: false,
+    // State 8 (Project Order Queue & Local Merge Queue)
+    concurrencyCap: 2,
+    firstMerged: false,
+    earlyDesignStarted: false,
+    execQueueOrder: ['audit', 'sig'],
+    launchTargetBranch: 'master',
+    launchStartWhen: 'now',
     toast: null,
   };
 
   const CALLOUTS = {
     'current': 'Current Web Workbench baseline: flat per-chat list with no Order layer, no Order Planner, and no left-TopBar Waiting queue.',
-    'proposed:new_order': '1. New Order: start ad-hoc with an Order Planner Lead (for custom multi-feature processes) or instantiate a saved YAML template, on a clean dedicated worktree.',
-    'proposed:planner': '2. Order Planner (Phase 0): converse with a short-lived Planning Lead to author a validated acyclic DAG, toggle upcoming checkpoint pins, Save as template, or Approve & start (sealing Phase 0).',
-    'proposed:design': '3. Design phase checkpoint: dynamic primary artifact button (View solution.md), explicitly justified skipped slot (prd.md), proposed decisions awaiting ratification, gate evidence, and startup prompt inspection.',
-    'proposed:build': '4. Mid-Order Wave Plan & Parallel Build: switch between Wave Approval and live parallel worktree tracks, inspect read-only Level 2 subagents (Stop only, no backdoor chat), and switch track checkouts in Changes.',
+    'proposed:new_order': '1. New Chat / Order: clicking + on any project opens the unified dialog on Chat by default (1 click, unchanged); switch to Order here (with target branch & queue placement) or use Project menu -> New order.',
+    'proposed:planner': '2. Order Planner: converse with a short-lived Planning Lead to compose a custom process plan, toggle checkpoint pins, Save as template, or Approve & start.',
+    'proposed:design': '3. Design phase checkpoint: dynamic primary artifact button (View solution.md), explicitly justified skipped slot (prd), proposed decisions awaiting ratification, and startup prompt inspection.',
+    'proposed:build': '4. Mid-Order Wave Plan & Parallel Build: switch between Wave Approval and live parallel worktree tracks, inspect read-only delegated subagents (Stop only, no backdoor chat), and switch track checkouts in Changes.',
     'proposed:accept': '5. Acceptance Dossier: reviewed candidate against pinned baseline, inline visual/log verification artifacts, 5 independent checks + out-of-scope note, and live Edit locally flow showing stale-assessment handling.',
     'proposed:sealed': '6. Past Phase (Sealed & Reopen): completed phases are read-only; Reopen previews branch-from-predecessor and downstream superseding before launching rev 2 without destructive git reset.',
-    'proposed:escalation': '7. Escalation (Write-Boundary Breach): non-destructive protective stop preserving suspect changes on protected paths with inline diff and explicit operator disposition.',
+    'proposed:escalation': '7. Escalation (Write-Boundary Breach): protective stop preserving suspect changes on protected paths with inline diff and explicit operator disposition.',
+    'proposed:queue': '8. Project Queue & Local Merge Queue: manage multiple independent Orders in one project, reorder queued Orders, start interactive Design early, and click Merge #1 to master to see #2 automatically launch a fresh Integration Lead on the moved master tip.',
   };
 
   let toastTimer = null;
@@ -1388,32 +1481,54 @@
     return `
       <aside class="wb-left ${s.leftOpen ? '' : 'hidden'}" aria-label="Projects and chats">
         <div class="sidebar-head">
-          <input class="search-input" type="text" placeholder="Filter projects &amp; items..." aria-label="Filter" />
-          ${isProposed ? `<button class="sf-icon-btn" type="button" title="New order" data-act="jump-state" data-target="new_order">${ic.plus}</button>` : `<button class="sf-icon-btn" type="button" title="New chat" data-act="toast" data-msg="New chat">${ic.plus}</button>`}
+          <input class="search-input" type="text" placeholder="Filter projects &amp; chats..." aria-label="Filter" />
         </div>
         <div class="sidebar-list">
           <div class="proj-head">
-            <span class="proj-name">${ic.folder} checkout-service</span>
-            <span class="proj-count">${isProposed ? '3' : '2'}</span>
+            <button class="proj-name-btn ${isProposed && s.state === 'queue' ? 'active-page' : ''}" type="button" title="Open checkout-service project queue &amp; workspace" data-act="${isProposed ? 'jump-state' : 'toast'}" data-target="queue" data-msg="Opened checkout-service Project View">${ic.folder} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">checkout-service</span></button>
+            <span class="proj-count">${isProposed ? '4' : '2'}</span>
+            <span class="proj-actions">
+              <button class="sf-icon-btn" type="button" title="${isProposed ? 'New chat or order in checkout-service' : 'New chat in checkout-service'}" data-act="${isProposed ? 'open-launch' : 'toast'}" data-kind="chat" data-msg="New chat in checkout-service">${ic.plus}</button>
+              <button class="sf-icon-btn" type="button" title="Project actions" data-act="toggle-proj-menu" data-proj="checkout-service">${ic.more}</button>
+            </span>
+            ${isProposed && s.projMenuOpen === 'checkout-service' ? `
+              <div class="proj-menu">
+                <button class="wt-opt" type="button" data-act="open-launch" data-kind="chat"><span>New chat</span></button>
+                <button class="wt-opt" type="button" data-act="open-launch" data-kind="order"><span>New order</span></button>
+                <button class="wt-opt" type="button" data-act="jump-state" data-target="queue"><span>Orders queue (4)</span></button>
+                <button class="wt-opt" type="button" data-act="toast" data-msg="Opened Project settings"><span>Project settings</span></button>
+              </div>
+            ` : ''}
           </div>
           ${isProposed ? `
-            <button class="nav-card ${!isEsc && s.state !== 'new_order' ? 'selected' : ''} unread" type="button" data-act="jump-state" data-target="${s.state === 'escalation' || s.state === 'new_order' ? 'planner' : s.state}">
+            <button class="nav-card ${!isEsc && s.state !== 'new_order' && s.state !== 'queue' ? 'selected' : ''} unread" type="button" data-act="jump-state" data-target="${['escalation','new_order','queue'].includes(s.state) ? 'planner' : s.state}">
               <div class="nav-card-top">
                 ${ic.order(s.state === 'build' ? 'active' : '')}
                 <span class="nav-card-title">Webhook retries &amp; backoff</span>
-                <span class="dot ${s.state === 'build' ? 'blue' : 'amber'}"></span>
+                ${s.firstMerged ? '' : `<span class="dot ${s.state === 'build' ? 'blue' : 'amber'}"></span>`}
               </div>
               <div class="nav-card-sub">
                 <span class="mini-pips">
                   <span class="mini-pip done"></span>
-                  <span class="mini-pip ${['planner'].includes(s.state) ? 'wait' : 'done'}"></span>
-                  <span class="mini-pip ${s.state === 'design' ? 'wait' : ['build','accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
-                  <span class="mini-pip ${s.state === 'build' ? 'active' : ['accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
-                  <span class="mini-pip ${s.state === 'accept' ? 'wait' : ''}"></span>
+                  <span class="mini-pip ${!s.firstMerged && ['planner'].includes(s.state) ? 'wait' : 'done'}"></span>
+                  <span class="mini-pip ${!s.firstMerged && s.state === 'design' ? 'wait' : s.firstMerged || ['build','accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
+                  <span class="mini-pip ${!s.firstMerged && s.state === 'build' ? 'active' : s.firstMerged || ['accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
+                  <span class="mini-pip ${s.firstMerged ? 'done' : s.state === 'accept' ? 'wait' : ''}"></span>
                 </span>
-                <span>${s.state === 'planner' ? 'Order Planner · Approval' : s.state === 'design' ? 'Design · Waiting' : s.state === 'build' ? 'Wave 1 · 2 tracks' : 'Acceptance · Ready'}</span>
+                <span>${s.firstMerged ? 'Merged · e7b31c9' : s.state === 'planner' ? 'Order Planner · Approval' : s.state === 'design' ? 'Design · Waiting' : s.state === 'build' ? 'Wave 1 · 2 tracks' : 'Acceptance · Ready'}</span>
               </div>
               <div class="nav-card-time"><span>Jan 1, 18:10</span><span class="mono">master</span></div>
+            </button>
+            <button class="nav-card" type="button" data-act="jump-state" data-target="queue">
+              <div class="nav-card-top">
+                ${ic.order(s.firstMerged ? 'active' : '')}
+                <span class="nav-card-title">Audit log retention</span>
+                ${s.firstMerged ? `<span class="dot blue"></span>` : ''}
+              </div>
+              <div class="nav-card-sub">
+                <span>${s.firstMerged ? 'Build · Started on e7b31c9' : 'Queued · after Webhook retries'}</span>
+              </div>
+              <div class="nav-card-time"><span>Jan 1, 19:05</span><span class="mono">master</span></div>
             </button>
           ` : ''}
           <button class="nav-card ${!isProposed ? 'selected' : ''}" type="button" data-act="toast" data-msg="Opened standalone chat">
@@ -1434,6 +1549,17 @@
           <div class="proj-head" style="margin-top:8px">
             <span class="proj-name">${ic.folder} edge-gateway</span>
             <span class="proj-count">1</span>
+            <span class="proj-actions">
+              <button class="sf-icon-btn" type="button" title="${isProposed ? 'New chat or order in edge-gateway' : 'New chat in edge-gateway'}" data-act="${isProposed ? 'open-launch' : 'toast'}" data-kind="chat" data-msg="New chat in edge-gateway">${ic.plus}</button>
+              <button class="sf-icon-btn" type="button" title="Project actions" data-act="toggle-proj-menu" data-proj="edge-gateway">${ic.more}</button>
+            </span>
+            ${isProposed && s.projMenuOpen === 'edge-gateway' ? `
+              <div class="proj-menu">
+                <button class="wt-opt" type="button" data-act="open-launch" data-kind="chat"><span>New chat</span></button>
+                <button class="wt-opt" type="button" data-act="open-launch" data-kind="order"><span>New order</span></button>
+                <button class="wt-opt" type="button" data-act="toast" data-msg="Opened Project settings"><span>Project settings</span></button>
+              </div>
+            ` : ''}
           </div>
           ${isProposed ? `
             <button class="nav-card ${isEsc ? 'selected' : ''} ${!s.escalationResolved ? 'unread' : ''}" type="button" data-act="jump-state" data-target="escalation">
@@ -1560,14 +1686,13 @@
     return `
       <div class="card warn">
         <div class="card-head">
-          <div class="card-title"><span class="dot amber"></span> Proposed process graph ready for approval</div>
+          <div class="card-title"><span class="dot amber"></span> Proposed plan ready for approval</div>
           <div class="actions">
-            <span class="tag ok">DAG valid</span>
             <span class="tag">Target: master (local)</span>
           </div>
         </div>
         <div class="card-sub">
-          Order Planner composed a multi-feature DAG: parallel design for Outbox and Retry Worker, a mid-Order execution planner to sequence build waves after designs settle, and local integration into <code class="mono">master</code>.
+          Proposed 3-step process: parallel design for Outbox and Retry Worker, a mid-Order execution planner to sequence build waves after designs settle, and local integration into <code class="mono">master</code>.
         </div>
 
         <div class="plan-dag">
@@ -1622,27 +1747,23 @@
           </div>
         </div>
 
-        <div class="kv-list">
-          <div class="kv-row"><span>Validation checks</span><span style="color:var(--sf-hl-addition)">Acyclic graph · 4 profiles resolved · Branch prefix <code class="mono">sf/webhook-batch/*</code> valid</span></div>
-        </div>
-
         <div class="actions">
           <button class="btn primary" type="button" data-act="approve-plan">Approve &amp; start Design</button>
-          <button class="btn" type="button" data-act="toast" data-msg="Continue chatting below to adjust the proposed graph">Request changes</button>
+          <button class="btn" type="button" data-act="toast" data-msg="Continue chatting below to adjust the proposed plan">Request changes</button>
           <button class="btn" type="button" data-act="toggle-save-tpl">Save as template…</button>
         </div>
 
         ${s.saveTplOpen ? `
           <div class="inline-form">
             <div class="card-head">
-              <strong style="font-size:12px">Save graph as reusable template</strong>
+              <strong style="font-size:12px">Save plan as reusable template</strong>
               <button class="sf-icon-btn" type="button" title="Close" data-act="toggle-save-tpl">${ic.close}</button>
             </div>
             <div class="field-row">
-              <label class="field-label">Template name (saved under orders_dir)</label>
+              <label class="field-label">Template file name</label>
               <input class="text-input mono" id="tpl-name-input" value="${s.savedTplName || 'multi-feature-batch.yaml'}" />
             </div>
-            <div class="card-sub">Task titles and branch prefix (<code class="mono">sf/webhook-batch/*</code>) will be parameterized as template placeholders.</div>
+            <div class="card-sub">Task titles and branch names (<code class="mono">sf/webhook-batch/*</code>) will be replaced with reusable placeholders.</div>
             <div class="actions">
               <button class="btn primary" type="button" data-act="confirm-save-tpl">Save template</button>
               <button class="btn" type="button" data-act="toggle-save-tpl">Cancel</button>
@@ -1689,11 +1810,10 @@
             </div>
           </div>
           <div class="card" style="padding:9px 11px">
-            <div class="section-label">Gate Evidence</div>
+            <div class="section-label">Deliverables</div>
             <div class="kv-list">
-              <div class="kv-row"><span><code class="mono">solution.md</code> registered</span><span style="color:var(--sf-hl-addition)">exists, 4.8 KB</span></div>
-              <div class="kv-row"><span>Expected slot <code class="mono">prd</code></span><span style="color:var(--sf-hl-warning)">explicitly skipped</span></div>
-              <div class="kv-row"><span>Write boundaries (<code class="mono">docs/**</code>)</span><span style="color:var(--sf-hl-addition)">clean, 0 violations</span></div>
+              <div class="kv-row"><button class="link-btn" type="button" data-act="open-preview" data-kind="solution"><span class="link-text mono">docs/specs/webhook-retries/solution.md</span></button><span class="kv-val" style="color:var(--sf-text-muted)">4.8 KB</span></div>
+              <div class="kv-row"><span><code class="mono">prd</code> · skipped by Lead (see note above)</span><span class="tag warn">Skipped</span></div>
             </div>
           </div>
         </div>
@@ -1909,7 +2029,7 @@
 
       <div class="card">
         <div class="card-head">
-          <div class="section-label">Verification Artifacts (Immutable Snapshots)</div>
+          <div class="section-label">Verification Artifacts</div>
           <span class="tag">3 captured</span>
         </div>
         <div class="artifact-strip">
@@ -1975,12 +2095,12 @@
         </div>
 
         <div class="card">
-          <div class="section-label">Gate Evidence &amp; Ratified Decisions</div>
+          <div class="section-label">Ratified Decisions &amp; Merge Target</div>
           <div class="kv-list">
-            <div class="kv-row"><span>Working tree &amp; target <code class="mono">master</code></span><span style="color:var(--sf-hl-addition)">clean · fast-forward OK</span></div>
-            <div class="kv-row"><span>Write boundaries</span><span style="color:var(--sf-hl-addition)">0 protected paths touched</span></div>
-            <div class="kv-row"><span>Decisions ratified (3)</span><span class="tag ok">Approved</span></div>
-            <div class="kv-row"><span>Outbox: <code class="mono">SKIP LOCKED</code> · v1 schema · 5-attempt cap</span><span class="mono kv-val" style="color:var(--sf-text-muted)">Design rev 1</span></div>
+            <div class="kv-row"><span>Local target <code class="mono">master</code></span><span class="kv-val" style="color:var(--sf-hl-addition)">fast-forward ready</span></div>
+            <div class="kv-row"><span>Transactional outbox · <code class="mono">SKIP LOCKED</code></span><span class="mono kv-val" style="color:var(--sf-text-muted)">Design rev 1</span></div>
+            <div class="kv-row"><span>Preserve existing v1 webhook payload schema</span><span class="mono kv-val" style="color:var(--sf-text-muted)">Design rev 1</span></div>
+            <div class="kv-row"><span>Dead-letter cap · max 5 attempts with jitter</span><span class="mono kv-val" style="color:var(--sf-text-muted)">Design rev 1</span></div>
           </div>
         </div>
       </div>
@@ -2066,8 +2186,7 @@
     return `
       <div class="card err">
         <div class="card-head">
-          <div class="card-title"><span class="dot red"></span> Protective stop · Protected file modified</div>
-          <span class="tag err">Non-destructive · No files deleted</span>
+          <div class="card-title"><span class="dot red"></span> Protected file modified · Phase paused</div>
         </div>
         <div class="card-sub">
           <strong>Build · Limiter</strong> modified <code class="mono">config/rate_limits.prod.yaml</code>, which is outside its allowed write scope (<code class="mono">internal/limiter/**</code>) and matches <code class="mono">protected_files</code>. All changes were preserved intact for your review.
@@ -2091,8 +2210,151 @@
     `;
   }
 
+  function renderProjectQueueView() {
+    const queueItems = {
+      audit: {
+        id: 'audit',
+        title: 'Audit log retention',
+        statusTag: s.firstMerged ? `<span class="tag info">Build starting</span>` : `<span class="tag">Queued</span>`,
+        meta: s.firstMerged
+          ? `Dependency cleared · branched cleanly from <code class="mono">master@e7b31c9</code> · Design already approved`
+          : `Design approved · waiting on <code class="mono">Webhook retries &amp; backoff</code> to merge into <code class="mono">master</code>`,
+        extraAction: s.firstMerged
+          ? `<button class="btn" type="button" data-act="toast" data-msg="Opened Audit log retention Build">Open</button>`
+          : `<button class="btn" type="button" data-act="toast" data-msg="Removed after-dependency">Clear dependency</button>`,
+      },
+      sig: {
+        id: 'sig',
+        title: 'Webhook signature rotation',
+        statusTag: s.earlyDesignStarted ? `<span class="tag info">Design active · Build queued</span>` : `<span class="tag">Queued</span>`,
+        meta: s.earlyDesignStarted
+          ? `Interactive Design running ahead of queue · Build waits for an active execution slot`
+          : `Template: Standard Feature · target <code class="mono">master</code> · starts when an execution slot opens`,
+        extraAction: s.earlyDesignStarted
+          ? `<button class="btn" type="button" data-act="jump-state" data-target="design">Open Design</button>`
+          : `<button class="btn" type="button" data-act="start-early-design">Start Design early</button>`,
+      },
+    };
+    const orderedExec = s.execQueueOrder.map((id) => queueItems[id]);
+
+    return `
+      <div class="view-header">
+        <div class="view-header-left">
+          ${ic.folder}
+          <div class="view-title-block">
+            <div class="view-title-row">
+              <span class="view-title">checkout-service</span>
+              <span class="tag mono">master @ ${s.firstMerged ? 'e7b31c9' : 'a18f204'}</span>
+            </div>
+            <div class="view-meta">
+              <span class="mono">~/dev/checkout-service</span>
+              <span>·</span>
+              <span>${s.firstMerged ? '2 active · 1 queued' : '2 merging · 2 queued'}</span>
+            </div>
+          </div>
+        </div>
+        <div class="view-header-right">
+          <button class="sf-icon-btn" type="button" title="New order in checkout-service" data-act="open-launch" data-kind="order">${ic.plus}</button>
+          <button class="sf-icon-btn" type="button" title="Open in editor" data-act="toast" data-msg="Opened checkout-service in VS Code">${ic.editor}</button>
+        </div>
+      </div>
+
+      <div class="proj-tabs" role="tablist">
+        <button class="insp-tab" type="button" data-act="toast" data-msg="Project Overview">Overview</button>
+        <button class="insp-tab active" type="button" role="tab" aria-selected="true">Orders Queue</button>
+        <button class="insp-tab" type="button" data-act="toast" data-msg="Project Changes">Changes</button>
+        <button class="insp-tab" type="button" data-act="toast" data-msg="Project Settings">Settings</button>
+      </div>
+
+      <div class="main-scroll">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="field-label">Active build limit</span>
+            <div class="seg-tabs">
+              ${[1, 2, 3].map((n) => `<button class="seg-tab ${s.concurrencyCap === n ? 'active' : ''}" type="button" style="padding:2px 9px" data-act="set-cap" data-cap="${n}">${n}</button>`).join('')}
+            </div>
+            <span style="font-size:11.5px;color:var(--sf-text-muted)">Interactive planning &amp; design can run ahead</span>
+          </div>
+          <div class="actions">
+            ${s.firstMerged ? `<button class="btn" type="button" data-act="reset-merge-queue">Reset simulation</button>` : ''}
+            <button class="btn ${s.firstMerged ? 'primary' : ''}" type="button" data-act="open-launch" data-kind="order">New order</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">${ic.worktree} Local Merge Queue · <code class="mono">master</code></div>
+            <span class="tag">${s.firstMerged ? '1 integrating' : '2 in queue'}</span>
+          </div>
+
+          ${!s.firstMerged ? `
+            <div class="queue-row warn-row">
+              <div class="queue-row-left">
+                <div class="queue-row-title"><span class="tag warn">#1</span> ${ic.order('')} Webhook retries &amp; backoff <span class="tag warn">Ready for acceptance</span></div>
+                <div class="queue-row-meta"><span class="mono">a18f204..e7b31c9</span> <span>· 6 commits · fast-forward onto <code class="mono">master</code></span></div>
+              </div>
+              <div class="queue-row-actions">
+                <button class="btn" type="button" data-act="jump-state" data-target="accept">Open dossier</button>
+                <button class="btn primary" type="button" data-act="simulate-merge-first">Merge #1 to master</button>
+              </div>
+            </div>
+            <div class="queue-row">
+              <div class="queue-row-left">
+                <div class="queue-row-title"><span class="tag">#2</span> ${ic.order('')} Idempotency key header <span class="tag">Waiting for #1</span></div>
+                <div class="queue-row-meta"><span class="mono">a18f204..4f12b80</span> <span>· 3 commits · will integrate onto new <code class="mono">master</code> once #1 lands</span></div>
+              </div>
+              <div class="queue-row-actions">
+                <button class="btn" type="button" data-act="toast" data-msg="Opened Idempotency key header dossier">Inspect</button>
+              </div>
+            </div>
+          ` : `
+            <div class="queue-row active-row">
+              <div class="queue-row-left">
+                <div class="queue-row-title"><span class="tag info">#1</span> ${ic.order('active')} Idempotency key header <span class="tag info">Integrating onto master@e7b31c9</span></div>
+                <div class="queue-row-meta"><span>Fresh Integration Lead merging <code class="mono">4f12b80</code> with <code class="mono">e7b31c9</code> and re-running verification suite…</span></div>
+              </div>
+              <div class="queue-row-actions">
+                <button class="sf-icon-btn danger-ghost" type="button" title="Stop integration" data-act="toast" data-msg="Requested Stop for Integration Lead">${ic.stop}</button>
+                <button class="btn" type="button" data-act="toast" data-msg="Opened Integration Lead live stream">Inspect</button>
+              </div>
+            </div>
+          `}
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">${ic.order('')} Execution Queue</div>
+            <span class="tag">${s.firstMerged ? '1 starting · 1 queued' : '2 queued'}</span>
+          </div>
+          ${orderedExec.map((item, idx) => `
+            <div class="queue-row ${s.firstMerged && item.id === 'audit' ? 'active-row' : ''}">
+              <div class="queue-row-left">
+                <div class="queue-row-title"><span class="tag">#${idx + 1}</span> ${item.title} ${item.statusTag}</div>
+                <div class="queue-row-meta">${item.meta}</div>
+              </div>
+              <div class="queue-row-actions">
+                <button class="sf-icon-btn" type="button" title="Move up" ${idx === 0 ? 'disabled' : ''} data-act="swap-queue">↑</button>
+                <button class="sf-icon-btn" type="button" title="Move down" ${idx === orderedExec.length - 1 ? 'disabled' : ''} data-act="swap-queue">↓</button>
+                ${item.extraAction}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="card">
+          <div class="section-label">Recently merged to master</div>
+          <div class="kv-list">
+            ${s.firstMerged ? `<div class="kv-row"><span><strong>Webhook retries &amp; backoff</strong> · 6 commits</span><span class="mono kv-val" style="color:var(--sf-hl-addition)">e7b31c9 · Just now</span></div>` : ''}
+            <div class="kv-row"><span><strong>Checkout timeout tuning</strong> · 3 commits</span><span class="mono kv-val" style="color:var(--sf-text-muted)">c81a4e2 · Jan 1, 16:40</span></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderMain() {
     if (s.version === 'current') return renderCurrentBaseline();
+    if (s.state === 'queue') return renderProjectQueueView();
 
     const isEsc = s.state === 'escalation';
     const title = isEsc ? 'Rate limiter v2' : 'Webhook retries & backoff';
@@ -2184,6 +2446,27 @@
             <div class="nav-card-sub"><span>Sealed</span></div>
             <div class="nav-card-time"><span>Jan 1, 18:45, 5m</span></div>
           </button>
+        `;
+      } else if (s.state === 'queue') {
+        body = `
+          <div class="section-label">Project Pipeline Activity</div>
+          <button class="nav-card" type="button" data-act="jump-state" data-target="accept">
+            <div class="nav-card-top">${ic.order('')}<span class="nav-card-title">Webhook retries &amp; backoff</span><span class="dot ${s.firstMerged ? 'green' : 'amber'}"></span></div>
+            <div class="nav-card-sub"><span>${s.firstMerged ? 'Merged into master@e7b31c9' : 'Merge Queue #1 · Waiting'}</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:10</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="toast" data-msg="Opened Idempotency key header">
+            <div class="nav-card-top">${ic.order(s.firstMerged ? 'active' : '')}<span class="nav-card-title">Idempotency key header</span>${s.firstMerged ? '<span class="dot blue"></span>' : ''}</div>
+            <div class="nav-card-sub"><span>${s.firstMerged ? 'Integrating onto master@e7b31c9' : 'Merge Queue #2 · Waiting'}</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:30</span></div>
+          </button>
+          ${s.earlyDesignStarted ? `
+            <button class="nav-card" type="button" data-act="jump-state" data-target="design">
+              <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Design: Signature rotation</span><span class="dot blue"></span></div>
+              <div class="nav-card-sub"><span>Running ahead of build queue</span></div>
+              <div class="nav-card-time"><span>Just now</span></div>
+            </button>
+          ` : ''}
         `;
       } else if (s.state === 'planner' || s.state === 'new_order') {
         body = `
@@ -2306,63 +2589,97 @@
 
   function renderNewOrderModal() {
     if (s.version !== 'proposed' || s.state !== 'new_order') return '';
+    const isChat = s.launchKind === 'chat';
     return `
       <div class="modal-backdrop">
-        <div class="modal" role="dialog" aria-label="New Order">
+        <div class="modal" role="dialog" aria-label="New chat or order">
           <div class="card-head">
-            <div class="card-title">${ic.order('')} New Order · checkout-service</div>
+            <div class="card-title">${isChat ? ic.chat : ic.order('')} ${isChat ? 'New chat' : 'New order'} · checkout-service</div>
             <button class="sf-icon-btn" type="button" title="Close" data-act="jump-state" data-target="planner">${ic.close}</button>
           </div>
 
-          <div class="field-row">
-            <span class="field-label">How to define phases</span>
-            <div class="mode-cards">
-              <button class="mode-card ${s.launchMode === 'planner' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="planner">
-                <strong style="font-size:12.5px">Plan with Order Planner</strong>
-                <span style="font-size:11.5px;color:var(--sf-text-muted)">Discuss a custom or multi-feature process interactively; approve the proposed DAG and optionally save it as a template.</span>
-              </button>
-              <button class="mode-card ${s.launchMode === 'template' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="template">
-                <strong style="font-size:12.5px">Use saved template</strong>
-                <span style="font-size:11.5px;color:var(--sf-text-muted)">Start directly from a reusable YAML process in <code class="mono">orders_dir</code>.</span>
-              </button>
-            </div>
+          <div class="seg-tabs" role="tablist" aria-label="Launch type">
+            <button class="seg-tab ${isChat ? 'active' : ''}" type="button" role="tab" aria-selected="${isChat}" data-act="set-launch-kind" data-kind="chat">${ic.chat} Chat</button>
+            <button class="seg-tab ${!isChat ? 'active' : ''}" type="button" role="tab" aria-selected="${!isChat}" data-act="set-launch-kind" data-kind="order">${ic.order('')} Order</button>
           </div>
 
-          ${s.launchMode === 'template' ? `
-            <div class="field-row">
-              <label class="field-label">Template</label>
-              <select class="select-input" data-act="set-tpl">
-                <option value="feature-dag" ${s.selectedTemplate === 'feature-dag' ? 'selected' : ''}>Standard Feature (Intake -> Design | Direct Fix -> Build -> Accept)</option>
-                <option value="quick-fix" ${s.selectedTemplate === 'quick-fix' ? 'selected' : ''}>Quick Bugfix (Build -> Accept)</option>
-                <option value="multi-feature" ${s.selectedTemplate === 'multi-feature' ? 'selected' : ''}>Multi-Feature Batch (Parallel Design -> Plan Waves -> Build -> Merge)</option>
-              </select>
-            </div>
-          ` : ''}
-
-          <div class="dossier-grid">
-            <div class="field-row">
-              <label class="field-label">Base checkout</label>
-              <select class="select-input"><option>New clean worktree from master</option><option>New clean worktree from release/v2</option></select>
+          ${isChat ? `
+            <div class="dossier-grid">
+              <div class="field-row">
+                <label class="field-label">Orchestrator &amp; model</label>
+                <select class="select-input"><option>antigravity · gemini-pro · high</option><option>codex · gpt-5.4 · high</option></select>
+              </div>
+              <div class="field-row">
+                <label class="field-label">Checkout</label>
+                <select class="select-input"><option>Main checkout (master)</option><option>New worktree from master</option></select>
+              </div>
             </div>
             <div class="field-row">
-              <label class="field-label">Checkpoint profile</label>
-              <select class="select-input" data-act="set-cp-prof">
-                <option value="balanced" ${s.checkpointProfile === 'balanced' ? 'selected' : ''}>Balanced (Design, Waves, Accept)</option>
-                <option value="strict" ${s.checkpointProfile === 'strict' ? 'selected' : ''}>Strict (Every phase)</option>
-                <option value="autonomous" ${s.checkpointProfile === 'autonomous' ? 'selected' : ''}>Autonomous (Graph approval + Final accept)</option>
-              </select>
+              <label class="field-label">Workflow (optional)</label>
+              <select class="select-input"><option>None (freeform chat)</option><option>coding</option><option>tech-solution</option><option>task-analysis</option></select>
             </div>
-          </div>
+            <div class="field-row">
+              <label class="field-label">Prompt</label>
+              <textarea class="composer-box" rows="2" placeholder="Ask a question or start a single-chat task…"></textarea>
+            </div>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="toast" data-msg="Created standalone chat in checkout-service">Create chat</button>
+              <button class="btn" type="button" data-act="jump-state" data-target="planner">Cancel</button>
+            </div>
+          ` : `
+            <div class="field-row">
+              <span class="field-label">How to define phases</span>
+              <div class="mode-cards">
+                <button class="mode-card ${s.launchMode === 'planner' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="planner">
+                  <strong style="font-size:12.5px">Plan with Order Planner</strong>
+                  <span style="font-size:11.5px;color:var(--sf-text-muted)">Discuss a custom or multi-feature process interactively; approve the proposed plan and optionally save it as a template.</span>
+                </button>
+                <button class="mode-card ${s.launchMode === 'template' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="template">
+                  <strong style="font-size:12.5px">Use saved template</strong>
+                  <span style="font-size:11.5px;color:var(--sf-text-muted)">Start directly from a reusable process template.</span>
+                </button>
+              </div>
+            </div>
 
-          <div class="field-row">
-            <label class="field-label">Goal</label>
-            <textarea class="composer-box" rows="2">Add an idempotent PostgreSQL outbox and retry worker for outbound webhooks, then merge into local master once verified.</textarea>
-          </div>
+            ${s.launchMode === 'template' ? `
+              <div class="field-row">
+                <label class="field-label">Template</label>
+                <select class="select-input" data-act="set-tpl">
+                  <option value="feature-dag" ${s.selectedTemplate === 'feature-dag' ? 'selected' : ''}>Standard Feature (Intake -> Design | Direct Fix -> Build -> Accept)</option>
+                  <option value="quick-fix" ${s.selectedTemplate === 'quick-fix' ? 'selected' : ''}>Quick Bugfix (Build -> Accept)</option>
+                  <option value="multi-feature" ${s.selectedTemplate === 'multi-feature' ? 'selected' : ''}>Multi-Feature Batch (Parallel Design -> Plan Waves -> Build -> Merge)</option>
+                </select>
+              </div>
+            ` : ''}
 
-          <div class="actions">
-            <button class="btn primary" type="button" data-act="launch-order">${s.launchMode === 'planner' ? 'Start Order Planner' : 'Create & start Order'}</button>
-            <button class="btn" type="button" data-act="jump-state" data-target="planner">Cancel</button>
-          </div>
+            <div class="dossier-grid">
+              <div class="field-row">
+                <label class="field-label">Target branch</label>
+                <select class="select-input">
+                  <option selected>master (local · via Merge Queue)</option>
+                  <option>Order branch only (manual merge)</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label class="field-label">Start when</label>
+                <select class="select-input">
+                  <option selected>Immediately (if slot free)</option>
+                  <option>Queue after: Webhook retries &amp; backoff</option>
+                  <option>Add to back of project queue</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label class="field-label">Goal</label>
+              <textarea class="composer-box" rows="2">Add an idempotent PostgreSQL outbox and retry worker for outbound webhooks, then merge into local master once verified.</textarea>
+            </div>
+
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="launch-order">${s.launchMode === 'planner' ? 'Start Order Planner' : 'Create & start Order'}</button>
+              <button class="btn" type="button" data-act="jump-state" data-target="planner">Cancel</button>
+            </div>
+          `}
         </div>
       </div>
     `;
@@ -2514,6 +2831,23 @@
     } else if (act === 'reset-reopen') { s.reopenedRev = 1; render(); }
     else if (act === 'resolve-escalation') { s.escalationResolved = true; showToast('Recorded write-boundary exception and resumed Build'); }
     else if (act === 'reset-escalation') { s.escalationResolved = false; render(); }
+    else if (act === 'set-cap') { s.concurrencyCap = Number(el.dataset.cap); showToast(`Active build limit set to ${s.concurrencyCap}`); }
+    else if (act === 'simulate-merge-first') {
+      s.firstMerged = true;
+      showToast('Merged #1 to master@e7b31c9 · #2 integrating on new tip · Audit log unlocked');
+    } else if (act === 'reset-merge-queue') { s.firstMerged = false; render(); }
+    else if (act === 'start-early-design') { s.earlyDesignStarted = true; showToast('Started interactive Design ahead of build queue'); }
+    else if (act === 'swap-queue') { s.execQueueOrder = [s.execQueueOrder[1], s.execQueueOrder[0]]; render(); }
+    else if (act === 'toggle-proj-menu') { s.projMenuOpen = s.projMenuOpen === el.dataset.proj ? null : el.dataset.proj; render(); }
+    else if (act === 'open-launch') {
+      s.version = 'proposed';
+      s.state = 'new_order';
+      s.launchKind = el.dataset.kind || 'chat';
+      s.projMenuOpen = null;
+      if (s.viewport !== 'desktop') { s.leftOpen = false; s.rightOpen = false; }
+      render();
+    }
+    else if (act === 'set-launch-kind') { s.launchKind = el.dataset.kind; render(); }
     else if (act === 'set-launch-mode') { s.launchMode = el.dataset.mode; render(); }
     else if (act === 'launch-order') {
       s.state = s.launchMode === 'planner' ? 'planner' : 'design';
@@ -2522,7 +2856,7 @@
       const k = el.dataset.kind;
       if (k === 'solution') {
         s.previewOverlay = {
-          title: 'docs/specs/webhook-retries/solution.md (Immutable Snapshot)',
+          title: 'docs/specs/webhook-retries/solution.md (Approved)',
           body: `<div class="code-surface" style="padding:10px"># Webhook Retry Outbox\n\n## Decisions\n- Transactional outbox table using PostgreSQL FOR UPDATE SKIP LOCKED\n- Preserve existing v1 webhook JSON payload schema\n- Dead-letter cap: 5 attempts with jittered exponential backoff\n\n## Package Boundaries\n- Track A: migrations/, internal/webhook/store/\n- Track B: internal/webhook/retry/</div>`,
         };
       } else if (k === 'screenshot') {
