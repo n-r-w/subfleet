@@ -19,7 +19,7 @@ Five cohesive mechanisms deliver the requirements cleanly without duplicate stat
      - Preference `REPLACE` (`panel`, `tab`, Hosted Review pair) keeps the **exact same `visitId`**, preserving `reveal` ONLY if `visitId` has not yet been acknowledged in `consumedReveals` (and omitting `reveal` once consumed so panel/tab swaps never replay jumps).
      - Semantic `REPLACE` (cold fallback, deleted task/project redirect, cold multi-file transcript trim) assigns a fresh `visitId` and overwrites `trail[cursor]` in place while keeping forward entries intact, so revisiting a forward entry dynamically recomputes its true depth and verified anchor!
      - `POP` looks up incoming `visitId` in `trail` and sets `cursor` (or re-anchors safely at `[current], cursor = 0` on an unknown `POP`).
-   - **Inclusive ancestry & live bounds:** Every anchor scan walks offsets `0..maxBack` **inclusively**, and numeric traversal actions (`back`, `closeInspection`, `returnToParentTask`) re-evaluate the live browser-bounds adapter immediately before calling `navigate(-offset)` so asynchronous browser history eviction never causes a no-op traversal.
+   - **Inclusive root-close & live bounds:** Every Workbench screen above the main task or project window (Subagent Detail `SessionHeader`, `FileViewer`, `DiffView`, `HostedReviewView`, starting from depth 1) always shows both `← Back` (single-step history back) and `× Close` (close all stacked sessions and inspections straight back to the main `/tasks/:taskId` or `/projects/:projectKey` screen). The root-close anchor scan walks offsets `0..maxBack` **inclusively** across contiguous sessions and inspections belonging to the same root task/project (`rootOwnerKey`), returning `rootClosePopOffset` when a verified matching non-session, non-inspection main task/project entry precedes the run (else `null`, falling back to `PUSH` when `canStepBack` or semantic `REPLACE` on cold root). Numeric traversal actions (`back`, `closeToRoot`, `returnToParentTask`) re-evaluate the live browser-bounds adapter immediately before calling `navigate(-offset)` so asynchronous browser history eviction never causes a no-op traversal.
    - **One-shot push commands:** Commands such as `Open in Files` desktop dock open, sidebar project reveal, task Rename/Focus activation, and launch receipt acknowledgment (`work.local.created === taskId`) are staged in an in-memory `pendingCommandRef` bound to `targetVisitId` and executed **only** when that exact `targetVisitId` commits via `PUSH` (never replayed on `POP`, hydration, or preference `REPLACE`, and discarded on blocker cancellation).
 
 2. **Single-Gate Transactional Dirty Guard (`web/src/state/DirtyGuardContext.tsx`):**
@@ -102,8 +102,10 @@ web/src/
 │   ├── codeeditor/
 │   │   ├── CodeSourceSurface.tsx     # MODIFIED: Exposes synchronous scroll/selection capture (before EditorView.destroy & on visitId/pagehide) and saved-position vs reveal arbitration
 │   │   └── CodeDiffSurface.tsx       # MODIFIED: Tracks/restores per-section uncollapsedBlocks (via uncollapseUnchanged), working editor selection + scrollLeft, and visitId changes
+│   ├── sessions/
+│   │   └── SessionHeader.tsx         # MODIFIED: Accepts onClose (forwarded to ViewHeader far-right slot, keeping Stop/Find/Copy in tools group)
 │   ├── shell/
-│   │   ├── MonitorShell.tsx          # MODIFIED: Removes local hostedReview, SymbolBack, clearTransient inspection dismissal; unified effectiveChangesScope; routes all inspections via useReview; reconciles Board/Search/Terminal focus on committed visitId change
+│   │   ├── MonitorShell.tsx          # MODIFIED: Removes local hostedReview, SymbolBack, clearTransient inspection dismissal; passes onClose to BranchHeader/SessionHeader and CenterInspectionStage; unified effectiveChangesScope; routes all inspections via useReview; reconciles Board/Search/Terminal focus on committed visitId change
 │   │   └── useWorkbenchMemory.ts     # MODIFIED: Exposes closeSearch; tracks applied memoryJump tokens so POP prefers newer stream reading recall
 │   ├── projects/
 │   │   ├── ProjectWorkspace.tsx      # MODIFIED: Keeps active preview (with Back/Close) reachable even while project summary is pending or errored
@@ -173,17 +175,16 @@ export interface TrailEntry {
 Pure trail & anchor rules:
 - `BrowserHistoryBounds`: `{ currentIndex?: number; hasPredecessorHint?: boolean }`, read via injected adapter `getBrowserBounds()` (default production adapter checks `window.navigation?.currentEntry?.index`; fallback checks `window.history.length > 1`). Tests inject deterministic bounds directly without sniffing private router state.
 - `maxBack = bounds.currentIndex !== undefined ? Math.min(cursor, bounds.currentIndex) : cursor`.
-- **Inclusive embedded inspection anchor scan (`0..maxBack`):**
-  - Count contiguous entries starting at `offset = 0` (`cursor`) up to `maxBack` inclusively where `entry.routeKind === 'workbench' && entry.isInspection && entry.ownerKey === current.ownerKey`: let this count be `runLength`.
-  - Check `predIndex = cursor - runLength`: if `runLength <= maxBack` and `entries[predIndex]` has `routeKind === 'workbench' && !isInspection && ownerKey === current.ownerKey`:
-    - `basePopOffset = runLength`, `visibleDepth = runLength`.
+- **Inclusive root-close anchor scan (`0..maxBack`):**
+  - Let `targetRootKey` be the main task key (`/tasks/:taskId`) or project+checkout key (`/projects/:projectKey::checkout`).
+  - Walk backward inclusively (`0..maxBack`) across contiguous Workbench visits belonging to `targetRootKey` that are above the main screen (`isInspection || isSession`): let this count be `runLength`.
+  - Check `predIndex = cursor - runLength`: if `runLength <= maxBack` and `entries[predIndex]` has `routeKind === 'workbench' && !isInspection && !isSession` matching `targetRootKey` (exact task `/tasks/:taskId` for tasks/sessions, or exact project+checkout for projects):
+    - `rootClosePopOffset = runLength` (`× Close` runs `navigate(-runLength)`, preserving browser `Forward` through all closed sessions and inspections!).
   - Else:
-    - `basePopOffset = null`.
-    - `visibleDepth = runLength >= 2 ? runLength : Math.max(runLength, currentColdFileCount)` (where `currentColdFileCount` is `inspection.files.length` for a transcript link, else `1`).
-  - `showClose = visibleDepth >= 2`.
-- **Session parent anchor scan (`0..maxBack`):**
-  - Walk backward from `cursor` across contiguous visits matching `taskKey === targetTaskKey && (isSession || isInspection)` up to `maxBack`.
-  - If `pred = entries[cursor - steps]` exists (`steps <= maxBack`) and has `taskKey === targetTaskKey && !isSession && !isInspection`: return `steps`; else `null`.
+    - `rootClosePopOffset = null` (`× Close` runs `PUSH` to the main task/project route if `maxBack >= 1`, or semantic `REPLACE` on cold root so it never exits Workbench!).
+  - Notice `resolveRootCloseOffset` unifies BOTH `× Close` (from any inspection or `SessionHeader`) AND Activity Inspector active-session reselection into ONE single anchor rule!
+  - `canStepBack = maxBack >= 1` (controls `← Back` `POP -1` vs cold fallback).
+  - Embedded inspections and subagent sessions ALWAYS render `× Close` (`showClose = true` on every Workbench view above the main task or project screen).
 - **Standalone diff drill anchor scan (`0..maxBack`):**
   - On `standalone-diff`, let `originDiffKey = current.standaloneDiffKey`.
   - Walk backward inclusively (`0..maxBack`) while `entry.routeKind === 'standalone-diff'` AND (`entry.isStandaloneGrant` OR `entry.standaloneDiffKey === originDiffKey`):

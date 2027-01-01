@@ -16,10 +16,9 @@ Covers `FRQ.01`, `FRQ.02`, `FRQ.03`.
 
 **Shall:**
 - THE Workbench SHALL push a distinct browser history visit for File A, File B, and File C.
-- At File A (visible depth 1), THE header SHALL show `← Back` and omit `× Close`.
-- At File B and File C (visible depth >= 2), THE header SHALL show both `← Back` and `× Close`.
+- At File A, File B, and File C (every depth >= 1), THE header SHALL show both `← Back` and `× Close`.
 - Browser `Back` from File C SHALL return to File B (not exit file viewing), and in-view `← Back` from File B SHALL return to File A via `POP -1` while preserving browser `Forward` to File B and File C.
-- Clicking `× Close` from File C SHALL return directly to the verified base task or project visit (`POP -3`) while preserving browser `Forward` to File A, File B, and File C.
+- Clicking `× Close` from File C SHALL return directly to the verified main task or project visit (`POP -3`) while preserving browser `Forward` to File A, File B, and File C.
 
 ### How to test
 - Open Task -> File A (`.ts`) -> jump via References to File B -> jump via Definition to File C.
@@ -45,7 +44,7 @@ Covers `FRQ.01`, `FRQ.02`, `FRQ.03`, `FRQ.10`.
 
 **Shall:**
 - THE Workbench SHALL push a browser history visit for each step.
-- At visible depth >= 2, `DiffView`, `FileViewer`, and `HostedReviewView` SHALL each show both `← Back` and `× Close`.
+- At every depth >= 1, `DiffView`, `FileViewer`, and `HostedReviewView` SHALL each show both `← Back` and `× Close`.
 - Browser `Back` and in-view `← Back` SHALL walk backward one visit at a time, and browser `Forward` SHALL retrace forward through every visit including Files previews, granted Markdown chains, and Hosted Review (preserving Hosted Review drafts).
 - `× Close` SHALL return directly to `Base` via verified `POP -d`.
 - Reselecting the active diff in Changes or active browser file in Files SHALL return to `Base`; clicking a non-active file in Files while viewing a nested link SHALL push that file rather than closing the stack.
@@ -72,8 +71,9 @@ Covers `FRQ.01`, `FRQ.02`, `FRQ.10`.
 
 **Shall:**
 - Each `Escape` (outside editable fields, popups, overlays, and center focus) and each `← Back` SHALL step back one browser history visit: `File B -> File A -> Session 2 -> Session 1 -> Task T` (or `Project P` in case b), keeping browser `Forward` available at every step.
-- In case (a), reselecting active `Session 2` in Activity Inspector SHALL return to `Task T` via verified `POP -2` (preserving `Forward` to `Session 1 -> Session 2`).
-- In case (b), reselecting active `Session 2` in Activity Inspector SHALL navigate to parent `Task T` via `PUSH` (not `POP -2` to `Project P`).
+- `SessionHeader` and every inspection opened inside a session SHALL always show both `← Back` and `× Close`.
+- In case (a), clicking `× Close` on `File B` SHALL pop `-4` directly to `Task T`, and clicking `× Close` on `Session 2` (or reselecting active `Session 2` in Activity Inspector) SHALL pop `-2` directly to `Task T`, preserving browser `Forward` through the closed visits.
+- In case (b), clicking `× Close` on `Session 2` or `File B` (or reselecting active `Session 2` in Activity Inspector) SHALL navigate directly to main `Task T` via `PUSH` (not `POP` to `Project P`), while `← Back` on `Session 1` returns to `Project P` via `POP -1`.
 - Selecting `Session 2` or the active worktree while a file or hosted review is open SHALL navigate out of the inspection instead of no-oping.
 
 ### How to test
@@ -97,12 +97,13 @@ Covers `FRQ.04`, `NRQ.01`.
 - WHEN the operator clicks in-view `← Back`, `× Close`, presses `Escape`, traverses `cold A -> B -> Back A -> Back (replace Base) -> Forward B`, or presses Forward twice after reloading at `Task` (slot 0)
 
 **Shall:**
-- For cold `/tasks/t1?diff=a.ts&root=/r`, `/tasks/t1?browse=project&path=a.ts`, `/tasks/t1?grant=tok1`, `/tasks/t1?review=1`, or `/projects/p1?diff=a.ts&root=/r` (even while project/checkout metadata is loading or failed): `← Back` and `Escape` SHALL replace in place to `/tasks/t1` or `/projects/p1` (preserving compatible `panel`/`worktree`/`checkout`/`tab`) without calling `navigate(-1)`.
+- For cold `/tasks/t1?diff=a.ts&root=/r`, `/tasks/t1?browse=project&path=a.ts`, `/tasks/t1?grant=tok1`, `/tasks/t1?review=1`, or `/projects/p1?diff=a.ts&root=/r` (even while project/checkout metadata is loading or failed): `← Back`, `× Close`, and `Escape` SHALL replace in place to `/tasks/t1` or `/projects/p1` (preserving compatible `panel`/`worktree`/`checkout`/`tab`) without calling `navigate(-1)`.
+- For cold `/tasks/t1/sessions/s1?diff=a.ts&root=/r`: `← Back` / `Escape` SHALL replace in place to `/tasks/t1/sessions/s1`, while `× Close` SHALL replace in place straight to `/tasks/t1`.
 - For cold multi-file transcript `/tasks/t1?source=1&item=m1&file=a.md&file=b.md`: `← Back` SHALL replace to `?file=a.md`, and `× Close` SHALL replace to `/tasks/t1`.
-- For `cold A -> B`: `B` SHALL show both `← Back` (`POP -1` to `A`) and `× Close` (navigating to `Base` without exiting Workbench).
-- For `cold A -> B -> Back A -> Back (replace Base) -> Forward B`: upon returning forward to `B`, THE header SHALL reflect depth 1 above `Base` (omitting `× Close`), and `← Back` SHALL pop `-1` to `Base`.
+- For `cold A -> B`: `B` SHALL show both `← Back` (`POP -1` to `A`) and `× Close` (navigating to main Task/Project without exiting Workbench).
+- For `cold A -> B -> Back A -> Back (replace Base) -> Forward B`: upon returning forward to `B`, `← Back` and `× Close` SHALL both verify `Base` at `-1` and pop `-1` to `Base` (preserving Forward to `B`).
 - For `Task -> A -> B -> Close -> F5 -> Forward x2`: reloading at slot 0 SHALL retain the forward trail so `A` and `B` keep verified ancestry (`B` shows `← Back` and `× Close` -> `POP -2` to `Task`).
-- For cold `/sessions/s1` or `/tasks/t1/sessions/s1`: `← Back` SHALL replace to `/tasks/t1` (or `/` before owner resolution) without exiting Workbench.
+- For cold `/sessions/s1` or `/tasks/t1/sessions/s1`: `← Back`, `× Close`, and `Escape` SHALL replace to `/tasks/t1` (or `/` before owner resolution) without exiting Workbench.
 - At a copied single-entry tab or oldest evicted history boundary (rechecked live), `← Back` SHALL normalize to cold fallback instead of issuing a no-op `navigate(-1)`.
 
 ### How to test
