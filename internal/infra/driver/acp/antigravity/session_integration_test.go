@@ -297,6 +297,7 @@ done
 						executionuc.DispatchEffect,
 						executionuc.TurnEffect,
 						executionuc.RetryInput,
+						executionuc.RefreshEvidence,
 						executionuc.LaunchBound,
 						executionuc.InputSent,
 						executionuc.GuidedInputSent,
@@ -323,6 +324,7 @@ done
 				AttemptID: 71,
 				Images:    nil,
 				Text:      "hello",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 
@@ -365,6 +367,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -395,6 +398,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -424,6 +428,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -458,6 +463,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -691,6 +697,7 @@ done
 				AttemptID: 71,
 				Images:    nil,
 				Text:      "first resumed prompt",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 			awaitSettled("first resumed TurnSettled")
@@ -699,6 +706,7 @@ done
 				AttemptID: 71,
 				Images:    nil,
 				Text:      "warm follow-up prompt",
+				Frozen:    "",
 				Context:   "",
 			}, true))
 			awaitSettled("warm TurnSettled")
@@ -732,6 +740,7 @@ done
 					AttemptID: 71,
 					Images:    nil,
 					Text:      "hello",
+					Frozen:    "",
 					Context:   "",
 				}, false)
 			}()
@@ -852,6 +861,7 @@ done
 			AttemptID: 72,
 			Images:    nil,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -913,6 +923,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "turn 1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	coalescer.Handle(jsontext.Value(
@@ -924,6 +935,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 		AttemptID: 82,
 		Images:    nil,
 		Text:      "steered turn 2",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	evBoundary := coalescer.Handle(jsontext.Value(
@@ -1025,6 +1037,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		coalescer.Handle(jsontext.Value(
@@ -1036,6 +1049,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -1067,6 +1081,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -1074,6 +1089,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.NoError(
@@ -1119,6 +1135,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -1126,6 +1143,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -1170,6 +1188,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 				AttemptID: 71,
 				Images:    nil,
 				Text:      "turn 1",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 			coalescer.Handle(jsontext.Value(
@@ -1181,6 +1200,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 				AttemptID: 82,
 				Images:    nil,
 				Text:      "steer",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 			require.NoError(t, os.WriteFile(
@@ -1232,6 +1252,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -1239,6 +1260,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		st.BeginCancel()
@@ -1282,6 +1304,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		coalescer.Handle(jsontext.Value(
@@ -1293,6 +1316,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		st.BeginCancel()
@@ -1337,6 +1361,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "turn 1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		coalescer.Handle(jsontext.Value(
@@ -1348,6 +1373,7 @@ func TestLaunchSessionDelegatedSteerPreservesPoisonEvidence(t *testing.T) {
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -1466,6 +1492,7 @@ done
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "hi",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	select {
@@ -1646,6 +1673,7 @@ done
 		AttemptID: 1,
 		Images:    nil,
 		Text:      "first",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	var revision int64

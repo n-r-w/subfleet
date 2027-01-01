@@ -134,6 +134,7 @@ done
 			AttemptID: id,
 			Images:    nil,
 			Text:      "task",
+			Frozen:    "",
 			Context:   "",
 		}, id != 71))
 		select {
@@ -152,6 +153,7 @@ done
 		AttemptID: 93,
 		Images:    nil,
 		Text:      "blocked",
+		Frozen:    "",
 		Context:   "guide",
 	}, true)
 
@@ -170,6 +172,7 @@ done
 		AttemptID: 104,
 		Images:    nil,
 		Text:      "last",
+		Frozen:    "",
 		Context:   "",
 	}, true))
 	select {

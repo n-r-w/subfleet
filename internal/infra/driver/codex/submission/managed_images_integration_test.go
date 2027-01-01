@@ -134,6 +134,7 @@ func checkLargeImageExchange(t *testing.T, method string) {
 		err = state.SubmitManaged(ctx, ctx, uc.Input{
 			AttemptID: attemptID,
 			Text:      "",
+			Frozen:    "",
 			Context:   "",
 			Images:    images,
 			Trailing:  nil,

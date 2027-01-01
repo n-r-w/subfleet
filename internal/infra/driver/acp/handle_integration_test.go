@@ -171,6 +171,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "hello",
+		Frozen:    "",
 		Context:   "",
 	}, false)
 	elapsed := time.Since(start)
@@ -342,6 +343,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "go",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	<-done

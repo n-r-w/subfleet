@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -26,6 +28,53 @@ type nativeState struct {
 	Thinking   string      `json:"thinkingLevel"`       // Currently active thinking level.
 }
 
+// selection extracts the qualified model and thinking pair from native state.
+func (state nativeState) selection() chat.Selection {
+	return chat.Selection{
+		Model:    state.Model.name(),
+		Thinking: state.Thinking,
+	}
+}
+
+// validateFresh confirms a new managed session has no history and optionally matches configured overrides.
+func (state nativeState) validateFresh(snapshot launch.Snapshot, relaxSelector bool) error {
+	if state.Messages != 0 {
+		return errors.New("new Pi session already has history")
+	}
+	if relaxSelector {
+		return nil
+	}
+	if snapshot.Model != "" && snapshot.Model != state.Model.ID && snapshot.Model != state.Model.name() ||
+		snapshot.Thinking != "" && snapshot.Thinking != state.Thinking {
+		return fmt.Errorf("unexpected Pi model or thinking: %s / %s", state.Model.name(), state.Thinking)
+	}
+	return nil
+}
+
+// checkIdle verifies persistence and quiescence without requiring existing history.
+func (state nativeState) checkIdle(expectedID string) error {
+	switch {
+	case state.ID != expectedID:
+		return fmt.Errorf("opened Pi session %q instead of %q", state.ID, expectedID)
+	case state.File == "":
+		return errors.New("backend Pi conversation is nonpersistent: get_state reported no sessionFile")
+	case state.Streaming || state.Pending != 0:
+		return errors.New("backend Pi conversation already has active or queued work")
+	}
+	return nil
+}
+
+// validateSaved checks the loaded history and transcript after idle qualification.
+func (state nativeState) validateSaved(id, physicalCWD string, launchedAt time.Time) error {
+	if state.Messages <= 0 {
+		return errors.New("saved Pi conversation has no loaded messages")
+	}
+	if !filepath.IsAbs(state.File) {
+		return fmt.Errorf("backend Pi reported a non-absolute session file %q", state.File)
+	}
+	return verifyNativeHeader(state.File, id, physicalCWD, launchedAt)
+}
+
 // nativeHeader is the first record of a persisted Pi conversation.
 type nativeHeader struct {
 	Type    string    `json:"type"`      // Record type discriminator ("session").
@@ -38,45 +87,29 @@ type nativeHeader struct {
 func ConfirmResume(ctx context.Context, t *Transport, req executionuc.LaunchRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
-	call, err := newRPCCall(framing.CommandGetState, "", "", "")
+	state, err := t.getState(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("query reopened Pi conversation: %w", err)
 	}
-	if requestErr := t.request(ctx, call); requestErr != nil {
-		return fmt.Errorf("query reopened Pi conversation: %w", requestErr)
+	if idleErr := state.checkIdle(req.BackendID); idleErr != nil {
+		return idleErr
 	}
-	var reply struct {
-		Data nativeState `json:"data"`
-	}
-	if decodeErr := json.Unmarshal(call.body, &reply); decodeErr != nil {
-		return fmt.Errorf("decode reopened Pi conversation: %w", decodeErr)
-	}
-	if validateErr := reply.Data.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt); validateErr != nil {
+	if validateErr := state.validateSaved(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt); validateErr != nil {
 		return validateErr
 	}
 	var window int64
-	if json.Unmarshal(reply.Data.Model.Window, &window) == nil && window > 0 {
+	if json.Unmarshal(state.Model.Window, &window) == nil && window > 0 {
 		t.window.Store(window)
 	}
 	t.refreshUsage(ctx)
 	return nil
 }
 
-// validate checks native evidence of loaded, persistent context for this conversation and project.
-func (s nativeState) validate(id, physicalCWD string, launchedAt time.Time) error {
-	switch {
-	case s.ID != id:
-		return fmt.Errorf("backend Pi reopened conversation %q instead of saved conversation %q", s.ID, id)
-	case s.File == "":
-		return errors.New("saved Pi conversation is nonpersistent: get_state reported no sessionFile")
-	case s.Messages <= 0:
-		return errors.New("saved Pi conversation has no loaded messages")
-	case s.Streaming || s.Pending != 0:
-		return errors.New("reopened Pi conversation already has active or queued work")
-	case !filepath.IsAbs(s.File):
-		return fmt.Errorf("backend Pi reported a non-absolute session file %q", s.File)
-	}
-	return verifyNativeHeader(s.File, id, physicalCWD, launchedAt)
+// getState reads a single correlated snapshot for qualification or steering.
+func (t *Transport) getState(ctx context.Context) (nativeState, error) {
+	var state nativeState
+	err := t.query(ctx, framing.CommandGetState, &state)
+	return state, err
 }
 
 // verifyNativeHeader reads only the transcript header to confirm project and durable identity.

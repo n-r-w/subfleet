@@ -66,6 +66,63 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		}
 	}
 
+	for _, tc := range []struct {
+		name       string
+		refreshErr error
+	}{
+		{"acknowledged", nil},
+		{"stopping", executionuc.ErrStaleHandle},
+		{"storage fault", errors.New("storage fault")},
+		{"canceled", context.Canceled},
+	} {
+		t.Run("silent managed failure/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an eligible managed failure with no observed progress.
+			var buf bytes.Buffer
+			var emitted []executionuc.DriverEvent
+			st := newPendingRetryState(2, false, &buf, &emitted)
+			st.Managed = true
+			st.BeforeTurn = func() {}
+			require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+				AttemptID: 7,
+				Text:      "task",
+				Context:   "",
+				Frozen:    "",
+				Images:    nil,
+				Trailing:  nil,
+			}, false))
+			emitted = nil
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			st.Emit = func(_ context.Context, ev executionuc.DriverEvent) error {
+				emitted = append(emitted, ev)
+				if ev.Kind == executionuc.RefreshEvidence {
+					if errors.Is(tc.refreshErr, context.Canceled) {
+						cancel()
+					}
+					return tc.refreshErr
+				}
+				return nil
+			}
+			// Act on the failed prompt response.
+			handled, retry, err := st.HandleResponse(ctx, transient("1"))
+			if errors.Is(tc.refreshErr, context.Canceled) {
+				require.ErrorIs(t, err, context.Canceled)
+				return
+			}
+			// Assert the evidence barrier precedes settlement and never schedules a replay.
+			require.NoError(t, err)
+			require.True(t, handled)
+			require.False(t, retry.Retry)
+			require.False(t, st.RetryPending())
+			require.False(t, st.Active())
+			require.GreaterOrEqual(t, len(emitted), 2)
+			refresh := emitted[len(emitted)-2]
+			require.Equal(t, executionuc.RefreshEvidence, refresh.Kind)
+			require.EqualValues(t, 7, refresh.AttemptID)
+			require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
+		})
+	}
 	t.Run("retries original prompt before progress and continuation prompt after progress", func(t *testing.T) {
 		t.Parallel()
 
@@ -114,6 +171,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 71,
 			Text:      "initial task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		st.NoteOutputs([]execution.Progress{{
@@ -218,6 +276,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
+			Frozen:    "",
 			Context:   "",
 		}
 		require.ErrorIs(t, st.Submit(t.Context(), t.Context(), "s1", input, false), executionuc.ErrStaleHandle)
@@ -245,6 +304,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		_, retry, err := st.HandleResponse(t.Context(), transient("1"))
@@ -257,6 +317,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 82,
 			Text:      "steer",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 		require.Error(t, steerErr)
@@ -303,6 +364,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		_, retry, err := st.HandleResponse(t.Context(), transient("1"))
@@ -328,6 +390,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 82,
 			Text:      "new direction",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		st.Emit = emit
@@ -376,6 +439,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 93,
 			Text:      "last",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 		require.ErrorIs(t, err, executionuc.ErrStaleHandle)
@@ -424,6 +488,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 71,
 			Text:      "turn1",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -431,6 +496,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 82,
 			Text:      "steer2",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -457,6 +523,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Images:    nil,
 			AttemptID: 93,
 			Text:      "turn2",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 

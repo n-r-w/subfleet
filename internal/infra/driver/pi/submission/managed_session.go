@@ -288,7 +288,7 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	}
 	inlineKey := launch.HasInlineAPIKey(snapshot.ExtraArgs)
 	if req := open.Request; req.BackendID != "" {
-		err = state.validate(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt)
+		err = state.validateSaved(req.BackendID, req.PhysicalCWD, t.process.LaunchedAt)
 	} else {
 		// Relax only selector equality when a fresh LaunchOverride was passed on argv so
 		// fallback or clamping opens cleanly and publishes authoritative live capabilities.
@@ -370,29 +370,6 @@ func (t *Transport) readinessReport(ctx context.Context) (readiness, error) {
 	}
 }
 
-// selection extracts the qualified model and thinking pair from native state.
-func (state nativeState) selection() chat.Selection {
-	return chat.Selection{
-		Model:    state.Model.name(),
-		Thinking: state.Thinking,
-	}
-}
-
-// validateFresh confirms a new managed session has no history and optionally matches configured overrides.
-func (state nativeState) validateFresh(snapshot launch.Snapshot, relaxSelector bool) error {
-	if state.Messages != 0 {
-		return errors.New("new Pi session already has history")
-	}
-	if relaxSelector {
-		return nil
-	}
-	if snapshot.Model != "" && snapshot.Model != state.Model.ID && snapshot.Model != state.Model.name() ||
-		snapshot.Thinking != "" && snapshot.Thinking != state.Thinking {
-		return fmt.Errorf("unexpected Pi model or thinking: %s / %s", state.Model.name(), state.Thinking)
-	}
-	return nil
-}
-
 // query decodes a correlated command response without exposing unrelated protocol payloads.
 func (t *Transport) query(ctx context.Context, kind string, data any) error {
 	call, err := newRPCCall(kind, "", "", "")
@@ -419,17 +396,16 @@ func (t *Transport) query(ctx context.Context, kind string, data any) error {
 
 // idle queries get_state and verifies the session is persistent, idle, and matches the handle ID.
 func (t *Transport) idle(ctx context.Context) (nativeState, error) {
-	var state nativeState
-	if err := t.query(ctx, framing.CommandGetState, &state); err != nil {
+	state, err := t.getState(ctx)
+	if err != nil {
 		return nativeState{}, err
 	}
+	if idleErr := state.checkIdle(t.managed.extension.ID); idleErr != nil {
+		return nativeState{}, idleErr
+	}
 	switch {
-	case state.ID != t.managed.extension.ID:
-		return nativeState{}, fmt.Errorf("opened Pi session %q instead of %q", state.ID, t.managed.extension.ID)
-	case state.Streaming || state.Compacting || state.Pending != 0:
-		return nativeState{}, errors.New("managed Pi session already has active or pending work")
-	case state.File == "":
-		return nativeState{}, errors.New("missing persistent Pi session storage")
+	case state.Compacting:
+		return nativeState{}, errors.New("managed Pi session is compacting")
 	case state.Model.ID == "" || state.Model.Provider == "":
 		return nativeState{}, errors.New("no Pi model selected")
 	}

@@ -240,6 +240,7 @@ func submitOriginalAndSteer(t *testing.T, st *submission.State) {
 		Images:    nil,
 		AttemptID: attemptID,
 		Text:      "initial task",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.SteerManaged(t.Context(), "s1", chat.Action{

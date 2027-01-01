@@ -23,11 +23,10 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 	// Arrange a temporary bootstrap directory and minimal managed open parameters.
 	dir := t.TempDir()
 	ext := Extension{
-		ID:           "session-1",
-		Nonce:        "nonce-1",
-		WakeCommand:  "wake-private",
-		dir:          dir,
-		instructions: "",
+		ID:          "session-1",
+		Nonce:       "nonce-1",
+		WakeCommand: "wake-private",
+		dir:         dir,
 	}
 	open := uc.ManagedOpen{
 		DaemonURL:      "http://127.0.0.1:4312",
@@ -35,12 +34,20 @@ func TestExtensionInstallWritesManagedBridgeTimeout(t *testing.T) {
 		Proof:          "",
 		RetryProof:     nil,
 		ListedTools:    nil,
-		Guidance:       "guidance",
+		Guidance:       uc.ComposeGuidance("role", "initial"),
 		LaunchOverride: mo.None[chat.Selection](),
 	}
 
 	// Act by installing the extension module and reading back its injected config header.
 	require.NoError(t, ext.install(Snapshot{}, open, false))
+	initial, err := os.ReadFile(filepath.Join(dir, guidanceFile))
+	require.NoError(t, err)
+	require.Equal(t, "role\n\ninitial", string(initial))
+	// Act on a new turn and assert the complete replacement.
+	require.NoError(t, ext.Refresh(uc.ComposeGuidance("role", "live")))
+	refreshed, err := os.ReadFile(filepath.Join(dir, guidanceFile))
+	require.NoError(t, err)
+	require.Equal(t, "role\n\nlive", string(refreshed))
 	raw, err := os.ReadFile(filepath.Join(dir, extensionFile))
 	require.NoError(t, err)
 	header, _, found := strings.Cut(string(raw), "\n")

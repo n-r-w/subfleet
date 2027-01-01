@@ -104,6 +104,21 @@ func BuildArgs(snapshot Snapshot, id string, cold bool) []string {
 	return applySessionSelector(args, id, cold)
 }
 
+// resolveSessionID allocates a provisional identity or validates the saved native ID.
+func resolveSessionID(backendID string) (id string, created bool, err error) {
+	if backendID != "" {
+		if validateErr := uuid.Validate(backendID); validateErr != nil {
+			return "", false, fmt.Errorf("invalid saved Pi conversation ID %q: %w", backendID, validateErr)
+		}
+		return backendID, false, nil
+	}
+	fresh, err := uuid.NewRandom()
+	if err != nil {
+		return "", false, fmt.Errorf("allocate Pi conversation ID: %w", err)
+	}
+	return fresh.String(), true, nil
+}
+
 // StartProcess binds or validates the native UUID conversation ID and starts the Pi RPC process.
 func StartProcess(
 	ctx context.Context,
@@ -112,24 +127,20 @@ func StartProcess(
 	events chan<- executionuc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
 ) (*proc.Process, error) {
-	native := req.BackendID
-	if native == "" {
-		id, idErr := uuid.NewRandom()
-		if idErr != nil {
-			return nil, fmt.Errorf("allocate Pi conversation ID: %w", idErr)
-		}
-		native = id.String()
+	native, created, err := resolveSessionID(req.BackendID)
+	if err != nil {
+		return nil, err
+	}
+	if created {
 		bound := executionuc.NewBackendBoundEvent(req.Epoch, native).ForAttempt(req.AttemptID)
 		if bindErr := bound.Publish(ctx, events); bindErr != nil {
 			return nil, bindErr
 		}
-	} else if validateErr := uuid.Validate(native); validateErr != nil {
-		return nil, fmt.Errorf("invalid saved Pi conversation ID %q: %w", native, validateErr)
 	}
-	args := buildArgs(snapshot, native, req.BackendID != "")
+	args := buildArgs(snapshot, native, !created)
 	spawn := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
-	if err := spawn.Publish(ctx, events); err != nil {
-		return nil, err
+	if spawnErr := spawn.Publish(ctx, events); spawnErr != nil {
+		return nil, spawnErr
 	}
 	const name, protocol = "Pi", "RPC"
 	return proc.StartProcess(

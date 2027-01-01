@@ -20,12 +20,8 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 		return executionuc.RefusalError{Cause: errors.New("ACP turn already active")}
 	}
 	instructions := input.Context
-	if !s.NativePrompt && s.Instructions != "" {
-		if instructions != "" {
-			instructions = s.Instructions + promptBlockSep + instructions
-		} else {
-			instructions = s.Instructions
-		}
+	if !s.NativePrompt {
+		instructions = input.CombinedGuidance()
 	}
 	blocks := composePromptBlocks(input.Prompts(), instructions)
 	id := s.NextID()

@@ -1080,6 +1080,32 @@ func TestCompactionTurnSettlement(t *testing.T) {
 	}
 }
 
+// TestManagedEvidenceBarrier acknowledges only observed tool effects on the active attempt.
+func TestManagedEvidenceBarrier(t *testing.T) {
+	t.Parallel()
+	// Arrange an input awaiting evidence.
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
+	sent, err := inputBarrier(r, mo.Some("native"))
+	require.NoError(t, err)
+	a := chatActor{}
+	id := r.State.Version.AttemptID
+	refresh := NewBarrierEvent(RefreshEvidence, 1).ForAttempt(id)
+	// Act and assert silence cannot authorize replay or acknowledge the input.
+	_, err = a.eventChange(sent.Record, NewBarrierEvent(RetryInput, 1).ForAttempt(id))
+	require.ErrorIs(t, err, ErrStaleHandle)
+	silent, err := a.eventChange(sent.Record, refresh)
+	require.NoError(t, err)
+	require.Empty(t, silent)
+	// Act after durable tool evidence arrives.
+	sent.Record.Evidence = true
+	_, err = a.eventChange(sent.Record, refresh.ForAttempt(id+1))
+	require.ErrorIs(t, err, ErrStaleHandle)
+	accepted, err := a.eventChange(sent.Record, refresh)
+	// Assert the matching attempt is acknowledged.
+	require.NoError(t, err)
+	require.Equal(t, execution.Acknowledged, accepted.Record.State.Delivery)
+}
+
 // TestSettlementBeforeEvidenceWake keeps a resumable handle when tool evidence precedes its notification.
 func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()
@@ -1109,4 +1135,25 @@ func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	require.Empty(t, change.Item.ID)
 	require.Equal(t, chat.Ready, change.Record.State.Status)
 	require.False(t, change.Revoke)
+}
+
+// TestCombinedGuidance verifies that separators occur only between populated sections.
+func TestCombinedGuidance(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ frozen, dynamic, want string }{
+		{"", "", ""}, {"role", "", "role"}, {"", "live", "live"}, {"role", "live", "role\n\nlive"},
+	} {
+		// Arrange a managed input.
+		in := Input{
+			Frozen:    tc.frozen,
+			Context:   tc.dynamic,
+			Text:      "",
+			Images:    nil,
+			Trailing:  nil,
+			AttemptID: 1,
+		}
+		// Act and assert both delivery forms.
+		require.Equal(t, tc.want, ComposeGuidance(tc.frozen, tc.dynamic))
+		require.Equal(t, tc.want, in.CombinedGuidance())
+	}
 }

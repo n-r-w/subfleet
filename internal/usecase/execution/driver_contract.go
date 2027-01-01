@@ -84,14 +84,30 @@ func (e OverflowError) Error() string { return e.Cause.Error() }
 // Unwrap retains the original error chain.
 func (e OverflowError) Unwrap() error { return e.Cause }
 
+// ComposeGuidance places frozen instructions before live guidance.
+func ComposeGuidance(frozen, dynamic string) string {
+	const separator = "\n\n"
+	if frozen == "" {
+		return dynamic
+	}
+	if dynamic == "" {
+		return frozen
+	}
+	return frozen + separator + dynamic
+}
+
 // Input keeps task context separate until the backend recognizes native commands.
 type Input struct {
 	Trailing  []Prompt          // Remaining messages after Text and Images, in FIFO order.
 	Images    []chat.ImageInput // Image attachments resolved for managed inputs.
 	AttemptID int64             // Attempt identifier for correlating driver barriers.
 	Text      string            // User or caller prompt body.
+	Frozen    string            // Configured managed instructions, separate from dynamic context.
 	Context   string            // Workflow guidance prepended for non-command prompts.
 }
+
+// CombinedGuidance supplies managed adapters with a single instruction channel.
+func (in Input) CombinedGuidance() string { return ComposeGuidance(in.Frozen, in.Context) }
 
 // Prompts marks grouped boundaries even where the following member has no text.
 func (in Input) Prompts() []Prompt {

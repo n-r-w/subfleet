@@ -9,6 +9,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestResolveSessionID checks fresh allocation and saved identity validation.
+func TestResolveSessionID(t *testing.T) {
+	t.Parallel()
+	// Arrange a fresh launch.
+	fresh, created, err := resolveSessionID("")
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NotEmpty(t, fresh)
+	// Act and assert reopening preserves identity and malformed selectors fail.
+	saved, created, err := resolveSessionID(fresh)
+	require.NoError(t, err)
+	require.False(t, created)
+	require.Equal(t, fresh, saved)
+	_, _, err = resolveSessionID("invalid")
+	require.Error(t, err)
+}
+
 // TestApplySessionSelector verifies a cold launch replaces only native fork selectors and leaves the snapshot intact.
 func TestApplySessionSelector(t *testing.T) {
 	t.Parallel()

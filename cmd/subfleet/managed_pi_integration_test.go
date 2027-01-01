@@ -131,6 +131,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 			Trailing:  nil,
 			AttemptID: 42,
 			Text:      "  hello\n",
+			Frozen:    "",
 			Context:   "updated",
 			Images:    nil,
 		}, false),

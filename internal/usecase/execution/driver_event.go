@@ -20,7 +20,8 @@ const (
 	PrepareEffect                              // PrepareEffect checks eligibility before a launch or setup write.
 	DispatchEffect                             // DispatchEffect rechecks a later step of a multi-write input.
 	TurnEffect                                 // TurnEffect checks eligibility for an active instruction's side effect.
-	RetryInput                                 // RetryInput records another dispatch of the same accepted instruction.
+	RetryInput                                 // RetryInput authorizes delegated replay of an accepted instruction.
+	RefreshEvidence                            // RefreshEvidence checks managed tool evidence without permitting replay.
 	InputSent                                  // InputSent records intent to write plain input.
 	GuidedInputSent                            // GuidedInputSent records intent to write input with task context.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.

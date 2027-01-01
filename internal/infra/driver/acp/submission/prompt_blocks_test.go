@@ -56,19 +56,18 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 	cases := []struct {
 		name         string
 		nativePrompt bool
-		instructions string
 		input        executionuc.Input
 		want         []wirePromptBlock
 	}{
 		{
 			name:         "leading skill with arguments, image, fallback instructions, and context",
 			nativePrompt: false,
-			instructions: "standing rules",
 			input: executionuc.Input{
 				Trailing:  nil,
 				Images:    []chat.ImageInput{png},
 				AttemptID: 1,
 				Text:      "/check-instructions review this",
+				Frozen:    "standing rules",
 				Context:   "workflow guidance",
 			},
 			want: []wirePromptBlock{
@@ -84,12 +83,12 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 		{
 			name:         "bare leading skill without arguments",
 			nativePrompt: true,
-			instructions: "native rules",
 			input: executionuc.Input{
 				Trailing:  nil,
 				Images:    nil,
 				AttemptID: 2,
 				Text:      "/check-instructions",
+				Frozen:    "native rules",
 				Context:   "workflow guidance",
 			},
 			want: []wirePromptBlock{
@@ -100,12 +99,12 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 		{
 			name:         "fallback standing instructions with empty context avoids trailing blank lines",
 			nativePrompt: false,
-			instructions: "standing rules",
 			input: executionuc.Input{
 				Trailing:  nil,
 				Images:    nil,
 				AttemptID: 3,
 				Text:      "hello",
+				Frozen:    "standing rules",
 				Context:   "",
 			},
 			want: []wirePromptBlock{
@@ -116,12 +115,12 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 		{
 			name:         "image-only message places image first and omits leading separator before instructions",
 			nativePrompt: true,
-			instructions: "",
 			input: executionuc.Input{
 				Trailing:  nil,
 				Images:    []chat.ImageInput{png},
 				AttemptID: 4,
 				Text:      "",
+				Frozen:    "",
 				Context:   "workflow guidance",
 			},
 			want: []wirePromptBlock{
@@ -132,7 +131,6 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 		{
 			name:         "grouped ordinary messages separate consecutive text blocks and trailing instructions",
 			nativePrompt: true,
-			instructions: "",
 			input: executionuc.Input{
 				Trailing: []executionuc.Prompt{
 					{Text: "", Images: []chat.ImageInput{png}},
@@ -141,6 +139,7 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 				Images:    nil,
 				AttemptID: 5,
 				Text:      "first",
+				Frozen:    "",
 				Context:   "workflow guidance",
 			},
 			want: []wirePromptBlock{
@@ -154,12 +153,12 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 		{
 			name:         "empty prompt without instructions still emits one empty text block",
 			nativePrompt: true,
-			instructions: "",
 			input: executionuc.Input{
 				Trailing:  nil,
 				Images:    nil,
 				AttemptID: 6,
 				Text:      "",
+				Frozen:    "",
 				Context:   "",
 			},
 			want: []wirePromptBlock{
@@ -177,7 +176,6 @@ func TestManagedPromptBlockOrderingAndSeparators(t *testing.T) {
 			var events []executionuc.DriverEvent
 			st := newManagedSteerTestState(true, &out, &events)
 			st.NativePrompt = tc.nativePrompt
-			st.Instructions = tc.instructions
 
 			// Act by submitting the managed prompt.
 			require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", tc.input, false))
@@ -208,6 +206,7 @@ func TestDelegatedFirstPromptCommandOmitsInstructions(t *testing.T) {
 		Images:    nil,
 		AttemptID: 10,
 		Text:      "/compact",
+		Frozen:    "",
 		Context:   "workflow guidance",
 	}, true))
 

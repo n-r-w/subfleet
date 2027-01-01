@@ -75,6 +75,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			Images:    nil,
 			AttemptID: 1,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -97,6 +98,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			Images:    nil,
 			AttemptID: 1,
 			Text:      "blocked",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -246,6 +248,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 2,
 				Text:      "resume turn",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 
@@ -351,6 +354,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 3,
 				Text:      "recover turn",
+				Frozen:    "",
 				Context:   "",
 			}, true))
 			require.NoError(t, SubmitPrompt(t.Context(), transport, uc.Input{
@@ -358,6 +362,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 4,
 				Text:      "steady turn",
+				Frozen:    "",
 				Context:   "",
 			}, true))
 			require.NoError(t, stream.ObserveRecord(t.Context(), transport, pricedMsg))

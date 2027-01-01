@@ -1147,7 +1147,8 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		}})
 		require.NoError(t, e)
 		require.True(t, response.IsError)
-		require.Error(t, barrier(uc.RetryInput))
+		require.ErrorIs(t, barrier(uc.RetryInput), uc.ErrStaleHandle)
+		require.NoError(t, barrier(uc.RefreshEvidence))
 		require.Empty(t, snapshot().Sessions)
 	}
 	exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)

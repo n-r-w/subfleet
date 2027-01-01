@@ -154,7 +154,7 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 		},
 	)
 	_, imageLimit := errors.AsType[chat.ImageLimitError](err)
-	if err != nil && !errors.Is(err, ErrStaleHandle) && !errors.Is(err, errRetryDenied) &&
+	if err != nil && !errors.Is(err, ErrStaleHandle) &&
 		!errors.Is(err, errSelectionChanged) && !errors.Is(err, chat.ErrStalePrompt) && !imageLimit {
 		a.storageFault(ctx, err)
 	}

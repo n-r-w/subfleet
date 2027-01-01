@@ -311,6 +311,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "do full task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -354,6 +355,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "solve task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -384,6 +386,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "blocked task",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -411,6 +414,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "escalating block",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -438,6 +442,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "persistent glitch",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -488,6 +493,7 @@ done
 				AttemptID: 71,
 				Images:    nil,
 				Text:      "solve task",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 			var retry executionuc.DriverEvent
@@ -535,6 +541,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      strings.Repeat("x", 256<<10),
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.Eventually(t, func() bool {
@@ -590,6 +597,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "cancel me",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		select {
@@ -651,6 +659,7 @@ done
 					AttemptID: 71,
 					Images:    nil,
 					Text:      "initial",
+					Frozen:    "",
 					Context:   "",
 				}, false)
 			}()
@@ -673,6 +682,7 @@ done
 					AttemptID: 82,
 					Images:    nil,
 					Text:      "replace",
+					Frozen:    "",
 					Context:   "",
 				}, false)
 			}()
@@ -765,6 +775,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "initial",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		select {
@@ -779,6 +790,7 @@ done
 			AttemptID: 82,
 			Images:    nil,
 			Text:      "steered prompt",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -818,6 +830,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "do work",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
@@ -862,6 +875,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "crash during wait",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -905,6 +919,7 @@ done
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "interrupt me",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		select {

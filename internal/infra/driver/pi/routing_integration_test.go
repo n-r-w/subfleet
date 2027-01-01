@@ -329,6 +329,7 @@ done
 		AttemptID: 17,
 		Images:    nil,
 		Text:      "hello",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	require.Eventually(t, func() bool {
@@ -367,6 +368,7 @@ done
 			AttemptID: id,
 			Images:    nil,
 			Text:      prompt,
+			Frozen:    "",
 			Context:   "",
 		}, true)
 	}

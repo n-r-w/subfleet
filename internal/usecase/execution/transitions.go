@@ -76,6 +76,8 @@ func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 			return ErrStaleHandle
 		}
 		return a.checkCancellation(ctx)
+	case RefreshEvidence:
+		return ErrStaleHandle
 	case RetryInput, TurnEffect:
 		return a.authorizeActive(ctx, ev)
 	case PrepareEffect, BackendSessionBound, LaunchBound, InputSent, GuidedInputSent:

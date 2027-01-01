@@ -300,6 +300,7 @@ func sendManagedCorrection(t *testing.T, st *submission.State) chat.Action {
 		Images:    nil,
 		AttemptID: attemptID,
 		Text:      "original",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	action := chat.Action{

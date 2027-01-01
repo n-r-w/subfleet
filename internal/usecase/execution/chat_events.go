@@ -14,9 +14,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// errRetryDenied rejects managed input replay when prior non-execution is unproven.
-var errRetryDenied = errors.New("managed input replay requires proof of non-execution")
-
 // Default history item identifiers for managed prompts and responses.
 const (
 	instructionItem = "instruction"
@@ -65,9 +62,6 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		a.refreshSteering(ctx)
 	}
 	a.wakeAfterObservation(e.Kind, wasAcknowledged)
-	if e.Kind == RetryInput {
-		return errRetryDenied
-	}
 	return nil
 }
 
@@ -327,6 +321,8 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	case SteeringDelivered, SteeringRefused, SteeringUncertain:
 		return resolveSteering(r, e)
 	case RetryInput:
+		return ManagedChange{}, ErrStaleHandle
+	case RefreshEvidence:
 		return evidenceChat(r)
 	case DispatchEffect, TurnEffect:
 		return ManagedChange{}, nil

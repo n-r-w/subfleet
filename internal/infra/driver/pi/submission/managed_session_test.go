@@ -21,6 +21,28 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// TestIdleQualification distinguishes common idle checks from fresh and saved history.
+func TestIdleQualification(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle persistent session with no loaded messages.
+	var state nativeState
+	state.ID, state.File = "session", "/session"
+	// Act and assert history is mandatory only for resume.
+	require.NoError(t, state.checkIdle("session"))
+	require.NoError(t, state.validateFresh(launch.Snapshot{}, false))
+	require.Error(t, state.validateSaved("session", "", time.Time{}))
+	state.Messages = 1
+	require.Error(t, state.validateFresh(launch.Snapshot{}, false))
+	// Assert each independent idle prerequisite.
+	require.Error(t, state.checkIdle("other"))
+	state.Streaming = true
+	require.Error(t, state.checkIdle("session"))
+	state.Streaming, state.Pending = false, 1
+	require.Error(t, state.checkIdle("session"))
+	state.Pending, state.File = 0, ""
+	require.Error(t, state.checkIdle("session"))
+}
+
 // TestPiGroup checks one flattened native message against each published count ceiling.
 func TestPiGroup(t *testing.T) {
 	t.Parallel()
