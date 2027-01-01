@@ -27,7 +27,7 @@ No schema or data changes to `subfleet.db` are required; all existing durable se
 ### 2. Opt-In Durable Watermark Upper Bounds for Unindexed-Tail Detection (`internal/repository/inspection`)
 
 To identify unindexed or lagging conversations without adding overhead to ranked search, `Recall`, or `ListDirtyCandidates`, add an opt-in `IncludeWatermarks bool` flag on `HistoryFilter` (set only when `Exact` is requested or `len(queryTerms(query)) == 0` makes tokenless literal fallback possible). When `IncludeWatermarks` is true, `ResolveEligibleConversations` populates `EligibleConversations.Watermarks map[string]Watermark` inside its existing pinned read snapshot:
-- **Managed chats (`managedMemoryRoots`):** Select a root-owned activity upper bound excluding child subagent sessions and nested subagent calls:
+- **Managed chats (`memoryRootQuery`):** Select a root-owned activity upper bound excluding child subagent sessions and nested subagent calls:
   `coalesce((SELECT a.cursor FROM session_activity a WHERE a.task_id = n.id AND a.session_id IS NULL AND (a.caller_id IS NULL OR a.caller_id = n.id) ORDER BY a.cursor DESC LIMIT 1), 0)`
   as `Watermark{SourceCursor: cursor, EventSeq: 0}`. This walks `task_cursor(task_id, cursor)` backward to the first root-owned row, covering every managed event, root-owned call, and standalone root workflow event while preventing late child subagent activity from permanently marking an up-to-date managed root as lagging.
 - **Delegated sessions (`eligibleMemoryChildren`):** Select `s.last_event_seq` directly from `sessions` as `Watermark.EventSeq`, and compute `Watermark.SourceCursor` as the maximum of three index-scoped expressions aligned with replayable parent facts (so idle child handle releases such as `SessionSuspended` never keep a closed parent perpetually lagging):
@@ -73,8 +73,8 @@ Implement `Service.ScanLiteralCandidates(ctx, query, visit)` in `internal/reposi
 4. **Zero-`TEMP B-TREE` recency-index streaming (when FTS5 probe is skipped or exceeds 5,000 rows):**
    - Select the narrowest available index without `TEMP B-TREE` based on the inferred scope from `query.Conversations`:
      - **Single root:** Scan `memory_chunks` via `memory_chunks_root_time` reversed (`WHERE root_task_id = :root AND +block_kind IN (...)` + dynamic `since`/`until`/row-value keyset cursor `(created_at_ms, id) < (:before_ms, :before_id)` + optional `LIKE`, `ORDER BY created_at_ms DESC, id DESC`).
-     - **Single project:** Build one `UNION ALL` arm per selected `block_kind` using `WHERE project_key = :project AND block_kind = <kind>` (+ dynamic `since`/`until`/row-value keyset cursor + optional `LIKE`), combined with `ORDER BY created_at_ms DESC, id DESC` so SQLite executes a streaming `MERGE (UNION ALL)` over `memory_chunks_project_kind_recency`.
-     - **Global / multi-project:** Build one `UNION ALL` arm per selected `block_kind` (using `WHERE block_kind = <kind>` over `memory_chunks_kind_recency`, or a single `INDEXED BY memory_chunks_embed_order` arm when all three prose kinds are selected) + dynamic `since`/`until`/row-value keyset cursor + optional `LIKE`, combined with `ORDER BY created_at_ms DESC, id DESC` so SQLite executes a streaming `MERGE (UNION ALL)`.
+     - **Single project:** Build one `UNION ALL` arm per selected `block_kind` using `INDEXED BY memory_chunks_project_kind_recency WHERE project_key = :project AND block_kind = <kind>` (+ dynamic `since`/`until`/row-value keyset cursor + optional `LIKE`), combined with `ORDER BY created_at_ms DESC, id DESC` so SQLite executes a streaming `MERGE (UNION ALL)` over `memory_chunks_project_kind_recency`.
+     - **Global / multi-project:** Build one `UNION ALL` arm per selected `block_kind` (using `WHERE block_kind = <kind>` over `memory_chunks_kind_recency`) + dynamic `since`/`until`/row-value keyset cursor + optional `LIKE`, combined with `ORDER BY created_at_ms DESC, id DESC` so SQLite executes a streaming `MERGE (UNION ALL)`.
    - Dynamic bound clauses (`created_at_ms >= :since`, `created_at_ms <= :until`, `(created_at_ms, id) < (:before_ms, :before_id)`) are included only when present so SQLite pushes range bounds directly into each B-tree seek.
    - Stop iterating and close `*sql.Rows` immediately when `visit(chunk)` returns `false` or an error, or when `ctx.Err() != nil`.
 
@@ -147,7 +147,7 @@ Existing repository layout is unchanged; edits are localized to existing package
 - `internal/repository/inspection/` (existing) — fix `affectedManagedAttempts` query plan and complete-suffix semantics in `memory_managed.go`; populate opt-in `EligibleConversations.Watermarks` in `memory_source.go`; add query-plan, suffix, and watermark tests in `memory_source_integration_test.go`.
 - `internal/repository/memorydb/` (existing) — add `migrations/005_exact_search_indexes.sql`, add `literal.go` (`ScanLiteralCandidates`, sound FTS5 prefilter with IDs-first `CROSS JOIN`, sound `LIKE` builder), split/pin `NextUnembeddedBatch` inner root picker in `query.go`, add integration and `EXPLAIN QUERY PLAN` tests.
 - `internal/usecase/memory/` (existing) — extend `IndexStore`, `HistoryFilter`, and `EligibleConversations` in `interfaces.go` (and regenerate `interfaces_mock_test.go`), factor `readSettledReplacement` in `indexer.go`, add ASCII fast-path and shared multi-chunk check in `literal.go`, add `literal_search.go` and update `search.go` / `recall.go`, add/update unit and integration tests.
-- `tests/` (existing) — add end-to-end tests covering indexed `Exact` retrieval, fragment-recency ordering, unindexed-tail freshness, >160-rune boundary queries, and degraded/rebuilding fallback.
+- `tests/memory_exact_test.go` — daemon coverage of fresh durable matches with a corrupt index, indexed parity after rebuild, fragment recency, and cross-passage queries.
 - `docs/specs/` (existing) — update `docs/specs/features/session-memory-and-search/architecture.md` (`DEC.04`), `docs/specs/features/session-memory-and-search/solution.md`, and `docs/specs/issues/issues.md`.
 
 ### Data Models
@@ -238,10 +238,11 @@ No open questions (`QST.01` and `QST.02` from [analysis.md](analysis.md) are res
 
 - [problem.md](problem.md) — `ISS.61` problem statement.
 - [analysis.md](analysis.md) — Root-cause analysis, `modernc.org/sqlite` benchmarks, and `OPT.01` trade-offs.
-- [session-memory-and-search/architecture.md](../../features/session-memory-and-search/architecture.md) — Parent architecture decisions (`DEC.04` to be amended).
+- [session-memory-and-search/architecture.md](../../features/session-memory-and-search/architecture.md) — Parent architecture decisions (`DEC.04`).
 - [session-memory-and-search/solution.md](../../features/session-memory-and-search/solution.md) — Parent session memory and search technical solution.
 - [internal/repository/inspection/memory_managed.go](../../../../internal/repository/inspection/memory_managed.go) — `affectedManagedAttempts` query.
-- [internal/repository/inspection/memory_source.go](../../../../internal/repository/inspection/memory_source.go) — `ResolveEligibleConversations` and `managedMemoryRoots`.
+- [internal/repository/inspection/memory_source.go](../../../../internal/repository/inspection/memory_source.go) — `ResolveEligibleConversations` and `memoryRootQuery`.
 - [internal/repository/memorydb/query.go](../../../../internal/repository/memorydb/query.go) — `LoadBlockPassages`, `ListIndexedConversations`, `StatusCounts`, and `NextUnembeddedBatch`.
-- [internal/usecase/memory/search.go](../../../../internal/usecase/memory/search.go) — `SearchHistory`, `rankedPool`, and `literalPool`.
+- [internal/usecase/memory/search.go](../../../../internal/usecase/memory/search.go) — `SearchHistory` and `rankedPool`.
+- [internal/usecase/memory/literal_search.go](../../../../internal/usecase/memory/literal_search.go) — `literalPool` and indexed verification.
 - [internal/usecase/memory/literal.go](../../../../internal/usecase/memory/literal.go) — `foldRune`, `containsFolded`, and snippet extraction.
