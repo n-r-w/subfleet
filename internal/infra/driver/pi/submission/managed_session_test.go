@@ -38,7 +38,9 @@ func TestIdleQualification(t *testing.T) {
 	require.Error(t, state.checkIdle("session"))
 	state.Streaming, state.Pending = false, 1
 	require.Error(t, state.checkIdle("session"))
-	state.Pending, state.File = 0, ""
+	state.Pending, state.Compacting = 0, true
+	require.Error(t, state.checkIdle("session"))
+	state.Compacting, state.File = false, ""
 	require.Error(t, state.checkIdle("session"))
 }
 

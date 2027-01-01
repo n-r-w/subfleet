@@ -180,15 +180,18 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				dir,
 			)
 			require.NoError(t, os.WriteFile(sessionFile, []byte(header), 0o600))
+			compacting := true
 			transport, events, cmds := newPipeTransport(t, true, func(cmd framing.Command) string {
 				switch cmd.Type {
 				case framing.CommandGetState:
+					busy := compacting
+					compacting = false
 					return fmt.Sprintf(
 						`{"type":"response","command":"get_state","id":%q,"success":true,`+
-							`"data":{"sessionId":"native-1","sessionFile":%q,"messageCount":2,`+
+							`"data":{"sessionId":"native-1","sessionFile":%q,"messageCount":2,"isCompacting":%t,`+
 							`"model":{"provider":"p","id":"m","contextWindow":128000}}}`,
 						cmd.ID,
-						sessionFile,
+						sessionFile, busy,
 					)
 				case "get_session_stats":
 					return fmt.Sprintf(
@@ -207,7 +210,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			})
 
 			// Act by confirming resume before starting the prompt barrier consumer.
-			require.NoError(t, ConfirmResume(t.Context(), transport, uc.LaunchRequest{
+			req := uc.LaunchRequest{
 				ID:          "sf-1",
 				Agent:       "worker",
 				Depth:       1,
@@ -217,7 +220,11 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				PhysicalCWD: dir,
 
 				SessionUsage: mo.None[execution.SessionUsage](),
-			}))
+			}
+
+			// Assert active compaction blocks confirmation until the same session is idle.
+			require.Error(t, ConfirmResume(t.Context(), transport, req))
+			require.NoError(t, ConfirmResume(t.Context(), transport, req))
 
 			// Assert window capacity is cached and both context and cumulative snapshots were published.
 			require.EqualValues(t, 128000, transport.window.Load())
@@ -253,7 +260,9 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			}, false))
 
 			// Assert get_session_stats ran once during ConfirmResume and was not duplicated on SubmitPrompt.
-			require.Equal(t, []string{framing.CommandGetState, "get_session_stats", framing.CommandPrompt}, cmds())
+			require.Equal(t, []string{
+				framing.CommandGetState, framing.CommandGetState, "get_session_stats", framing.CommandPrompt,
+			}, cmds())
 		},
 	)
 

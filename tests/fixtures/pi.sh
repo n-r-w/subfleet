@@ -145,7 +145,9 @@ if [ -n "$action" ]; then
                   transcript="$session_dir/fresh.jsonl"
                   printf '{"type":"session","version":3,"id":"%s","cwd":"%s","timestamp":"2099-01-01T00:00:00.000Z"}\n' "$native_id" "$PWD" > "$transcript" ;;
               esac
-              if [ "$action" = control-context ]; then
+              if [ "$native_state" = control-compacting ]; then
+                printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2,"isCompacting":true}}\n' "$id" "$native_id" "$transcript"
+              elif [ "$action" = control-context ]; then
                 printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2,"model":{"provider":"fixture","id":"fixture-model","contextWindow":100000}}}\n' "$id" "$native_id" "$transcript"
               else
                 printf '{"type":"response","command":"get_state","id":"%s","success":true,"data":{"sessionId":"%s","sessionFile":"%s","messageCount":2}}\n' "$id" "$native_id" "$transcript"

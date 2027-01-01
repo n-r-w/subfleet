@@ -28,10 +28,13 @@ const (
  VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 	// verifyOrchestrator checks the indexed verifier without exposing it.
-	verifyOrchestrator = `SELECT o.id,coalesce(root.id,''),root.archived_at_ms IS NOT NULL
- FROM orchestrators o LEFT JOIN task_owners own ON own.owner_id=o.id
- LEFT JOIN orchestrators root ON root.id=own.task_id AND root.managed_epoch IS NULL
- WHERE o.token_hash = ? AND o.parent_session_id IS ? AND o.managed_epoch IS NULL`
+	verifyOrchestrator = `WITH RECURSIVE matched(id) AS (
+ SELECT o.id FROM orchestrators o
+ WHERE o.token_hash = ? AND o.parent_session_id IS ? AND o.managed_epoch IS NULL
+ ), owner_seed(id) AS (SELECT id FROM matched), ` + taskroot.OwnerLineageCTE + `
+ SELECT matched.id,coalesce(root.id,''),root.archived_at_ms IS NOT NULL
+ FROM matched LEFT JOIN lineage l ON l.parent IS NULL
+ LEFT JOIN orchestrators root ON root.id=l.id AND root.managed_epoch IS NULL`
 
 	// AcceptedSession identifies a durable first acceptance independent of current status.
 	AcceptedSession = `turn_started_at_ms IS NOT NULL`

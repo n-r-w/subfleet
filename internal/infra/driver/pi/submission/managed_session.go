@@ -403,10 +403,7 @@ func (t *Transport) idle(ctx context.Context) (nativeState, error) {
 	if idleErr := state.checkIdle(t.managed.extension.ID); idleErr != nil {
 		return nativeState{}, idleErr
 	}
-	switch {
-	case state.Compacting:
-		return nativeState{}, errors.New("managed Pi session is compacting")
-	case state.Model.ID == "" || state.Model.Provider == "":
+	if state.Model.ID == "" || state.Model.Provider == "" {
 		return nativeState{}, errors.New("no Pi model selected")
 	}
 	// A model switch must not reuse the previous capacity when the new one is unknown.
