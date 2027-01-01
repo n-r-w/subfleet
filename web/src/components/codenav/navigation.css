@@ -31,6 +31,10 @@
   border-radius: 5px;
   padding: 5px 8px;
 }
+.sf-nav-picker input:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -1px;
+}
 .sf-nav-results {
   overflow: auto;
   overscroll-behavior: contain;
@@ -48,6 +52,7 @@
   top: 0;
   padding: 7px 12px 4px;
   background: var(--sf-surface);
+  color: var(--sf-text-muted);
   direction: rtl;
   text-align: left;
 }

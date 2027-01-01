@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createContext, type RefObject, useContext, useImperativeHandle, useState } from 'react';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import type { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import type { CodeNavigation, CodePosition } from './types';
@@ -10,6 +10,9 @@ interface Stop {
   /** Selection to restore when returning to this document. */
   position?: CodePosition;
 }
+
+/** The embedded inspection exposes its Back action to the shell's Escape cascade. */
+export const SymbolBack = createContext<RefObject<(() => void) | null> | null>(null);
 
 /** Keep transient symbol history separate from route and Markdown link history. */
 export function useCodeHistory() {
@@ -35,11 +38,13 @@ export function useCodeHistory() {
     if (current.token === previous?.token) restore();
     else confirmNavigation(restore);
   };
+  const action = previous ? back : null;
+  useImperativeHandle<typeof action, typeof action>(useContext(SymbolBack), () => action);
   return {
     token: current.token,
     navigationReveal: current.position,
     onJump,
-    back: previous ? back : undefined,
+    back: action ?? undefined,
   };
 }
 
@@ -48,11 +53,5 @@ export function codeRevision({
   dirty,
   state,
 }: ReturnType<typeof useDocumentBuffer>): CodeNavigation['revision'] {
-  return dirty
-    ? {
-        get content() {
-          return state.currentDoc.toString();
-        },
-      }
-    : { expected_hash: state.savedHash };
+  return dirty ? { content: state.currentDoc } : { expected_hash: state.savedHash };
 }

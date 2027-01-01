@@ -74,6 +74,7 @@ import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
+import { SymbolBack } from '../codenav/host';
 import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
 import { useTryCloseForegroundFind } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton } from '../find/FindTrigger';
@@ -942,30 +943,33 @@ function WorkbenchShell({
       }
     : undefined;
 
+  const symbolBack = useRef<(() => void) | null>(null);
   const inspection = (
-    <CenterInspectionStage
-      review={route}
-      taskId={id}
-      sessionId={sessionId}
-      gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
-      registeredBase={registeredBase}
-      onLoadedPath={reportPreviewPath}
-      browser={browserPreview}
-      diff={diff}
-      exposed={centerExposed}
-      focusExpanded={focusMode === 'center'}
-      canToggleFocus={canFocusCenter}
-      onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
-      hosted={
-        hosted && {
-          context: hosted,
-          drafts: reviewDrafts,
-          updateDraft: (key, update) =>
-            setReviewDrafts((previous) => new Map(previous).set(key, update(previous.get(key)))),
-          close: () => setHostedReview(undefined),
+    <SymbolBack.Provider value={symbolBack}>
+      <CenterInspectionStage
+        review={route}
+        taskId={id}
+        sessionId={sessionId}
+        gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
+        registeredBase={registeredBase}
+        onLoadedPath={reportPreviewPath}
+        browser={browserPreview}
+        diff={diff}
+        exposed={centerExposed}
+        focusExpanded={focusMode === 'center'}
+        canToggleFocus={canFocusCenter}
+        onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
+        hosted={
+          hosted && {
+            context: hosted,
+            drafts: reviewDrafts,
+            updateDraft: (key, update) =>
+              setReviewDrafts((previous) => new Map(previous).set(key, update(previous.get(key)))),
+            close: () => setHostedReview(undefined),
+          }
         }
-      }
-    />
+      />
+    </SymbolBack.Provider>
   );
 
   const closeFileBrowser = useRef(fileBrowser.close);
@@ -1097,6 +1101,7 @@ function WorkbenchShell({
     }
     if (focusMode === 'terminal') return;
     if (focusMode === 'center') setFocusMode('none');
+    else if (symbolBack.current) symbolBack.current();
     else if (inspectionKind === 'hosted') setHostedReview(undefined);
     else if (inspectionKind === 'link') confirmNavigation(() => route.back());
     else if (inspectionKind === 'browser') confirmNavigation(() => fileBrowser.back());

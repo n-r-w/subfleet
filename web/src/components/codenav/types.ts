@@ -1,3 +1,4 @@
+import type { Text } from '@codemirror/state';
 import type { components } from '../../api/schema.gen';
 import type { WorkspaceTarget } from '../../api/types';
 
@@ -23,7 +24,7 @@ export interface CodeNavigation {
   /** File path for local language detection. */
   path: string;
   /** Exact disk hash or current logical draft. */
-  revision: { expected_hash: string } | { content: string };
+  revision: { expected_hash: string } | { content: Text };
   /** Let the inspection host reveal, confirm or record a return location. */
   onJump: (destination: CodeLocation, origin: CodePosition) => void;
 }

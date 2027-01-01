@@ -315,11 +315,15 @@ export function navigateCode(
   body: CodeNavigationRequest,
   signal: AbortSignal,
 ) {
-  return requestJson<CodeNavigationResponse>(`${webUrl}/code/${operation}`, {
-    ...jsonBody(body),
-    signal,
-    cache: 'no-store',
-  });
+  return requestJson<CodeNavigationResponse>(
+    `${webUrl}/code/${operation}`,
+    {
+      ...jsonBody(body),
+      signal,
+      cache: 'no-store',
+    },
+    'review',
+  );
 }
 
 /** Grants a browser file to exactly one owner; host browsing is checkout-independent. */

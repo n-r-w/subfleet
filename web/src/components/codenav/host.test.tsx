@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import { browse, detail, page, StubEventSource, task } from '../../test/shell';
 import { BrowserFilePreview } from '../fileviewer/BrowserFilePreview';
 import { file } from '../fileviewer/FileViewer.testHelpers';
 import { FindShortcutProvider } from '../find/FindShortcutContext';
@@ -90,65 +91,85 @@ afterEach(() => {
 });
 
 /** Back restores the working comparison after inspecting a granted source. */
-it('binds a working diff to its checkout and returns from a read-only target', async () => {
-  // Arrange
-  vi.stubGlobal('innerWidth', 390);
-  const change = {
-    path: 'file.ts',
-    preview: 'text',
-    index: { status: '' },
-    worktree: { status: 'M' },
-  };
-  vi.stubGlobal('fetch', async (input: string) => {
-    const path = new URL(input, 'http://localhost').pathname;
-    if (path.endsWith('/changes'))
-      return Response.json({ root: '/repo', branch: 'main', files: [change], workspaces: [] });
-    if (path.endsWith('/diff'))
-      return Response.json({
-        file: change,
-        sections: [
-          {
-            section: 'unstaged',
-            kind: 'text',
-            editable: true,
-            old_content: '',
-            new_content: file.text,
-            content_hash: 'working',
-          },
-        ],
-      });
-    if (path.endsWith('/files/external'))
-      return Response.json({ ...file, ...destination, name: 'x.ts' });
-    return Response.json({});
-  });
-  window.history.replaceState({}, '', '/tasks/one/diff?root=/repo&diff=file.ts');
-  render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <App />
-    </ConfigProvider>,
-  );
-  // Act and assert
-  await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'), {
-    timeout: 5000,
-  });
-  expect(JSON.parse(screen.getByTestId('source').textContent ?? '')).toEqual({
-    target: { kind: 'task', taskId: 'one' },
-    root: '/repo',
-    path: 'file.ts',
-  });
-  fireEvent.click(screen.getByText('External'));
-  await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('external'));
-  expect(screen.getByTestId('position')).toHaveTextContent('2');
-  expect(screen.queryByText('Edit')).toBeNull();
-  expect(screen.getByLabelText('Read only')).toBeInTheDocument();
-  const show = screen.getByRole('button', { name: 'Show Changes' });
-  fireEvent.click(show);
-  expect(show.closest('[inert]')).not.toBeNull();
-  fireEvent.keyDown(window, { key: 'Escape' });
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'));
-  expect(screen.getByTestId('position')).toHaveTextContent('6');
-});
+it.each(['embedded', 'standalone'])(
+  'returns to the %s working diff from a read-only target',
+  async (mode) => {
+    // Arrange
+    if (mode === 'standalone') vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('EventSource', StubEventSource);
+    const change = {
+      path: 'file.ts',
+      preview: 'text',
+      index: { status: '' },
+      worktree: { status: 'M' },
+    };
+    vi.stubGlobal('fetch', async (input: string) => {
+      const path = new URL(input, 'http://localhost').pathname;
+      if (path.endsWith('/changes'))
+        return Response.json({ root: '/repo', branch: 'main', files: [change], workspaces: [] });
+      if (path.endsWith('/diff'))
+        return Response.json({
+          file: change,
+          sections: [
+            {
+              section: 'unstaged',
+              kind: 'text',
+              editable: true,
+              old_content: '',
+              new_content: file.text,
+              content_hash: 'working',
+            },
+          ],
+        });
+      if (path.endsWith('/files/external'))
+        return Response.json({ ...file, ...destination, name: 'x.ts' });
+      if (path.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (path.endsWith('/project-groups'))
+        return Response.json({ groups: [], ungrouped_count: 0, total_project_count: 0 });
+      if (path.endsWith('/orch-alpha'))
+        return Response.json({
+          ...detail,
+          task: { ...task, origin: 'registered', physical_cwd: '/repo' },
+        });
+      return Response.json(page);
+    });
+    if (mode === 'embedded')
+      browse('/tasks/orch-alpha?panel=changes&root=%2Frepo&diff=file.ts&layer=local');
+    else {
+      window.history.replaceState({}, '', '/tasks/orch-alpha/diff?root=/repo&diff=file.ts');
+      render(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App />
+        </ConfigProvider>,
+      );
+    }
+    // Act and assert
+    await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'), {
+      timeout: 5000,
+    });
+    expect(JSON.parse(screen.getByTestId('source').textContent ?? '')).toEqual({
+      target: { kind: 'task', taskId: 'orch-alpha' },
+      root: '/repo',
+      path: 'file.ts',
+    });
+    fireEvent.click(screen.getByText('External'));
+    await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('external'));
+    expect(screen.getByTestId('position')).toHaveTextContent('2');
+    expect(screen.queryByText('Edit')).toBeNull();
+    expect(screen.getByLabelText('Read only')).toBeInTheDocument();
+    if (mode === 'standalone') {
+      const show = screen.getByRole('button', { name: 'Show Changes' });
+      fireEvent.click(show);
+      expect(show.closest('[inert]')).not.toBeNull();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    } else fireEvent.keyDown(window, { key: 'Escape' });
+    // Assert
+    await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'));
+    expect(screen.getByTestId('position')).toHaveTextContent('6');
+  },
+);
 
 /** Files previews use the inspected grant, and Back protects a dirty jump destination. */
 it('returns through the original browser request only after discard', async () => {
@@ -222,5 +243,5 @@ it('keeps an empty draft through a same-file round trip and a cancelled exit', a
   expect(screen.getByTestId('position')).toHaveTextContent('6');
   fireEvent.click(screen.getByText('External'));
   fireEvent.click(await screen.findByText('Cancel'));
-  expect(screen.getByTestId('revision')).toHaveTextContent('{"content":""}');
+  expect(screen.getByTestId('revision')).toHaveTextContent('{"content":[""]}');
 });

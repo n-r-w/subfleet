@@ -132,12 +132,51 @@ describe('CodeSourceSurface', () => {
     request.mockRestore();
   });
 
+  // A stale precondition needs a new source; transient failures allow another attempt.
+  it.each([
+    [409, 'conflict', /reload the file/i],
+    [409, 'stale', /checkout/i],
+    [500, 'internal_error', /could not/i],
+  ] as const)('guides recovery for %s %s', async (status, code, message) => {
+    // Arrange
+    const handleRef = createRef<CodeSourceHandle>();
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code, error: 'failure' }, { status }));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <CodeSourceSurface
+        handleRef={handleRef}
+        editable
+        doc={Text.of(['foo()'])}
+        externalSyncVersion={0}
+        navigation={{
+          path: 'file.ts',
+          source: { token: 'src' },
+          revision: { expected_hash: 'hash' },
+          onJump: vi.fn(),
+        }}
+      />,
+    );
+    const view = handleRef.current?.getView();
+    if (!view) throw Error();
+    vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
+    // Act
+    fireEvent.click(view.contentDOM.firstElementChild as HTMLElement, { ctrlKey: true });
+    // Assert
+    expect(await screen.findByRole('dialog')).toHaveTextContent(message);
+    expect(!!screen.queryByRole('button', { name: 'Retry' })).toBe(status === 500);
+    request.mockRestore();
+    log.mockRestore();
+  });
+
   // References preserve selection and support keyboard choice after filtering grouped previews.
   it('opens references from the selection menu against the current draft', async () => {
     // Arrange
     const handleRef = createRef<CodeSourceHandle>();
     const onJump = vi.fn();
     const content = 'foo()';
+    const draft = Text.of([content]);
     const locations = ['one', 'two', 'three'].map((token, line) => ({
       token,
       line,
@@ -159,9 +198,14 @@ describe('CodeSourceSurface', () => {
         <CodeSourceSurface
           handleRef={handleRef}
           editable
-          doc={Text.of([content])}
+          doc={draft}
           externalSyncVersion={0}
-          navigation={{ path: 'file.ts', source: { token: 'src' }, revision: { content }, onJump }}
+          navigation={{
+            path: 'file.ts',
+            source: { token: 'src' },
+            revision: { content: draft },
+            onJump,
+          }}
         />
       </AntApp>,
     );

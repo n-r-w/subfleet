@@ -31,6 +31,7 @@ function identity(source: CodeNavigation['source']) {
 
 /** Human-readable recovery guidance for explicit lookups. */
 const errors = {
+  checkout: 'Checkout changed. Reselect the checkout before searching.',
   changed: 'File changed on disk. Reload the file before searching.',
   failure: 'Could not look up this symbol.',
 };
@@ -73,7 +74,14 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
     const { line, character } = hit.range;
     void navigateCode(
       operation,
-      { ...identity(nav.source), ...nav.revision, line, character },
+      {
+        ...identity(nav.source),
+        ...('content' in nav.revision
+          ? { content: nav.revision.content.toString() }
+          : nav.revision),
+        line,
+        character,
+      },
       controller.signal,
     ).then(
       (result) => {
@@ -94,7 +102,11 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
         setLookup({
           ...request,
           result:
-            error instanceof ApiError && error.status === 409 ? errors.changed : errors.failure,
+            error instanceof ApiError && error.status === 409
+              ? error.review?.code === 'stale'
+                ? errors.checkout
+                : errors.changed
+              : errors.failure,
         });
       },
     );
@@ -116,7 +128,11 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
         {...lookup}
         dismiss={dismiss}
         choose={(destination) => jump(lookup, destination)}
-        retry={() => start(lookup.view, lookup.hit, lookup.operation)}
+        retry={
+          lookup.result === errors.failure
+            ? () => start(lookup.view, lookup.hit, lookup.operation)
+            : undefined
+        }
       />
     ),
   };

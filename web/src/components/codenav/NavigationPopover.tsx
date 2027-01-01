@@ -1,4 +1,4 @@
-import { CloseOutlined } from '@ant-design/icons';
+import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Button } from 'antd';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -31,11 +31,15 @@ function preview(row: CodeLocation) {
   const start = row.preview_start ?? 0;
   const from = Math.max(0, row.character - start),
     to = row.end_character - start;
+  // Keep the separator outside the RTL clipping run so it stays beside the match.
+  const prefix = row.preview.slice(0, from);
+  const code = prefix.trimEnd();
   return (
     <span className="sf-nav-preview" title={row.preview}>
       <span dir="rtl">
-        <bdi>{row.preview.slice(0, from)}</bdi>
+        <bdi dir="ltr">{code}</bdi>
       </span>
+      <span>{prefix.slice(code.length)}</span>
       <mark>{row.preview.slice(from, to)}</mark>
       <span>{row.preview.slice(to)}</span>
     </span>
@@ -65,7 +69,7 @@ export function NavigationPopover({
   /** Cancel without changing location. */
   dismiss: () => void;
   /** Repeat the failed request. */
-  retry: () => void;
+  retry?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -200,8 +204,9 @@ export function NavigationPopover({
       )}
       {!rows.length && (
         <div className="sf-nav-message">
+          {!result && <LoadingOutlined spin />}
           {message}
-          {typeof result === 'string' && (
+          {retry && (
             <Button size="small" onClick={retry}>
               {labels.retry}
             </Button>
