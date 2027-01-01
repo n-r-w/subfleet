@@ -174,9 +174,11 @@ function standalone(markdown = false, deferred?: Promise<Response>) {
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <App>
-        <RouterProvider router={router} />
-      </App>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <RouterProvider router={router} />
+        </App>
+      </ConfigProvider>
     </QueryClientProvider>,
   );
   return { router, storage, lookup: () => lookup };
@@ -270,6 +272,9 @@ it('pushes standalone symbols, aborts on POP and closes to the origin', async ()
   vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 2, assoc: -1 });
   const jump = () =>
     fireEvent.click(view.contentDOM.firstElementChild as HTMLElement, { ctrlKey: true });
+  act(() => view.dispatch({ selection: { anchor: 9 } }));
+  view.scrollDOM.scrollTop = 3200;
+  view.scrollDOM.scrollLeft = 40;
   // Act
   jump();
   await screen.findByRole('button', { name: 'Back' });
@@ -282,14 +287,39 @@ it('pushes standalone symbols, aborts on POP and closes to the origin', async ()
   expect(router.state.location.state.nav.visitId).not.toBe('first');
   fireEvent.keyDown(document.body, { key: 'Escape' });
   await waitFor(() => expect(router.state.location.state.nav.visitId).toBe('first'));
+  expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 5 });
+  // Simulate CodeMirror adjusting its estimated line heights before the next measure.
+  view.scrollDOM.scrollTop = 4756;
+  view.scrollDOM.scrollLeft = 0;
+  await waitFor(() => expect(view.scrollDOM.scrollTop).toBe(3200));
+  expect(view.scrollDOM.scrollLeft).toBe(40);
   await act(() => router.navigate(1));
   jump();
   expect(lookup()?.aborted).toBe(false);
   await act(() => router.navigate(-1));
   // Assert
   await waitFor(() => expect(lookup()?.aborted).toBe(true));
+  // A manual scroll wins over pending measurements.
+  fireEvent.wheel(view.scrollDOM);
+  view.scrollDOM.scrollTop = 200;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(view.scrollDOM.scrollTop).toBe(200);
   // Act
   await act(() => router.navigate(1));
+  act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '!' } }));
+  jump();
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // An ordinary departure after a cancelled jump must capture the moved caret.
+  act(() =>
+    view.dispatch({
+      changes: { from: view.state.doc.length - 1, to: view.state.doc.length },
+      selection: { anchor: 9 },
+    }),
+  );
+  await act(() => router.navigate(-1));
+  await act(() => router.navigate(1));
+  expect(view.state.selection.main).toMatchObject({ anchor: 9, head: 9 });
   jump();
   const close = await screen.findByRole('button', { name: 'Close' });
   // Assert

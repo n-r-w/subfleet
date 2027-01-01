@@ -15,11 +15,13 @@ import { DirtyGuardProvider, useDirtyGuard, useDirtyGuardRegistration } from './
 
 /** Minimal harness exposing guard registration and a guarded navigation trigger. */
 function GuardHarness({
+  label = 'main.go',
   initialDirty,
   onSave,
   onDiscard,
   onNavigate,
 }: {
+  label?: string;
   initialDirty: boolean;
   onSave: () => Promise<boolean>;
   onDiscard: () => void;
@@ -44,7 +46,7 @@ function GuardHarness({
         dirtyRef.current = false;
         setDirty(false);
       },
-      label: 'main.go',
+      label,
     },
     dirty,
   );
@@ -126,6 +128,28 @@ function DirtyFilePage({
 }
 
 describe('DirtyGuardContext', () => {
+  // Each endangered draft is independently readable.
+  it('lists every named draft in the confirmation', async () => {
+    // Arrange
+    const props = { initialDirty: true, onSave: vi.fn(), onDiscard: vi.fn(), onNavigate: vi.fn() };
+    render(
+      <AntApp>
+        <DirtyGuardProvider>
+          <GuardHarness {...props} />
+          <GuardHarness {...props} label="other.ts" />
+        </DirtyGuardProvider>
+      </AntApp>,
+    );
+    // Act
+    const [leave] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leave) throw Error('Missing leave action');
+    fireEvent.click(leave);
+    // Assert
+    expect((await screen.findAllByRole('listitem')).map((item) => item.textContent)).toEqual([
+      'main.go',
+      'other.ts',
+    ]);
+  });
   // Clean buffers run navigation synchronously without opening a confirmation modal.
   it('proceeds immediately without prompting when the active editor is clean', () => {
     // Arrange a clean registered editor.

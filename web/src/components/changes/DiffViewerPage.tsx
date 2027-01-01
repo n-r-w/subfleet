@@ -173,6 +173,11 @@ function StandaloneDiff({
   const [search, setSearch] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
   const [collapsed, setCollapsed] = useState(narrow);
+  const previousVisit = useRef(history.visitId);
+  useLayoutEffect(() => {
+    if (narrow && previousVisit.current !== history.visitId) setCollapsed(true);
+    previousVisit.current = history.visitId;
+  }, [history.visitId, narrow]);
   const toggle = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const overlayInvokerRef = useRef<HTMLElement | null>(null);
@@ -252,7 +257,6 @@ function StandaloneDiff({
       if (narrow) setCollapsed(true);
       return;
     }
-    if (narrow) setCollapsed(true);
     void navigate(buildDiffRoute(target, next), { state: history.buildPushState() });
   };
   const changesToggle = !checkout.isError && (
@@ -290,7 +294,7 @@ function StandaloneDiff({
                 <LazyInspection
                   {...host}
                   {...grant}
-                  revokedToken={revokedToken}
+                  revokedToken={checkout.removed ? grant.token : revokedToken}
                   registeredBase={baseDir}
                   presentation="standalone"
                   onNavigateFile={(next) => {

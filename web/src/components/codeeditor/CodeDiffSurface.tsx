@@ -461,9 +461,11 @@ export function CodeDiffSurface({
         if (selection) {
           const anchor = Math.min(selection.anchor, doc.length);
           const head = Math.min(selection.head, doc.length);
-          for (const pos of [anchor, head]) {
-            const fold = findCoveringFold(view, pos);
-            if (fold) open(fold.from);
+          if (range) {
+            for (const pos of [anchor, head]) {
+              const fold = findCoveringFold(view, pos);
+              if (fold) open(fold.from);
+            }
           }
           view.dispatch({ selection: { anchor, head } });
         }

@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   buildTrailEntry,
   buildWorkbenchSearch,
+  createVisitId,
   hydrateTrail,
   navigationDocumentKey,
   parseWorkbenchInspection,
@@ -23,6 +24,25 @@ function trail(...urls: string[]) {
   const entries = urls.map((url, i) => buildTrailEntry(loc(url), String(i)));
   return { entries, cursor: entries.length - 1 };
 }
+// LAN tabs retain independent visits without secure-context APIs.
+it('restores a plain HTTP trail without randomUUID', () => {
+  // Arrange
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  try {
+    // Act
+    const first = buildTrailEntry(loc(a), createVisitId());
+    const second = buildTrailEntry(loc(b), createVisitId());
+    const entries = [first, second];
+    const restored = hydrateTrail(JSON.stringify({ entries, cursor: 1 }), second, {
+      currentIndex: 1,
+    });
+    // Assert
+    expect(first.visitId).not.toBe(second.visitId);
+    expect(restored).toEqual({ entries, cursor: 1 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 // Display hints must not rotate editors; actual checkout and document changes must.
 it('keys rendered inspections independently of preferences', () => {
   expect(key(a)).toBe(key(`${a}&panel=files&tab=settings#L2`));
@@ -145,7 +165,20 @@ it('distinguishes same-file, granted and cold diff drills', () => {
   const anchors = (...urls: string[]) => resolveStandaloneDiffAnchors(trail(...urls), {});
   // Act and assert
   expect(anchors(other, diff).canBack).toBe(false);
-  expect(anchors(other, diff, diff, c)).toMatchObject({ canBack: true, closePopOffset: 2 });
+  const jump = trail(other, diff, diff, c);
+  const { pathname, search } = loc(diff);
+  const target = { pathname, search, state: { nav: { visitId: '2', reveal: { kind: 'symbol' } } } };
+  jump.entries[2] = buildTrailEntry(target, '2');
+  expect(resolveStandaloneDiffAnchors(jump, {})).toMatchObject({
+    canBack: true,
+    closePopOffset: 2,
+  });
+  expect(anchors(diff, c, d, diff)).toEqual({
+    canBack: false,
+    closePopOffset: null,
+    coldGrantStrip: false,
+    coldGrantClose: false,
+  });
   expect(anchors(c)).toEqual({
     canBack: true,
     coldGrantStrip: true,

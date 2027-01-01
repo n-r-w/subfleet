@@ -116,7 +116,7 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
           `${parent}?panel=files&worktree=w`,
           {
             pathname: parent,
-            search: '?panel=files&worktree=w&file=a.md&source=4&slot=1&arg=path',
+            search: '?panel=files&worktree=w&file=docs%2FREADME.md&source=4&slot=1&arg=path',
           },
         ],
       },
@@ -135,9 +135,21 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
   expect(result.current.review).toMatchObject({
     panel: 'terminal',
     worktree: 'w',
-    files: ['a.md'],
+    files: ['docs/README.md'],
   });
   expect(result.current.review.query.get('arg')).toBe('path');
+
+  // Act and assert: identical spellings resolve relative to different directories.
+  act(() =>
+    result.current.review.nestedFile({
+      sameDocument: false,
+      rawTarget: 'docs/README.md',
+      token: 'child',
+    }),
+  );
+  expect(result.current.review.files).toEqual(['docs/README.md', 'docs/README.md']);
+  act(() => void result.current.navigate(-1));
+  expect(result.current.review.files).toEqual(['docs/README.md']);
 
   // Act and assert: each comparison has its own visit.
   act(() => result.current.review.diff('/repo', 'a.ts'));

@@ -234,7 +234,6 @@ function createReviewRoute(
   }
   function nestedFile({ sameDocument, rawTarget, token, lineStart, lineEnd }: FileLinkTarget) {
     if (!sameDocument && inspection?.kind === 'link' && rawTarget) {
-      if (files.at(-1) === rawTarget) return;
       visit(
         pathname,
         buildWorkbenchSearch(search, { ...inspection, files: [...files, rawTarget] }),

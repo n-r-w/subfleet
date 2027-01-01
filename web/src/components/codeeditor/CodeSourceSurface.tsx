@@ -107,6 +107,62 @@ function selectLocator(view: EditorView, range: LineRange) {
   });
 }
 
+/** Ignore stale origins rather than selecting unrelated text in a changed file. */
+function symbolSelection(doc: Text, range: CodePosition) {
+  const offset = (line: number, column: number) => {
+    if (line < 0 || line >= doc.lines) return;
+    const row = doc.line(line + 1);
+    if (column >= 0 && column <= row.length) return row.from + column;
+  };
+  const anchor = offset(range.line, range.character);
+  const head = offset(range.end_line, range.end_character);
+  return anchor !== undefined && head !== undefined && anchor < head ? { anchor, head } : undefined;
+}
+
+/** Correct initial geometry drift once, then allow one more measurement of newly visible lines. */
+function restoreViewport(
+  view: EditorView,
+  { scrollTop, scrollLeft }: SourcePosition,
+  isCurrent: () => boolean,
+) {
+  const scroll = view.scrollDOM;
+  const apply = () => {
+    scroll.scrollTop = scrollTop;
+    scroll.scrollLeft = scrollLeft;
+  };
+  apply();
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart']) {
+    scroll.addEventListener(event, stop, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
+  }
+  const measure = (retry: boolean) => {
+    view.requestMeasure({
+      read: () => undefined,
+      // CodeMirror adjusts its own scroll anchor after measure writes.
+      write: () =>
+        requestAnimationFrame(() => {
+          if (
+            controller.signal.aborted ||
+            !isCurrent() ||
+            (scroll.scrollTop === scrollTop && scroll.scrollLeft === scrollLeft)
+          ) {
+            stop();
+            return;
+          }
+          apply();
+          if (retry) measure(false);
+          else stop();
+        }),
+    });
+  };
+  measure(true);
+}
+
 /** Virtualized CodeMirror 6 source viewer/editor with line selection, context menu, and extensions. */
 export function CodeSourceSurface({
   navigation,
@@ -336,29 +392,19 @@ export function CodeSourceSurface({
     )
       return;
     if (savedPosition) {
-      const { selection, originRange, scrollTop, scrollLeft } = savedPosition;
+      const { selection, originRange } = savedPosition;
+      const symbol = originRange && symbolSelection(view.state.doc, originRange);
       const clamp = (n: number) => Math.max(0, Math.min(view.state.doc.length, n));
-      if (selection)
+      if (symbol) view.dispatch({ selection: symbol });
+      else if (selection)
         view.dispatch({
           selection: { anchor: clamp(selection.anchor), head: clamp(selection.head) },
         });
-      else if (originRange) selectSymbol(view, originRange, () => {});
-      const scroll = view.scrollDOM;
-      scroll.scrollTop = scrollTop;
-      scroll.scrollLeft = scrollLeft;
-      const top = scroll.scrollTop,
-        left = scroll.scrollLeft;
-      // Retry only browser-clamped offsets, never a later manual scroll.
-      if (top !== scrollTop || left !== scrollLeft)
-        view.requestMeasure({
-          read: () => scroll.scrollTop === top && scroll.scrollLeft === left,
-          write: (unchanged) => {
-            if (unchanged && applied.current?.visitId === visitId) {
-              scroll.scrollTop = scrollTop;
-              scroll.scrollLeft = scrollLeft;
-            }
-          },
-        });
+      restoreViewport(
+        view,
+        savedPosition,
+        () => viewRef.current === view && applied.current?.visitId === visitId,
+      );
     } else if (navigationReveal) {
       selectSymbol(view, navigationReveal, (from, to) => revealCodeRange(view, from, to));
     } else if (lineStart && lineStart > 0) {

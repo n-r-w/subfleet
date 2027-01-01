@@ -1,4 +1,5 @@
 import { type DiffSelection, parseDiffSelection, workbenchDiffSelection } from './diffRoute';
+import { randomId } from './workbenchJournal';
 /** Plain 4-coordinate symbol range (decoupled from CodeLocation API payload). */
 export interface PlainCodeRange {
   /** Starting line. */
@@ -26,7 +27,7 @@ export interface NavHistoryState {
 
 /** Allocate a unique history identity independent of router replacement keys. */
 export function createVisitId() {
-  return crypto.randomUUID();
+  return randomId();
 }
 
 /** Only tagged visits participate in ancestry. */
@@ -44,7 +45,8 @@ export function readNavState(state: unknown): NavHistoryState | undefined {
 }
 
 /** URL fields shared by the browser and the router. */
-type RouteLocation = Pick<Location, 'pathname' | 'search'> & Partial<Pick<Location, 'hash'>>;
+type RouteLocation = Pick<Location, 'pathname' | 'search'> &
+  Partial<Pick<Location, 'hash'>> & { /** Router-owned visit metadata. */ state?: unknown };
 
 /** Mutually exclusive center-stage destinations. */
 export type WorkbenchInspection =
@@ -197,12 +199,17 @@ export interface TrailEntry {
   isInspection: boolean;
   /** True when a standalone diff route is displaying a symbol-jumped granted file (?grant=...). */
   isStandaloneGrant: boolean;
+  /** A symbol jump within the comparison rather than an explicit file selection. */
+  isSameDocJump?: boolean;
   /** Normalized comparison key on standalone diff routes (excluding grant). */
   standaloneDiffKey?: string;
 }
 
 /** Project the current route to just the facts needed for traversal. */
-export function buildTrailEntry({ pathname, search }: RouteLocation, visitId: string): TrailEntry {
+export function buildTrailEntry(
+  { pathname, search, state }: RouteLocation,
+  visitId: string,
+): TrailEntry {
   const p = new URLSearchParams(search);
   const routeKind = pathname.startsWith('/files/')
     ? 'standalone-file'
@@ -210,6 +217,7 @@ export function buildTrailEntry({ pathname, search }: RouteLocation, visitId: st
       ? 'standalone-diff'
       : 'workbench';
   const owner = ownerKey(pathname, p);
+  const isStandaloneGrant = routeKind === 'standalone-diff' && !!p.get('grant');
   const taskKey = routeKind === 'workbench' ? taskBase.exec(pathname)?.[0] : undefined;
   const isInspection =
     routeKind === 'workbench' && !!parseWorkbenchInspection({ pathname, search });
@@ -223,7 +231,11 @@ export function buildTrailEntry({ pathname, search }: RouteLocation, visitId: st
       !isInspection &&
       (pathname.startsWith('/sessions/') ||
         !!(taskKey && /^\/(?:sessions\/)?[^/]+\/?$/.test(pathname.slice(taskKey.length)))),
-    isStandaloneGrant: routeKind === 'standalone-diff' && !!p.get('grant'),
+    isStandaloneGrant,
+    isSameDocJump:
+      routeKind === 'standalone-diff' &&
+      !isStandaloneGrant &&
+      readNavState(state)?.reveal !== undefined,
     standaloneDiffKey:
       routeKind === 'standalone-diff' ? comparisonKey(owner, parseDiffSelection(p)) : undefined,
   };
@@ -436,6 +448,7 @@ export function resolveStandaloneDiffAnchors(
     if (!entry.isStandaloneGrant) {
       if (entry.standaloneDiffKey !== visits[0]?.standaloneDiffKey) break;
       origin = run;
+      if (!entry.isSameDocJump) break;
     }
     run++;
   }

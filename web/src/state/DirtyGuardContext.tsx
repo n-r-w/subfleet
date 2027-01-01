@@ -151,7 +151,15 @@ function DirtyGuardFooter({
   }
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        gap: 8,
+        marginTop: 16,
+      }}
+    >
       <Button size="small" disabled={saving} onClick={() => onDone(false)}>
         {guardLabels.cancel}
       </Button>
@@ -238,11 +246,28 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
       }
       const labels = handlers
         .map((handler) => handler.label)
-        .filter(Boolean)
-        .join(', ');
+        .filter((label): label is string => !!label);
+      const [first] = labels;
       const instance = modal.confirm({
         title: guardLabels.title,
-        content: labels ? guardLabels.bodyNamed(labels) : guardLabels.bodyDefault,
+        content: (
+          <div style={{ overflowWrap: 'anywhere' }}>
+            {labels.length > 1 ? (
+              <>
+                {guardLabels.bodyDefault}
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                  {labels.map((label) => (
+                    <li key={label}>{label}</li>
+                  ))}
+                </ul>
+              </>
+            ) : first ? (
+              guardLabels.bodyNamed(first)
+            ) : (
+              guardLabels.bodyDefault
+            )}
+          </div>
+        ),
         closable: true,
         keyboard: true,
         mask: { closable: false },

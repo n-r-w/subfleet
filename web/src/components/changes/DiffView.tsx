@@ -1237,8 +1237,16 @@ function SelectedDiff({
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
     (onClose ? diffHeaderCloseWidth : 0) +
     (changesToggle ? diffHeaderChangesToggleWidth : 0);
-  const overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
+  let overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
   const effectiveCompactSave = compactSave || (dirty && overflowKeys.size > 0);
+  // Reclaim the Save label before moving lower-priority utilities into the menu.
+  if (effectiveCompactSave && !compactSave) {
+    overflowKeys = selectOverflowActions(
+      paneWidth,
+      reservedHeaderWidth - saveReserveWidth + DIRTY_ACTION_WIDTHS.saveCompact,
+      priorityActions,
+    );
+  }
   const extraDiscardLabelWidth = DIRTY_ACTION_WIDTHS.discardFull - ICON_ACTION_WIDTH;
   const showFullDiscard =
     dirty &&

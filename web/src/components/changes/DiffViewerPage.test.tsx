@@ -27,6 +27,14 @@ function drill(cold = false, destinations = ['B', 'C', 'D']) {
       demand = JSON.parse(String(init?.body)) as MonitorDemand;
       return Response.json({ revision: demand.revision }, { status: 202 });
     }
+    if (url.pathname.endsWith('/checkout-observation'))
+      return Response.json({
+        id: 'selected',
+        path: '/repo',
+        branch: 'main',
+        is_linked: true,
+        removed: false,
+      });
     if (url.pathname.endsWith('/changes')) return Response.json({ root: '/repo', files });
     if (url.pathname.endsWith('/diff'))
       return Response.json({
@@ -72,7 +80,11 @@ function drill(cold = false, destinations = ['B', 'C', 'D']) {
     '',
     `/tasks/task/diff?root=%2Frepo&diff=${cold ? 'b.ts&grant=C#L1' : 'a.ts'}`,
   );
-  render(<App />);
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App />
+    </ConfigProvider>,
+  );
   return () => demand;
 }
 
@@ -126,6 +138,8 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /b\.ts/ }));
   await screen.findByText('2/2');
   expect(location.search).not.toContain('grant=');
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
 });
 
 // A narrow comparison keeps lifecycle controls and the live buffer across repeated symbols.
@@ -158,8 +172,44 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
   expect(working.state.selection.main).toMatchObject({ anchor: 0, head: 5 });
 });
 
+// A blocked selection retains the narrow drawer; a committed POP dismisses it.
+it('dismisses the Changes drawer only after a committed visit', async () => {
+  // Arrange
+  vi.stubGlobal('innerWidth', 400);
+  stubElementWidth('sf-diff', 360);
+  drill();
+  await screen.findByText('1/2');
+  fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+  await screen.findByText('2/2');
+  const view = await waitFor(() => {
+    const node = document.querySelector<HTMLElement>('.cm-content[contenteditable=true]');
+    const editor = node && EditorView.findFromDOM(node);
+    if (!editor?.state.doc.length) throw Error('Missing editor');
+    return editor;
+  });
+  act(() => view.dispatch({ changes: { from: 0, insert: 'draft' } }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show Changes' }));
+  // Act
+  fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /a\.ts/ }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+  );
+  // Assert
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('complementary')).toBeVisible();
+  // Act
+  window.history.back();
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }),
+  );
+  // Assert
+  await screen.findByText('1/2');
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Show Changes' })).toBeVisible();
+});
+
 // Revocation leaves navigation available even when no underlying comparison visit exists.
-it.each(['monitor_removed', 'grant_invalid'])(
+it.each(['monitor_removed', 'checkout', 'grant_invalid'])(
   'keeps cold drill navigation after %s',
   async (reason) => {
     // Arrange
@@ -176,17 +226,28 @@ it.each(['monitor_removed', 'grant_invalid'])(
     await waitFor(() => expect(interest()).toBeDefined());
     // Act
     await act(async () =>
-      reason === 'monitor_removed'
-        ? stream?.emitEvent(reason, { items: [{ kind: 'task', task_id: 'task' }] })
-        : stream?.emitEvent('monitor_update', {
-            revision: demand()?.revision,
-            items: [{ key: interest()?.key, state: 'unavailable', reason, dirty: true }],
-          }),
+      reason === 'checkout'
+        ? stream?.emitEvent('monitor_removed', {
+            items: [{ kind: 'checkout', worktree_id: 'selected' }],
+          })
+        : reason === 'monitor_removed'
+          ? stream?.emitEvent(reason, { items: [{ kind: 'task', task_id: 'task' }] })
+          : stream?.emitEvent('monitor_update', {
+              revision: demand()?.revision,
+              items: [{ key: interest()?.key, state: 'unavailable', reason, dirty: true }],
+            }),
     );
     // Assert
     await waitFor(() => expect(screen.queryByText('D.ts')).toBeNull());
     expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
     const close = screen.getByRole('button', { name: 'Close' });
+    if (reason === 'checkout') {
+      expect(document.querySelector('.cm-editor')).toBeNull();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(location.search).toContain('grant=C'));
+      return;
+    }
     if (reason === 'monitor_removed') fireEvent.click(close);
     else {
       fireEvent.keyDown(document.body, { key: 'Escape' });
