@@ -684,9 +684,9 @@ function SelectedDiff({
 
   // When undo or Discard returns to clean after an unresolved conflict/vanished divergence, sync with disk.
   useEffect(() => {
-    if (lost || buffer.dirty || !buffer.state.diskDiverged) return;
+    if (lost || buffer.dirty || buffer.state.saving || !buffer.state.diskDiverged) return;
     void refreshDiff();
-  }, [lost, buffer.dirty, buffer.state.diskDiverged, refreshDiff]);
+  }, [lost, buffer.dirty, buffer.state.saving, buffer.state.diskDiverged, refreshDiff]);
 
   const handleSave = useCallback(
     async (overrideExpectedHash?: string): Promise<boolean> => {

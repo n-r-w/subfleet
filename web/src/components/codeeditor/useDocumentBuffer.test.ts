@@ -360,4 +360,45 @@ describe('useDocumentBuffer', () => {
     expect(result.current.dirty).toBe(false);
     expect(result.current.state.savedHash).toBe('h2');
   });
+
+  // A live disk snapshot arriving after Undo during an in-flight save must not erase Undo or clear saving.
+  it('retains Undo and saving state when a changed disk snapshot arrives before save acknowledgement', async () => {
+    // Arrange: edit A -> B, start a deferred save, then undo back to A while PUT is still pending.
+    const { result } = renderHook(() => useDocumentBuffer('A', 'h1'));
+    act(() => result.current.applyDocChange(Text.of(['B'])));
+    let resolveSave!: (value: { contentHash: string }) => void;
+    const saveFn = vi.fn(
+      () =>
+        new Promise<{ contentHash: string }>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    let savePromise!: Promise<boolean>;
+    act(() => {
+      savePromise = result.current.submitSave(saveFn);
+    });
+    act(() => result.current.applyDocChange(Text.of(['A'])));
+
+    // Act: a monitor refresh reads the newly written B before the PUT response settles.
+    let outcome = '';
+    act(() => {
+      outcome = result.current.reconcileDiskSnapshot('B', 'h2');
+    });
+
+    // Assert: Undo (A) and saving state survive the monitor refresh instead of resetting to B.
+    expect(outcome).toBe('dirty-conflict');
+    expect(result.current.state.currentDoc.toString()).toBe('A');
+    expect(result.current.state.saving).toBe(true);
+    expect(result.current.isSaving()).toBe(true);
+
+    // Act: acknowledge the PUT and assert A stays dirty against the newly saved baseline B.
+    await act(async () => {
+      resolveSave({ contentHash: 'h2' });
+      expect(await savePromise).toBe(true);
+    });
+    expect(result.current.state.currentDoc.toString()).toBe('A');
+    expect(result.current.state.savedDoc.toString()).toBe('B');
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.isSaving()).toBe(false);
+  });
 });

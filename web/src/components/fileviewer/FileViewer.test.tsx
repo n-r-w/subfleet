@@ -1671,6 +1671,7 @@ it('omits the Find trigger for non-textual image previews', async () => {
 it('joins an in-flight FileViewer save on navigation without offering Discard or allowing Undo escape', async () => {
   // Arrange a writable file inside a data router with DirtyGuardProvider and deferred PUT responses.
   let putCount = 0;
+  let diskSnapshot = file;
   let pendingSave = pendingResponse();
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -1679,7 +1680,7 @@ it('joins an in-flight FileViewer save on navigation without offering Discard or
       return pendingSave.promise;
     }
     if (url.includes(`/api/v1/web/files/${file.token}/blame`)) return Response.json(attribution);
-    if (url.includes(`/api/v1/web/files/${file.token}`)) return Response.json(file);
+    if (url.includes(`/api/v1/web/files/${file.token}`)) return Response.json(diskSnapshot);
     return Response.json({ status: 'available' });
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1728,17 +1729,29 @@ it('joins an in-flight FileViewer save on navigation without offering Discard or
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(putCount).toBe(1);
 
+  // Act: simulate a live refresh observing the written disk bytes before the PUT response finishes.
+  diskSnapshot = { ...file, text: 'const x = 99;', content_hash: 'saved-hash-99' };
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['file', file.token] });
+  });
+
+  // Assert the undone text and beforeunload protection both survive the intermediate disk refresh.
+  expect(screen.getByRole('textbox')).toHaveTextContent(file.text ?? '');
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
   // Act: acknowledge the PUT; the undone local text now differs from disk so departure must stay canceled.
   await act(async () => {
-    pendingSave.resolve(
-      Response.json({ ...file, text: 'const x = 99;', content_hash: 'saved-hash-99' }),
-    );
+    pendingSave.resolve(Response.json(diskSnapshot));
   });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  expect(screen.getByRole('textbox')).toHaveTextContent(file.text ?? '');
   expect(router.state.location.pathname).toBe(`/files/${file.token}`);
 
   // Act: save the undone text, navigate while in flight, then settle cleanly.
   pendingSave = pendingResponse();
+  diskSnapshot = { ...file, text: file.text, content_hash: 'saved-hash-restored' };
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(putCount).toBe(2));
   await act(async () => {
@@ -1747,9 +1760,7 @@ it('joins an in-flight FileViewer save on navigation without offering Discard or
   expect(router.state.location.pathname).toBe(`/files/${file.token}`);
   expect(screen.queryByRole('dialog')).toBeNull();
   await act(async () => {
-    pendingSave.resolve(
-      Response.json({ ...file, text: file.text, content_hash: 'saved-hash-restored' }),
-    );
+    pendingSave.resolve(Response.json(diskSnapshot));
   });
 
   // Assert navigation proceeds to /other on settlement without sending a duplicate PUT.

@@ -257,7 +257,7 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
         }
         return 'unchanged';
       }
-      if (!current.currentDoc.eq(current.savedDoc)) {
+      if (pendingSaveRef.current || !current.currentDoc.eq(current.savedDoc)) {
         commit((previous) => ({
           ...previous,
           externalNotice: 'changed',

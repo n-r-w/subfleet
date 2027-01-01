@@ -386,14 +386,14 @@ export function FileViewer({
 
   // When undo or Discard returns to clean after an unresolved conflict/removal/replacement, sync with disk.
   useEffect(() => {
-    if (buffer.dirty || !buffer.state.diskDiverged) return;
+    if (buffer.dirty || buffer.state.saving || !buffer.state.diskDiverged) return;
     if (rawInspected && !showsSource(rawInspected.preview_kind, 'raw')) {
       loadedFileKeyRef.current = undefined;
       setAdmittedSourceFile(undefined);
       return;
     }
     void refetch({ cancelRefetch: false });
-  }, [buffer.dirty, buffer.state.diskDiverged, rawInspected, refetch]);
+  }, [buffer.dirty, buffer.state.saving, buffer.state.diskDiverged, rawInspected, refetch]);
 
   const [sourceMounted, setSourceMounted] = useState(mode === 'raw');
   if (!sourceMounted && (mode === 'raw' || buffer.dirty)) setSourceMounted(true);
