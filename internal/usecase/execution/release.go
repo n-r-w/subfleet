@@ -88,7 +88,7 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 	// Loss anywhere in the retiring generation's observations is known before replay can settle a turn.
 	request.consumeOnCommit = request.canConsumeDelivery(a.stoppedBy, storageFault) &&
 		result.err == nil && result.closeErr == nil && !slices.ContainsFunc(observations, func(ev DriverEvent) bool {
-		return ev.HandleEpoch == current && ev.IsHandleLoss()
+		return ev.HandleEpoch == current && ev.isHandleLoss()
 	})
 	var drainErr error
 	if storageFault == nil {
@@ -155,7 +155,7 @@ func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEve
 	for i := range events {
 		ev := &events[i]
 		if ev.HandleEpoch != epoch || !a.isStopObservation(*ev) ||
-			(ev.IsHandleLoss() && sameLoss(a.release.loss, ev.Cause)) {
+			(ev.isHandleLoss() && sameLoss(a.release.loss, ev.Cause)) {
 			continue
 		}
 		if err := a.applyCurrent(ctx, *ev); err != nil {

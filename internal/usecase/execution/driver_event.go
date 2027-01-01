@@ -81,36 +81,36 @@ type DriverEvent struct {
 	Cause       error                           // Underlying error for rejections, exits, or lost streams.
 }
 
-// Acknowledge resolves a publisher barrier when present.
-func (ev DriverEvent) Acknowledge(err error) {
+// acknowledge resolves a publisher barrier when present.
+func (ev DriverEvent) acknowledge(err error) {
 	if ev.Ack != nil {
 		ev.Ack <- err
 	}
 }
 
-// IsHandleLoss identifies loss of the runtime or observation stream.
-func (ev DriverEvent) IsHandleLoss() bool {
+// isHandleLoss identifies loss of the runtime or observation stream.
+func (ev DriverEvent) isHandleLoss() bool {
 	return ev.Kind == ProcessExit || ev.Kind == ObservationLost
 }
 
-// IsTelemetry identifies handle usage observations.
-func (ev DriverEvent) IsTelemetry() bool {
+// isTelemetry identifies handle usage observations.
+func (ev DriverEvent) isTelemetry() bool {
 	return ev.Kind == ContextUsageUpdated || ev.Kind == SessionUsageUpdated
 }
 
-// IsInputBarrier identifies an imminent input write.
-func (ev DriverEvent) IsInputBarrier() bool {
+// isInputBarrier identifies an imminent input write.
+func (ev DriverEvent) isInputBarrier() bool {
 	return ev.Kind == InputSent || ev.Kind == GuidedInputSent
 }
 
-// IsSetupBarrier identifies launch and binding barriers.
-func (ev DriverEvent) IsSetupBarrier() bool {
+// isSetupBarrier identifies launch and binding barriers.
+func (ev DriverEvent) isSetupBarrier() bool {
 	return ev.Kind == PrepareEffect || ev.Kind == LaunchBound || ev.Kind == BackendSessionBound
 }
 
-// IsCommonDrainObservation identifies observations replayed by both actors during Stop.
-func (ev DriverEvent) IsCommonDrainObservation() bool {
-	return ev.Kind == Output || ev.IsTelemetry() || ev.Kind == TurnSettled
+// isCommonDrainObservation identifies observations replayed by both actors during Stop.
+func (ev DriverEvent) isCommonDrainObservation() bool {
+	return ev.Kind == Output || ev.isTelemetry() || ev.Kind == TurnSettled
 }
 
 // NewBarrierEvent constructs an ordered authorization or durability barrier.

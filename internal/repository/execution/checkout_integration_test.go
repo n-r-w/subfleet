@@ -167,14 +167,16 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	)
 	require.False(t, explicit)
 
-	// Arrange a ready checkout, then admit the launch and verify its persisted binding.
+	// Arrange a ready checkout.
 	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='ready' WHERE id='wt'")
 	require.NoError(t, err)
+	// Act and assert fresh admission returns the committed conversation.
 	created, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
 	require.NoError(t, err)
 	require.False(t, created.Replayed)
 	require.Equal(t, created.Receipt.TaskID, created.State.ID)
 	require.Equal(t, int64(1), created.State.Version.Revision)
+	// Act and assert replay returns only the receipt and preserves the checkout binding.
 	again, err := repo.ReserveChat(ctx, creation, reservation, "unused")
 	require.NoError(t, err)
 	require.True(t, again.Replayed)

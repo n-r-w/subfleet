@@ -359,6 +359,7 @@ type SessionSource interface {
 	BackgroundProgress(owner string, epoch, attemptID int64) mo.Option[chat.BackgroundProgress]
 	// StartupStatus returns ephemeral startup progress only when the owner and handle epoch match.
 	StartupStatus(owner string, epoch int64) mo.Option[string]
+	// ChatFaults returns live storage failures keyed by managed task ID.
 	ChatFaults() map[string]chat.Fault
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}

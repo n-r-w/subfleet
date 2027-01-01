@@ -13,12 +13,96 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
+
+// TestManagedStopDisposition separates the winning operation from previous turn attribution.
+func TestManagedStopDisposition(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{
+		"returned input", "completed during drain", "preparing open", "standalone action", "close failed",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			// Arrange the final writer snapshot after the actor drained.
+			ctrl := gomock.NewController(t)
+			views := NewMockViewReader(ctrl)
+			store := NewMockManagedRepository(ctrl)
+			svc := New(nil, views, nil, nil, nil, newPublisher(t), nil)
+			svc.managed.services.Store = store
+			var node branch.Node
+			node.ID = "chat"
+			var record ManagedRecord
+			record.State.ID = node.ID
+			record.State.Status = chat.Released
+			record.State.Outcome = mo.Some(execution.Completed)
+			want := string(execution.Completed)
+			by := mo.None[string]()
+			switch scenario {
+			case "returned input":
+				node.Active, node.Attempt = true, 1
+				record.State.Version.AttemptID = node.Attempt
+				record.State.Outcome = mo.None[execution.Outcome]()
+				var input chat.Message
+				input.ID = 7
+				record.State.Hold([]chat.Message{input})
+				want, by = branch.Stopped, mo.Some(branch.User)
+			case "preparing open":
+				node.Preparing = true
+				want, by = branch.Stopped, mo.Some(branch.User)
+			case "standalone action":
+				node.Action = "compact"
+				var action chat.Receipt
+				action.Kind, action.Disposition = chat.Compact, chat.Uncertain
+				views.EXPECT().ReadReceipt(t.Context(), node.Action).Return(chat.Intent{}, action, nil)
+				want, by = branch.Stopped, mo.Some(branch.User)
+			case "close failed":
+				record.State.Status = chat.Failed
+				record.State.Outcome = mo.Some(execution.Stopped)
+				record.State.StoppedBy = mo.Some(branch.User)
+				var actor chatActor
+				actor.done = make(chan struct{})
+				close(actor.done)
+				actor.stopErr = errors.New("close failed")
+				svc.managed.handles = map[string]*chatActor{node.ID: &actor}
+				want = branch.Failed
+			}
+			store.EXPECT().
+				ChangeChat(t.Context(), node.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+				DoAndReturn(
+					func(
+						_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+					) (ChangeResult, error) {
+						c, err := decide(record)
+						res := decidedResult(record, c, chat.Receipt{})
+						record.State = res.State
+						return res, err
+					})
+			// Act
+			result, err := svc.dispatchStopMember(t.Context(), node, stopCommand)
+			// Assert
+			if want == branch.Failed {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, want, result.Disposition)
+			require.Equal(t, by, result.StoppedBy)
+			if scenario == "returned input" {
+				require.True(t, record.State.Outcome.IsNone())
+				require.True(t, record.State.StoppedBy.IsNone())
+				require.True(t, record.State.Controls.Paused)
+				require.Len(t, record.State.Queue, 1)
+				require.EqualValues(t, 7, record.State.Queue[0].ID)
+			}
+		})
+	}
+}
 
 // TestFencedFollowup checks a worker denied before Fleet delivers the operator Stop.
 func TestFencedFollowup(t *testing.T) {

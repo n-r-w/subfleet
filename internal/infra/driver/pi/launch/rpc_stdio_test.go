@@ -12,7 +12,7 @@ import (
 // TestResolveSessionID checks fresh allocation and saved identity validation.
 func TestResolveSessionID(t *testing.T) {
 	t.Parallel()
-	// Arrange a fresh launch.
+	// Act and assert a fresh launch allocates a session ID.
 	fresh, created, err := resolveSessionID("")
 	require.NoError(t, err)
 	require.True(t, created)

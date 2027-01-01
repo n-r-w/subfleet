@@ -121,8 +121,7 @@ func (s *Service) FenceLifecycleWork(ctx context.Context, tx *sql.Tx, work *life
 		// The owner-wide check rules out any existing child drain.
 		plan := branch.PlanFence(work.Scope, nil, true)
 		state := record.State
-		state.Hold(nil)
-		state.Controls.SteeringRevision++
+		state.HoldForStop()
 		return state, writeStopAdmission(ctx, tx, intent.ID, plan, record.State, state, receipt)
 	})
 	return err

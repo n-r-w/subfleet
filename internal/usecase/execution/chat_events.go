@@ -70,7 +70,7 @@ func (a *chatActor) logStartingLoss(ctx context.Context, wasStarting bool, e Dri
 	if !wasStarting || a.record.State.Status != chat.Failed {
 		return
 	}
-	if !e.IsHandleLoss() {
+	if !e.isHandleLoss() {
 		return
 	}
 	cause := e.Cause
@@ -212,12 +212,12 @@ func (a *chatActor) clearStartupStatus() {
 
 // handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
 func (e DriverEvent) handleEvent() bool {
-	return e.IsTelemetry() || e.IsHandleLoss() || e.IsSetupBarrier()
+	return e.isTelemetry() || e.isHandleLoss() || e.isSetupBarrier()
 }
 
 // drainable permits observations but not a fresh effect after Stop.
 func (e DriverEvent) drainable() bool {
-	return e.IsCommonDrainObservation() || e.Kind == TurnAccepted ||
+	return e.isCommonDrainObservation() || e.Kind == TurnAccepted ||
 		e.Kind == SteeringDelivered || e.Kind == SteeringUncertain || e.Kind == SteeringRefused ||
 		e.Kind == TargetClosed || e.Kind == BlockClosed || e.Kind == SubmissionRejected
 }
@@ -262,7 +262,7 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return updateUsage(r, e.ContextUsage)
 	case e.Kind == SessionUsageUpdated:
 		return updateSessionUsage(r, e.SessionUsage)
-	case e.IsHandleLoss():
+	case e.isHandleLoss():
 		cause := e.Cause
 		if cause == nil {
 			cause = errors.New(stdioLost)
@@ -295,7 +295,7 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 
 // inputEvent applies attempt-scoped barriers, output, delivery, and settlement events.
 func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
-	if e.IsInputBarrier() {
+	if e.isInputBarrier() {
 		return inputBarrier(r, e.BackendID)
 	}
 	if r.State.Delivery != execution.Dispatching && r.State.Delivery != execution.Acknowledged {

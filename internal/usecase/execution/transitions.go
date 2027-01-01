@@ -20,7 +20,7 @@ func (a *actor) applyEvent(ctx context.Context, ev DriverEvent) {
 			err = a.applyCurrent(ctx, ev)
 		}
 	}
-	ev.Acknowledge(err)
+	ev.acknowledge(err)
 }
 
 // bufferStopHandoff defers a parent stop's terminal and subsequent observations until cleanup is known.
@@ -47,38 +47,49 @@ func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
 func (a *actor) isStopObservation(ev DriverEvent) bool {
-	return ev.IsCommonDrainObservation() || ev.IsHandleLoss() || a.queuedDisposition(ev)
+	return ev.isCommonDrainObservation() || ev.isHandleLoss() || a.queuedDisposition(ev)
 }
 
 // applyCurrent maps protocol events to domain transitions in stream order.
 func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
-	switch ev.Kind {
-	case BackgroundProgressChanged, StartupStatusChanged:
-		return nil
-	case ContextUsageUpdated, SessionUsageUpdated:
+	switch {
+	case ev.isTelemetry():
 		return a.recordUsage(ctx, ev)
-	case CapabilitiesChanged, SteeringUncertain, SteeringRefused, TargetClosed, BlockClosed:
+	case ev.isSetupBarrier() || ev.isInputBarrier():
+		return a.authorizeCandidate(ctx, ev)
+
+	case ev.Kind == BackgroundProgressChanged,
+		ev.Kind == StartupStatusChanged:
+		return nil
+	case ev.Kind == CapabilitiesChanged,
+		ev.Kind == SteeringUncertain,
+		ev.Kind == SteeringRefused,
+		ev.Kind == TargetClosed,
+		ev.Kind == BlockClosed,
+		ev.Kind == RefreshEvidence:
 		return ErrStaleHandle
-	case Output:
+	case ev.Kind == Output:
 		return a.recordOutput(ctx, ev)
-	case TurnSettled:
+	case ev.Kind == TurnSettled:
 		return a.settle(ctx, ev)
-	case ProcessExit:
+	case ev.Kind == ProcessExit:
 		return a.backendLoss(ctx, codeExit, execution.ProcessExited, ev.Cause)
-	case ObservationLost:
+	case ev.Kind == ObservationLost:
 		return a.backendLoss(ctx, execution.CodeTurn, execution.ObservationLost, ev.Cause)
-	case DispatchEffect:
+	case ev.Kind == DispatchEffect:
 		if !a.submitting(ev) || a.view.Attempt != execution.Dispatching {
 			return ErrStaleHandle
 		}
 		return a.checkCancellation(ctx)
-	case RefreshEvidence:
-		return ErrStaleHandle
-	case RetryInput, TurnEffect:
+	case ev.Kind == RetryInput,
+		ev.Kind == TurnEffect:
 		return a.authorizeActive(ctx, ev)
-	case PrepareEffect, BackendSessionBound, LaunchBound, InputSent, GuidedInputSent:
-		return a.authorizeCandidate(ctx, ev)
-	case TurnAccepted, SteeringQueued, SteeringDelivered, TurnConflict, OverlappingStart, SubmissionRejected:
+	case ev.Kind == TurnAccepted,
+		ev.Kind == SteeringQueued,
+		ev.Kind == SteeringDelivered,
+		ev.Kind == TurnConflict,
+		ev.Kind == OverlappingStart,
+		ev.Kind == SubmissionRejected:
 		return a.applyDisposition(ctx, ev)
 	}
 	return ErrStaleHandle

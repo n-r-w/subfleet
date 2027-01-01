@@ -2,22 +2,6 @@ package branch
 
 import "github.com/n-r-w/subfleet/internal/domain/execution"
 
-// OperationStatus describes an operation excluding the selected target.
-type OperationStatus struct {
-	// ID and Disposition identify the operation and its current progress.
-	ID, Disposition string
-}
-
-// ApplyOperations attaches exclusions, including those retained after failure.
-func ApplyOperations(scope *Scope, ops []OperationStatus) {
-	scope.Operations = nil
-	scope.Stopping = false
-	for _, op := range ops {
-		scope.Operations = append(scope.Operations, op.ID)
-		scope.Stopping = scope.Stopping || op.Disposition == Stopping
-	}
-}
-
 // FencePlan separates durable membership from newly required interrupts.
 type FencePlan struct {
 	// Excluded includes idle ancestors and descendants within the scope.

@@ -51,8 +51,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 			}
 			plan := branch.PlanFence(current, snapshot.AlreadyStopping, current.Target.Session == "")
 			if plan.HoldRootQueue {
-				snapshot.State.Hold(nil)
-				snapshot.State.Controls.SteeringRevision++
+				snapshot.State.HoldForStop()
 			}
 			return current, plan, snapshot.State, nil
 		},
@@ -206,10 +205,10 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		}
 	}
 	if r.Disposition == branch.Stopped {
-		if n.Action != "" || n.Preparing {
-			r.StoppedBy = mo.Some(branch.User)
-		} else {
+		if n.Action == "" && !n.Preparing && res.State.Outcome.OrEmpty() == execution.Stopped {
 			r.StoppedBy = res.State.StoppedBy
+		} else {
+			r.StoppedBy = mo.Some(branch.User)
 		}
 	}
 	return nil

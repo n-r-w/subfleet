@@ -31,6 +31,64 @@ func decidedResult(before ManagedRecord, c ManagedChange, receipt chat.Receipt) 
 	}
 }
 
+// TestChatFaultVersion ties failed reads to the last committed open or actor change.
+func TestChatFaultVersion(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"initial read", "after commit"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an open conversation and a repository that fails its next observation.
+			ctrl := gomock.NewController(t)
+			store := NewMockManagedRepository(ctrl)
+			signals := NewMockChatSignals(ctrl)
+			svc := New(nil, nil, nil, nil, nil, newPublisher(t), nil)
+			var services ManagedServices
+			services.Store, services.Signals = store, signals
+			svc.ConfigureManaged(services)
+			var current ManagedRecord
+			current.State.ID, current.State.Epoch = "chat", 2
+			current.State.Version.Revision, current.State.Version.AttemptID = 8, 3
+			current.State.Status = chat.Starting
+			expected := current.State
+			var fault chat.Fault
+			signals.EXPECT().PublishChatFault(gomock.Any()).Do(func(f chat.Fault) { fault = f })
+			failure := errors.New("read failed")
+			if scenario == "after commit" {
+				store.EXPECT().
+					ChangeChat(gomock.Any(), current.State.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+					DoAndReturn(
+						func(
+							_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+						) (ChangeResult, error) {
+							c, err := decide(current)
+							result := decidedResult(current, c, chat.Receipt{})
+							expected = result.State
+							return result, err
+						})
+			}
+			store.EXPECT().
+				ChangeChat(gomock.Any(), current.State.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+				Return(ChangeResult{}, failure)
+
+			// Act through the initial actor observation or the first observation after a write.
+			if scenario == "initial read" {
+				var proof ManagedProof
+				proof.Retire = func() {}
+				svc.startChat(t.Context(), current.State, proof, 0)
+				svc.actors.Wait()
+			} else {
+				var actor chatActor
+				actor.manager, actor.id, actor.epoch = svc, current.State.ID, current.State.Epoch
+				require.NoError(t, actor.apply(t.Context(), actor.readyChat))
+				require.ErrorIs(t, actor.apply(t.Context(), observeChat), failure)
+			}
+			// Assert the published fault belongs to the committed conversation version.
+			require.Equal(t, expected.ID, fault.ID)
+			require.Equal(t, expected.Version, fault.Version)
+		})
+	}
+}
+
 // TestManagedStartupStatus verifies that only an active Starting handle publishes and retires startup status.
 func TestManagedStartupStatus(t *testing.T) {
 	t.Parallel()

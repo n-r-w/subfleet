@@ -21,16 +21,15 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// TestIdleQualification distinguishes common idle checks from fresh and saved history.
+// TestIdleQualification checks idle prerequisites and fresh history.
 func TestIdleQualification(t *testing.T) {
 	t.Parallel()
 	// Arrange an idle persistent session with no loaded messages.
 	var state nativeState
 	state.ID, state.File = "session", "/session"
-	// Act and assert history is mandatory only for resume.
+	// Act and assert fresh sessions must start without history.
 	require.NoError(t, state.checkIdle("session"))
 	require.NoError(t, state.validateFresh(launch.Snapshot{}, false))
-	require.Error(t, state.validateSaved("session", "", time.Time{}))
 	state.Messages = 1
 	require.Error(t, state.validateFresh(launch.Snapshot{}, false))
 	// Assert each independent idle prerequisite.

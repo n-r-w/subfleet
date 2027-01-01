@@ -193,7 +193,7 @@ func assertPartialReply(t *testing.T, view *operator.WebTaskResponse) {
 func TestManagedFirstTurn(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent", "auto-resume",
+		"tool", "discovery", "output", "shutdown", "storage", "storage-stop", "refusal", "restart", "unsent", "auto-resume",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 		"replacement", "effect-first", "wake-first", "stop-before-resume", "drain-before-resume", "resume-before-stop",
 		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
@@ -592,7 +592,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		defer cancel()
 		return event.Publish(ctx, open.events)
 	}
-	if scenario == "storage" {
+	if scenario == "storage" || scenario == "storage-stop" {
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
 			Binding:     nil,
 			OperationId: "hold",
@@ -607,6 +607,32 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NotNil(t, snapshot().Chat.Error)
 		require.Contains(t, *snapshot().Chat.Error, "storage denied")
 		inject(`DROP TRIGGER reject_write`)
+		if scenario == "storage-stop" {
+			// Arrange a visible storage fault before any Stop admission.
+			before := snapshot().Chat
+			require.False(t, *before.Stopping)
+			require.Equal(t, "failed", before.Status)
+
+			// Act by installing the independent fence without writing the conversation.
+			require.NoError(t, daemon.db.Transact(ctx, func(tx *sql.Tx) error {
+				const operation = `INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,disposition)
+ VALUES ('fault-stop','stop',?,'digest',?,?,'stopping')`
+				if _, err := tx.ExecContext(ctx, operation, id, id, before.Epoch); err != nil {
+					return err
+				}
+				const exclude = `INSERT INTO stop_exclusions(operation,id) VALUES ('fault-stop',?)`
+				_, err := tx.ExecContext(ctx, exclude, id)
+				return err
+			}))
+			after := snapshot().Chat
+
+			// Assert task detail combines the live diagnostic with the later durable exclusion.
+			require.True(t, *after.Stopping)
+			require.Equal(t, "failed", after.Status)
+			require.NotNil(t, after.Error)
+			require.Contains(t, *after.Error, "storage denied")
+			return
+		}
 		// Act from another tab after the failed barrier.
 		edit, e := upload.EditQueuedMessage(ctx, t, client, id, *queued.JSON202.ItemId, operator.WebEditMessage{
 			Binding:     nil,

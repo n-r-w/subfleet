@@ -409,7 +409,7 @@ func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 		a.skillDeadline = nil
 		a.wake()
 	}
-	event.Acknowledge(err)
+	event.acknowledge(err)
 }
 
 // nextInput enables command dispatch only while no background job is in flight.

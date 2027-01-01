@@ -31,8 +31,7 @@ func TestScope(t *testing.T) {
 	require.EqualValues(t, 2, scope.Descendants())
 	require.ElementsMatch(t, []string{"lead", "child", "grand"}, scope.Excluded)
 	// Act with overlapping drains on a child.
-	ApplyOperations(
-		&scope,
+	scope.ApplyOperations(
 		[]OperationStatus{{ID: "first", Disposition: Stopping}, {ID: "second", Disposition: Failed}},
 	)
 	plan := PlanFence(scope, map[string]bool{"grand": true}, false)

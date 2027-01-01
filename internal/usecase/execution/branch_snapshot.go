@@ -54,6 +54,6 @@ func (s BranchSnapshot) review(target branch.Target) (branch.Scope, error) {
 	if err != nil {
 		return branch.Scope{}, err
 	}
-	branch.ApplyOperations(&scope, s.Operations)
+	scope.ApplyOperations(s.Operations)
 	return scope, nil
 }

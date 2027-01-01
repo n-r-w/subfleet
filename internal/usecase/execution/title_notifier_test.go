@@ -40,9 +40,6 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 	actor.record = current
 	actor.openBlocks = map[string]struct{}{}
 
-	suggestions := NewMockSuggestionInvalidator(ctrl)
-	svc.ConfigureSuggestions(suggestions)
-	suggestions.EXPECT().Invalidate("chat-1")
 	var winningReceipt chat.Receipt
 	winningReceipt.InitialTitleAttempt = 2
 
@@ -54,9 +51,7 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 		) (ChangeResult, error) {
 			c, err := decide(current)
 			require.NoError(t, err)
-			result := decidedResult(current, c, winningReceipt)
-			result.State.Controls.SteeringRevision++
-			return result, nil
+			return decidedResult(current, c, winningReceipt), nil
 		})
 	store.EXPECT().
 		ChangeChat(t.Context(), "chat-1", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
@@ -68,24 +63,17 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 			return decidedResult(current, c, chat.Receipt{}), nil
 		})
 
-	// Act by applying one commit with InitialTitleAttempt=2 and one with InitialTitleAttempt=0.
-	firstErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
-		c := change(r)
-		c.FinishInput = chat.Done
-		next := begin(r, []chat.Message{{}}, true)
-		c.Following = mo.Some(next)
-		return c, nil
-	})
-	require.NoError(t, firstErr)
-	require.True(t, actor.record.Queued)
-	require.Equal(t, int64(1), actor.record.State.Version.AttemptID)
-	require.Equal(t, int64(1), actor.record.State.Controls.SteeringRevision)
-	current = actor.record
-	secondErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
+	// Act and assert the winning commit triggers the expected title attempt.
+	apply := func(r ManagedRecord) (ManagedChange, error) {
 		return change(r), nil
-	})
+	}
+	require.NoError(t, actor.apply(t.Context(), apply))
 
-	// Assert both commits succeed and TriggerInitialTitle fired only for the winning attempt.
+	// Act again without a winning attempt.
+	current = actor.record
+	secondErr := actor.apply(t.Context(), apply)
+
+	// Assert the second commit succeeds without another notification.
 	require.NoError(t, secondErr)
 }
 
@@ -134,70 +122,6 @@ func TestActorlessStopTriggersInitialTitle(t *testing.T) {
 	// Assert stop succeeds and TriggerInitialTitle fired once.
 	require.NoError(t, err)
 	require.Equal(t, mo.Some(branch.User), res.StoppedBy)
-}
-
-// TestManagedStopDisposition separates the winning operation from previous turn attribution.
-func TestManagedStopDisposition(t *testing.T) {
-	t.Parallel()
-	for _, scenario := range []string{"completed during drain", "preparing open", "standalone action", "close failed"} {
-		t.Run(scenario, func(t *testing.T) {
-			t.Parallel()
-			// Arrange the final writer snapshot after the actor drained.
-			ctrl := gomock.NewController(t)
-			views := NewMockViewReader(ctrl)
-			store := NewMockManagedRepository(ctrl)
-			svc := New(nil, views, nil, nil, nil, newPublisher(t), nil)
-			svc.managed.services.Store = store
-			var node branch.Node
-			node.ID = "chat"
-			var record ManagedRecord
-			record.State.ID = node.ID
-			record.State.Status = chat.Released
-			record.State.Outcome = mo.Some(execution.Completed)
-			want := string(execution.Completed)
-			by := mo.None[string]()
-			switch scenario {
-			case "preparing open":
-				node.Preparing = true
-				want, by = branch.Stopped, mo.Some(branch.User)
-			case "standalone action":
-				node.Action = "compact"
-				var action chat.Receipt
-				action.Kind, action.Disposition = chat.Compact, chat.Uncertain
-				views.EXPECT().ReadReceipt(t.Context(), node.Action).Return(chat.Intent{}, action, nil)
-				want, by = branch.Stopped, mo.Some(branch.User)
-			case "close failed":
-				record.State.Status = chat.Failed
-				record.State.Outcome = mo.Some(execution.Stopped)
-				record.State.StoppedBy = mo.Some(branch.User)
-				var actor chatActor
-				actor.done = make(chan struct{})
-				close(actor.done)
-				actor.stopErr = errors.New("close failed")
-				svc.managed.handles = map[string]*chatActor{node.ID: &actor}
-				want = branch.Failed
-			}
-			store.EXPECT().
-				ChangeChat(t.Context(), node.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
-				DoAndReturn(
-					func(
-						_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-					) (ChangeResult, error) {
-						c, err := decide(record)
-						return decidedResult(record, c, chat.Receipt{}), err
-					})
-			// Act
-			result, err := svc.dispatchStopMember(t.Context(), node, stopCommand)
-			// Assert
-			if want == branch.Failed {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-			require.Equal(t, want, result.Disposition)
-			require.Equal(t, by, result.StoppedBy)
-		})
-	}
 }
 
 // TestCommandChatRenameCancelsTitleOnlyOnNewCommit checks Rename cancellation ignores replays, errors, and sends.

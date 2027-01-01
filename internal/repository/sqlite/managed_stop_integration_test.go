@@ -50,9 +50,12 @@ func TestManagedStopMigration(t *testing.T) {
  VALUES (17,'orch_keep',4,'turn_finished','end','stopped');
  INSERT INTO session_activity(cursor,task_id,managed_event,created_at_ms) VALUES(31,'orch_keep',17,12);
  INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,disposition)
- VALUES ('op','stop','orch_keep','digest','orch_keep',2,'stopping');
+ VALUES ('op','stop','orch_keep','digest','orch_keep',2,'stopping'),
+ ('child','stop','sess_keep','child-digest','orch_keep',2,'stopping');
+ INSERT INTO stop_members(operation,id,name,epoch,attempt,owner,local_id,preparing,disposition,stopped_by)
+ VALUES ('child','sess_keep','worker',2,1,'orch_keep','local',0,'stopped','user');
  INSERT INTO stop_exclusions(operation,id)
- VALUES ('op','orch_keep');`
+ VALUES ('op','orch_keep'),('child','sess_keep');`
 	_, err = legacy.ExecContext(ctx, seed)
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
@@ -74,4 +77,12 @@ func TestManagedStopMigration(t *testing.T) {
  AND x.cursor=31 AND e.id=17 AND f.operation='op'`
 	require.NoError(t, db.Reader.QueryRowContext(ctx, retained).Scan(&source))
 	require.Equal(t, "parent", source)
+
+	// Assert the child fence still identifies the delegated member and its Stop requester.
+	const child = `SELECT m.stopped_by FROM managed_operations o
+ JOIN stop_members m ON m.operation=o.id AND m.id=o.target AND m.owner=o.owner
+ JOIN stop_exclusions x ON x.operation=o.id AND x.id=m.id
+ WHERE o.id='child' AND o.owner='orch_keep' AND o.target='sess_keep' AND m.attempt=1`
+	require.NoError(t, db.Reader.QueryRowContext(ctx, child).Scan(&source))
+	require.Equal(t, "user", source)
 }
