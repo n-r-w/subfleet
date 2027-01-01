@@ -271,12 +271,60 @@ func TestWebTerminalManagedWorktree(t *testing.T) {
 		ctx,
 		project.Key,
 		&operator.ListWebProjectTerminalsParams{
-			WorktreeId: worktree.Id,
+			WorktreePath: nil,
+			WorktreeId:   worktree.Id,
 		},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, missing.JSON404, string(missing.Body))
 	require.Equal(t, operator.WebTerminalErrorCodeUnknownWorktree, missing.JSON404.Code)
+}
+
+// TestWebTerminalLiveCheckout scopes a shell to a live checkout without importing it.
+func TestWebTerminalLiveCheckout(t *testing.T) {
+	t.Parallel()
+	// Arrange a linked checkout outside the registry.
+	h := startTerminalDaemon(t, "", "")
+	ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
+	defer cancel()
+	client := terminalClient(t, h.daemon.Endpoint())
+	project := registerTerminalGitProject(t, ctx, client)
+	path := filepath.Join(t.TempDir(), "topic")
+	_, err := harness.GitOutput(ctx, project.RootPath, "worktree", "add", "-qb", "topic", path)
+	require.NoError(t, err)
+
+	// Act through the same path for launch and discovery.
+	created, err := client.CreateWebProjectTerminalWithResponse(
+		ctx,
+		project.Key,
+		operator.WebProjectTerminalCreateRequest{
+			WorktreePath: &path,
+			WorktreeId:   nil,
+			Cols:         nil,
+			Rows:         nil,
+		},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, created.JSON201, string(created.Body))
+	params := &operator.ListWebProjectTerminalsParams{
+		WorktreePath: &path,
+		WorktreeId:   nil,
+	}
+	listed, err := client.ListWebProjectTerminalsWithResponse(ctx, project.Key, params)
+	require.NoError(t, err)
+
+	// Assert isolation from main and close the selected shell.
+	require.Equal(t, path, created.JSON201.Cwd)
+	require.NotNil(t, listed.JSON200, string(listed.Body))
+	require.Equal(t, []operator.WebTerminalSession{*created.JSON201}, listed.JSON200.Sessions)
+	require.Empty(t, listProjectTerminals(t, ctx, client, project.Key, nil).Sessions)
+	closed, err := client.CloseWebTerminalWithResponse(ctx, created.JSON201.Id)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNoContent, closed.StatusCode(), string(closed.Body))
+	listed, err = client.ListWebProjectTerminalsWithResponse(ctx, project.Key, params)
+	require.NoError(t, err)
+	require.NotNil(t, listed.JSON200, string(listed.Body))
+	require.Empty(t, listed.JSON200.Sessions)
 }
 
 // TestWebTerminalForgetExternal reaps the forgotten root but leaves the descendant and disk alone.
@@ -312,7 +360,8 @@ func TestWebTerminalForgetExternal(t *testing.T) {
 	// Act and assert the same checkout ID is rejected under another project without falling back to its root.
 	other := registerTerminalProject(t, ctx, client, t.TempDir())
 	foreign, err := client.ListWebProjectTerminalsWithResponse(ctx, other.Key, &operator.ListWebProjectTerminalsParams{
-		WorktreeId: worktreeID,
+		WorktreePath: nil,
+		WorktreeId:   worktreeID,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, foreign.JSON404, string(foreign.Body))
@@ -329,9 +378,10 @@ func TestWebTerminalForgetExternal(t *testing.T) {
 		ctx,
 		project.Key,
 		operator.WebProjectTerminalCreateRequest{
-			WorktreeId: worktreeID,
-			Cols:       nil,
-			Rows:       nil,
+			WorktreePath: nil,
+			WorktreeId:   worktreeID,
+			Cols:         nil,
+			Rows:         nil,
 		},
 	)
 	require.NoError(t, err)
@@ -352,9 +402,10 @@ func TestWebTerminalForgetExternal(t *testing.T) {
 		ctx,
 		project.Key,
 		operator.WebProjectTerminalCreateRequest{
-			WorktreeId: worktreeID,
-			Cols:       nil,
-			Rows:       nil,
+			WorktreePath: nil,
+			WorktreeId:   worktreeID,
+			Cols:         nil,
+			Rows:         nil,
 		},
 	)
 	require.NoError(t, err)
@@ -435,7 +486,10 @@ func TestWebTerminalLaunchVerificationFailure(t *testing.T) {
 
 	// Act by listing the member scope while Git cannot read its invalid checkout marker.
 	state, err := client.ListWebTerminalsWithResponse(
-		ctx, terminalTaskID, &operator.ListWebTerminalsParams{SessionId: new(member)},
+		ctx, terminalTaskID, &operator.ListWebTerminalsParams{
+			WorktreePath: nil,
+			SessionId:    new(member),
+		},
 	)
 
 	// Assert successful discovery retains the shell and reports verification failure, not a missing directory.
@@ -608,7 +662,10 @@ func listProjectTerminals(
 	res, err := client.ListWebProjectTerminalsWithResponse(
 		ctx,
 		key,
-		&operator.ListWebProjectTerminalsParams{WorktreeId: worktreeID},
+		&operator.ListWebProjectTerminalsParams{
+			WorktreePath: nil,
+			WorktreeId:   worktreeID,
+		},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, res.JSON200, string(res.Body))
@@ -621,9 +678,10 @@ func createProjectTerminal(
 ) *operator.WebTerminalSession {
 	t.Helper()
 	res, err := client.CreateWebProjectTerminalWithResponse(ctx, key, operator.WebProjectTerminalCreateRequest{
-		WorktreeId: worktreeID,
-		Cols:       nil,
-		Rows:       nil,
+		WorktreePath: nil,
+		WorktreeId:   worktreeID,
+		Cols:         nil,
+		Rows:         nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res.JSON201, string(res.Body))
