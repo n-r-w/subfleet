@@ -422,7 +422,7 @@ func TestLimits(t *testing.T) {
 	require.True(t, got.Unavailable)
 	// Act with a large source.
 	q.Path = "/w/file.ts"
-	q.Text = strings.Repeat("x", 2<<20)
+	q.Text = strings.Repeat("x", maxFile+1)
 	got, err = e.Navigate(t.Context(), q)
 	// Assert the source exceeds the analysis budget.
 	require.NoError(t, err)

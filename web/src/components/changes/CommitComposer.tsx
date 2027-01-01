@@ -1,7 +1,11 @@
 import { StopOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
 import { IconButton } from '../ui/ViewHeader';
+import { GitErrorNotice } from './GitErrorNotice';
 import { WritingIcon } from './WritingIcon';
+
+/** Popover title for commit message drafting failures. */
+const draftErrorTitle = 'Commit draft failed';
 
 /** Commit text and the index hash of its accepted AI draft, if any. */
 export interface CommitDraft {
@@ -18,6 +22,7 @@ export function CommitComposer({
   busy,
   disabled,
   error,
+  onDismissError,
   onEdit,
   generate,
   stop,
@@ -28,6 +33,7 @@ export function CommitComposer({
   /** Whether a generation is in flight. */ busy: boolean;
   /** Prevents editing while a Git command consumes the existing message. */ disabled: boolean;
   /** Original drafting failure. */ error?: string;
+  /** Dismisses the drafting failure notice. */ onDismissError?: () => void;
   /** Applies a manual edit, invalidating any in-flight result. */ onEdit: (text: string) => void;
   /** Generates text for the current index. */ generate: () => void;
   /** Cancels generation. */ stop: () => void;
@@ -66,9 +72,7 @@ export function CommitComposer({
         </div>
       )}
       {error && (
-        <div role="alert" className="sf-git-error">
-          {error}
-        </div>
+        <GitErrorNotice title={draftErrorTitle} message={error} onDismiss={onDismissError} />
       )}
     </div>
   );

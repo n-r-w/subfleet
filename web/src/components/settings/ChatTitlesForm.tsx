@@ -13,6 +13,7 @@ import {
   stringSettingValue,
 } from '../../api/settings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
+import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 import './chat-title-settings.css';
 
@@ -496,6 +497,7 @@ function ChatTitlesNamespaceForm({
         </div>
         {field.key === FIELD_KEYS.backend ? (
           <Select<string, BackendSelectOption>
+            popupAlign={pickerAlign}
             size="small"
             aria-label={label}
             value={value}

@@ -12,6 +12,7 @@ function installCheckout(
   initial: Changes,
   onCommit?: () => unknown,
   onReview = () => Promise.resolve(Response.json(reviewStatus)),
+  onGitPost?: (endpoint: string) => Response | undefined,
 ) {
   let checkout = initial;
   const requests: { endpoint: string; body: Record<string, unknown> }[] = [];
@@ -81,10 +82,13 @@ function installCheckout(
       });
     }
     if (url.pathname.includes('/git/') && init?.method === 'POST') {
+      const endpoint = url.pathname.split('/').at(-1) ?? '';
       requests.push({
-        endpoint: url.pathname.split('/').at(-1) ?? '',
+        endpoint,
         body: JSON.parse(String(init.body)),
       });
+      const override = onGitPost?.(endpoint);
+      if (override) return override;
       if (url.pathname.endsWith('/draft-commit'))
         return Response.json({ message: 'Generated from index', index_hash: 'index-1' });
       if (url.pathname.endsWith('/commit'))
@@ -1140,4 +1144,144 @@ it('keeps the single-line conflict notice when host policy hides every conflicte
   // Assert the notice explains why commits are blocked without rendering an empty Conflicts group.
   expect(notice).toHaveTextContent(/^Resolve conflicts before continuing\.$/);
   expect(document.querySelector('.sf-git-group[data-group="conflicts"]')).toBeNull();
+});
+
+// Multi-line Git command failures stay compact in the Changes header and disclose verbatim output on demand.
+it('keeps multi-line checkout conflicts compact with a Details popover and dismiss control', async () => {
+  // Arrange a checkout whose branch switch fails with a multi-line Git overwrite list.
+  const checkoutError = [
+    'switching branches would overwrite local changes',
+    'git switch: exit status 1: error: Your local changes to the following files would be overwritten by checkout:',
+    '\tweb/src/components/changes/ChangesPanel.tsx',
+    '\tweb/src/components/changes/changes.css',
+  ].join('\n');
+  installCheckout(mixedChanges, undefined, undefined, (endpoint) =>
+    endpoint === 'checkout'
+      ? Response.json({ code: 'checkout_conflict', error: checkoutError }, { status: 409 })
+      : undefined,
+  );
+
+  // Act by switching to another local branch from the branch picker.
+  browse('/tasks/orch-alpha?panel=changes');
+  fireEvent.click(await screen.findByRole('button', { name: 'Branches' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'fix' }));
+
+  // Assert the compact header alert shows the summary without dumping the file list inline.
+  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
+  const alert = await inspector.findByRole('alert');
+  expect(alert).toHaveTextContent('switching branches would overwrite local changes');
+  expect(alert).not.toHaveTextContent('ChangesPanel.tsx');
+
+  // Act by opening Details from the compact banner.
+  fireEvent.click(within(alert).getByRole('button', { name: 'Details' }));
+
+  // Assert the popover displays the action-scoped title and verbatim CLI diagnostic.
+  const dialog = await screen.findByRole('dialog', { name: 'Switch branch failed' });
+  expect(dialog).toHaveTextContent('ChangesPanel.tsx');
+  expect(dialog).toHaveTextContent('changes.css');
+
+  // Act by dismissing the error banner.
+  fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss error' }));
+
+  // Assert the alert and its details popover are cleared.
+  await waitFor(() => expect(inspector.queryByRole('alert')).toBeNull());
+  expect(screen.queryByRole('dialog', { name: 'Switch branch failed' })).toBeNull();
+});
+
+// Dismissing a partial Commit & Push alert hides the banner without losing the Fetch recovery recommendation.
+it('discloses multi-line partial push errors and preserves Fetch recovery after dismiss', async () => {
+  // Arrange a staged checkout whose Commit & Push commits locally and fails push with multi-line stderr.
+  const pushStderr = [
+    'To github.com:n-r-w/subfleet-go.git',
+    ' ! [rejected] feat -> feat (fetch first)',
+    'error: failed to push some refs',
+  ].join('\n');
+  const initial: Changes = {
+    ...mixedChanges,
+    git_state: {
+      ...checkoutState,
+      upstream: 'origin/feat',
+      upstream_remote: 'origin',
+      upstream_branch: 'feat',
+      ahead: 0,
+      behind: 0,
+    },
+  };
+  const fixture = installCheckout(initial, () => {
+    fixture.replace({
+      ...initial,
+      files: [],
+      git_state: { ...checkoutState, ahead: 1, behind: 0 },
+    });
+    return {
+      committed: true,
+      commit_oid: 'abc1234full',
+      short_oid: 'abc1234',
+      push_succeeded: false,
+      push_error_kind: 'non_fast_forward',
+      push_error: pushStderr,
+    };
+  });
+
+  // Act by running Commit & Push.
+  browse('/tasks/orch-alpha?panel=changes');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Commit message' }), {
+    target: { value: 'Ship changes' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Other Git actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit & Push' }));
+
+  // Assert the compact summary stays concise and opens the raw push output on Details.
+  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
+  const alert = await inspector.findByRole('alert');
+  expect(alert).toHaveTextContent('Committed locally (abc1234). Push failed.');
+  expect(alert).not.toHaveTextContent('fetch first');
+  fireEvent.click(within(alert).getByRole('button', { name: 'Details' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Push failed after local commit' });
+  expect(dialog).toHaveTextContent('! [rejected] feat -> feat (fetch first)');
+
+  // Act by dismissing the banner.
+  fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss error' }));
+
+  // Assert the banner closes while Fetch remains the recommended recovery command.
+  await waitFor(() => expect(inspector.queryByRole('alert')).toBeNull());
+  expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled();
+});
+
+// Draft generation errors and initial repository diagnostics use the same compact dismissible banner.
+it('keeps draft generation and initial Git diagnostics compact and dismissible', async () => {
+  // Arrange a checkout with a multi-line initial Git error and a failing commit-draft backend.
+  const initialError = 'initial git probe failed\ngit status: exit status 128: bad index';
+  const draftError = 'writing backend failed\ncodex: exit status 1: rate limited';
+  installCheckout(
+    { ...mixedChanges, initial_git_error: initialError },
+    undefined,
+    undefined,
+    (endpoint) =>
+      endpoint === 'draft-commit'
+        ? Response.json({ code: 'command_failed', error: draftError }, { status: 502 })
+        : undefined,
+  );
+
+  // Act by opening Changes and triggering commit draft generation.
+  browse('/tasks/orch-alpha?panel=changes');
+  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
+  const initialAlert = await inspector.findByRole('alert');
+  expect(initialAlert).toHaveTextContent('initial git probe failed');
+  expect(initialAlert).not.toHaveTextContent('bad index');
+  fireEvent.click(within(initialAlert).getByRole('button', { name: 'Dismiss error' }));
+  await waitFor(() => expect(inspector.queryByRole('alert')).toBeNull());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate commit message' }));
+
+  // Assert the draft error stays compact, reveals details on demand, and dismisses cleanly.
+  const draftAlert = await inspector.findByRole('alert');
+  expect(draftAlert).toHaveTextContent('writing backend failed');
+  expect(draftAlert).not.toHaveTextContent('rate limited');
+  fireEvent.click(within(draftAlert).getByRole('button', { name: 'Details' }));
+  expect(await screen.findByRole('dialog', { name: 'Commit draft failed' })).toHaveTextContent(
+    'rate limited',
+  );
+  fireEvent.click(within(draftAlert).getByRole('button', { name: 'Dismiss error' }));
+  await waitFor(() => expect(inspector.queryByRole('alert')).toBeNull());
 });

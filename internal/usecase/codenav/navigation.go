@@ -75,8 +75,7 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 		if err := ctx.Err(); err != nil {
 			return web.CodeNavigationResult{}, err
 		}
-		if len(out.Locations) == maxLocations {
-			out.Truncated = true
+		if out.Truncated && len(out.Locations) == maxLocations {
 			break
 		}
 		path, opening := remaining[0].Path, remaining[0].OpeningPath
@@ -91,6 +90,12 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 		if err != nil {
 			continue
 		}
+		// Only an admitted group can establish that an extra result exists.
+		room := maxLocations - len(out.Locations)
+		if len(group) > room {
+			out.Truncated = true
+			group = group[:room]
+		}
 		same := path == q.Path
 		var lines []string
 		if q.References {
@@ -101,10 +106,6 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 			lines = strings.Split(text, "\n")
 		}
 		for _, hit := range group {
-			if len(out.Locations) == maxLocations {
-				out.Truncated = true
-				break
-			}
 			loc := web.CodeNavigationLocation{
 				Token:        target.Token,
 				DisplayPath:  target.DisplayPath,

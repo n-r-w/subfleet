@@ -40,7 +40,7 @@
 }
 
 .sf-group-pop-list {
-  max-height: 260px;
+  max-height: min(260px, 60dvh);
   overflow-y: auto;
   display: flex;
   flex-direction: column;

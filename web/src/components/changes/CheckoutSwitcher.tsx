@@ -5,6 +5,7 @@ import type { Changes } from '../../api/types';
 import { abbreviateHomePath, detachedCheckoutLabel, formatCount } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
+import { pickerAlign } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { notRepositoryLabel } from './useCheckout';
 
@@ -375,7 +376,7 @@ export function CheckoutSwitcher({
     <Popover
       trigger="click"
       placement="bottomRight"
-      align={{ overflow: { adjustX: true, shiftX: true, adjustY: true, shiftY: true } }}
+      align={pickerAlign}
       arrow={false}
       open={open}
       onOpenChange={setOpen}

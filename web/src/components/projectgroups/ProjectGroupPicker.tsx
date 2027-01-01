@@ -7,6 +7,7 @@ import {
   UNGROUPED_PROJECT_GROUP_TOKEN,
   useProjectGroups,
 } from '../../state/useProjectGroups';
+import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import './project-groups.css';
@@ -213,7 +214,7 @@ export function ProjectGroupPicker({
       fresh
       trigger="click"
       placement="bottomLeft"
-      align={{ overflow: { adjustX: false, shiftX: true, adjustY: true } }}
+      align={pickerAlign}
       arrow={false}
       open={open}
       onOpenChange={handleOpenChange}

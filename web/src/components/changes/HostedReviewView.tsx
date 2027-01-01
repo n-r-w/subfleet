@@ -3,6 +3,7 @@ import { Button, Checkbox, Input, Select, Spin } from 'antd';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { type GitSchemas, git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
+import { pickerAlign, useSearchListHeight } from '../ui/popupAlign';
 import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import {
@@ -39,6 +40,7 @@ export default function HostedReviewView({
   updateDraft: (key: string, update: (previous?: ReviewDraft) => ReviewDraft) => void;
   /** Dismisses the hosted review. */ close: () => void;
 }) {
+  const listHeight = useSearchListHeight();
   const sourceId = useId();
   const targetId = useId();
   const [pair, setPair] = useState(context.pair);
@@ -195,6 +197,8 @@ export default function HostedReviewView({
           <label htmlFor={sourceId}>
             Source branch
             <Select
+              listHeight={listHeight}
+              popupAlign={pickerAlign}
               id={sourceId}
               aria-label="Source branch"
               value={source}
@@ -208,6 +212,8 @@ export default function HostedReviewView({
           <label htmlFor={targetId}>
             Target branch
             <Select
+              listHeight={listHeight}
+              popupAlign={pickerAlign}
               id={targetId}
               aria-label="Target branch"
               value={target}

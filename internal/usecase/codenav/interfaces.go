@@ -3,6 +3,7 @@ package codenav
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 )
@@ -40,11 +41,15 @@ type Snapshot struct {
 	Text string // Normalized logical text.
 }
 
+// ErrFileTooLarge identifies an admitted dependency beyond the source preview limit.
+var ErrFileTooLarge = errors.New("navigation source exceeds the preview limit")
+
 // Files supplies only admitted inputs to language engines.
 type Files interface {
 	// Paths lists absolute candidates and whether discovery was truncated.
 	Paths(ctx context.Context) ([]string, bool, error)
 	// Read returns logical text for an individually admitted path.
+	// ErrFileTooLarge preserves only the admitted physical path for language filtering.
 	Read(ctx context.Context, path string) (Snapshot, error)
 }
 

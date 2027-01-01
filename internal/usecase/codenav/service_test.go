@@ -206,70 +206,91 @@ func TestReferenceNavigation(t *testing.T) {
 	)
 }
 
-// TestDefinitionLimit bounds returned matches even for a single large file.
+// TestDefinitionLimit reports only admitted alternatives beyond the picker limit.
 func TestDefinitionLimit(t *testing.T) {
 	t.Parallel()
-	// Arrange more alternatives than can be returned.
-	ctrl := gomock.NewController(t)
-	access, engine, files := mocks.NewMockAccess(ctrl), mocks.NewMockEngine(ctrl), mocks.NewMockWorkspace(ctrl)
-	access.EXPECT().
-		OpenNavigation(gomock.Any(), nav.Selection{
-			TaskID:     "",
-			SessionID:  mo.None[string](),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
-			Root:       "",
-			Path:       "",
-			Token:      "a",
-		}).
-		Return(nav.Source{
-			Root:  "",
-			Raw:   "",
-			Path:  "/a",
-			Files: files,
-		}, nil)
-	hits := make([]nav.Location, 501)
-	for i := range hits {
-		hits[i] = nav.Location{
-			OpeningPath:  "/a",
-			Character:    0,
-			Path:         "/a",
-			Line:         i,
-			EndLine:      i,
-			EndCharacter: 1,
+	for _, tc := range []struct {
+		denied bool // The first extra hit is no longer accessible.
+		later  bool // A separate admitted target follows the denied hit.
+	}{{false, false}, {true, false}, {true, true}} {
+		// Arrange overflow within the file, only revoked hits, or a later accessible file.
+		ctrl := gomock.NewController(t)
+		access, engine, files := mocks.NewMockAccess(ctrl), mocks.NewMockEngine(ctrl), mocks.NewMockWorkspace(ctrl)
+		access.EXPECT().
+			OpenNavigation(gomock.Any(), nav.Selection{
+				TaskID:     "",
+				SessionID:  mo.None[string](),
+				ProjectKey: "",
+				WorktreeID: mo.None[string](),
+				Root:       "",
+				Path:       "",
+				Token:      "a",
+			}).
+			Return(nav.Source{
+				Root:  "",
+				Raw:   "",
+				Path:  "/a",
+				Files: files,
+			}, nil)
+		hits := make([]nav.Location, 0, 502)
+		for i := range 501 {
+			hits = append(hits, nav.Location{
+				OpeningPath:  "/a",
+				Character:    0,
+				Path:         "/a",
+				Line:         i,
+				EndLine:      i,
+				EndCharacter: 1,
+			})
 		}
+		if tc.denied {
+			hits[500].Path, hits[500].OpeningPath = "/b", "/b"
+			files.EXPECT().Grant(gomock.Any(), "/b", "/b").Return(nav.Target{}, web.ErrFileGrantInvalid).AnyTimes()
+		}
+		if tc.later {
+			last := hits[500]
+			last.Path, last.OpeningPath = "/c", "/c"
+			hits = append(hits, last)
+			files.EXPECT().Grant(gomock.Any(), "/c", "/c").Return(nav.Target{
+				Text:        "",
+				DisplayPath: "",
+				ReadOnly:    false,
+				Token:       "c",
+			}, nil).AnyTimes()
+		}
+		engine.EXPECT().
+			Navigate(gomock.Any(), gomock.Any()).
+			Return(nav.Result{
+				Unavailable: false,
+				Truncated:   false,
+				Locations:   hits,
+			}, nil)
+		files.EXPECT().
+			Grant(gomock.Any(), "/a", "/a").
+			Return(nav.Target{
+				Text:        "",
+				DisplayPath: "",
+				ReadOnly:    false,
+				Token:       "a",
+			}, nil).
+			AnyTimes()
+		// Act on the draft.
+		result, err := nav.New(access, engine).
+			NavigateCode(t.Context(), web.CodeNavigationCommand{
+				Target:       web.ReviewTarget{},
+				Root:         "",
+				Path:         "",
+				Line:         0,
+				Character:    0,
+				ExpectedHash: mo.None[string](),
+				References:   false,
+				Token:        "a",
+				Content:      mo.Some(strings.Repeat("x\n", 501)),
+			})
+
+		// Assert only an accessible extra hit makes the list incomplete.
+		require.NoError(t, err)
+		require.Len(t, result.Locations, 500)
+		require.Equal(t, !tc.denied || tc.later, result.Truncated)
 	}
-	engine.EXPECT().
-		Navigate(gomock.Any(), gomock.Any()).
-		Return(nav.Result{
-			Unavailable: false,
-			Truncated:   false,
-			Locations:   hits,
-		}, nil)
-	files.EXPECT().
-		Grant(gomock.Any(), "/a", "/a").
-		Return(nav.Target{
-			Text:        "",
-			DisplayPath: "",
-			ReadOnly:    false,
-			Token:       "a",
-		}, nil).
-		AnyTimes()
-	// Act on the draft.
-	result, err := nav.New(access, engine).
-		NavigateCode(t.Context(), web.CodeNavigationCommand{
-			Target:       web.ReviewTarget{},
-			Root:         "",
-			Path:         "",
-			Line:         0,
-			Character:    0,
-			ExpectedHash: mo.None[string](),
-			References:   false,
-			Token:        "a",
-			Content:      mo.Some(strings.Repeat("x\n", 501)),
-		})
-	// Assert bounded results and visible incompleteness.
-	require.NoError(t, err)
-	require.Len(t, result.Locations, 500)
-	require.True(t, result.Truncated)
 }

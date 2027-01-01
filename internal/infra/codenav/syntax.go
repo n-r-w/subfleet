@@ -12,8 +12,6 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 	"github.com/samber/mo"
 	"m31labs.dev/canopy/pkg/facts"
-
-	nav "github.com/n-r-w/subfleet/internal/usecase/codenav"
 )
 
 // Work limits per parser invocation and nested syntax traversal.
@@ -64,6 +62,7 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 	}
 
 	scan := scanner{
+		spellings:   make(map[string]string),
 		exports:     make(map[string][]string),
 		bound:       make(map[scopeName]bool),
 		doc:         doc,
@@ -85,6 +84,15 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 			}
 		}
 	}
+	// Release spare backing storage before publishing the immutable summary.
+	if len(doc.words) < cap(doc.words) {
+		doc.words = slices.Clone(doc.words)
+	}
+	for name, defs := range doc.defs {
+		if len(defs) < cap(defs) {
+			doc.defs[name] = slices.Clone(defs)
+		}
+	}
 	return doc, ctx.Err()
 }
 
@@ -96,6 +104,7 @@ type scopeName struct {
 
 // scanner supplements Canopy declarations with lexical and non-call identifier syntax.
 type scanner struct {
+	spellings   map[string]string   // Shared identifier strings within this parse only.
 	bound       map[scopeName]bool  // Names already declared in each assignment scope.
 	exports     map[string][]string // Local names listed by a separate export statement.
 	doc         *document           // Summary being built.
@@ -189,7 +198,7 @@ func (s *scanner) isDefaultExport(statement *ts.Node) bool {
 }
 
 // advance converts each byte only once, including on long single-line documents.
-func (s *scanner) advance(end int) int {
+func (s *scanner) advance(end int) uint32 {
 	for _, r := range string(s.source[s.cursor:end]) {
 		if r == '\n' {
 			s.column = 0
@@ -198,7 +207,16 @@ func (s *scanner) advance(end int) int {
 		}
 	}
 	s.cursor = end
-	return s.column
+	return uint32(s.column) //nolint:gosec // UTF-16 columns cannot exceed maxFile source bytes.
+}
+
+// intern reuses repeated names without keeping a global string pool.
+func (s *scanner) intern(name string) string {
+	if shared, ok := s.spellings[name]; ok {
+		return shared
+	}
+	s.spellings[name] = name
+	return name
 }
 
 // record separates the declaration site from identifier uses and qualified selections.
@@ -213,22 +231,11 @@ func (s *scanner) record(n *ts.Node) {
 	if name == blankIdentifier && s.doc.lang == golang {
 		return
 	}
-	line := int(n.StartPoint().Row)
-	start := s.advance(int(n.StartByte()))
-	end := s.advance(int(n.EndByte()))
-	loc := nav.Location{
-		Path:         s.doc.path,
-		OpeningPath:  s.doc.path,
-		Line:         line,
-		Character:    start,
-		EndLine:      line,
-		EndCharacter: end,
-	}
-	s.indexWord(n, name, loc)
+	s.indexWord(n, s.intern(name))
 }
 
 // indexWord classifies labels and qualified names before recording lexical declarations.
-func (s *scanner) indexWord(n *ts.Node, name string, loc nav.Location) {
+func (s *scanner) indexWord(n *ts.Node, name string) {
 	parent := n.Parent()
 	qualifier := ""
 	switch parent.Type(s.lang) {
@@ -246,10 +253,12 @@ func (s *scanner) indexWord(n *ts.Node, name string, loc nav.Location) {
 	}
 	wordIndex := len(s.doc.words)
 	s.doc.words = append(s.doc.words, occurrence{
-		loc:        loc,
+		line:       n.StartPoint().Row,
+		char:       s.advance(int(n.StartByte())),
+		endChar:    s.advance(int(n.EndByte())),
 		offset:     n.StartByte(),
 		name:       name,
-		qualifier:  qualifier,
+		qualifier:  s.intern(qualifier),
 		literalKey: parent.Type(s.lang) == nodeLiteralElement && qualifier != "",
 	})
 	if qualifier != "" || !s.declares(n) {

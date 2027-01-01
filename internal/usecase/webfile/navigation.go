@@ -21,6 +21,9 @@ func (s *Service) OpenNavigation(ctx context.Context, selection codenav.Selectio
 	if err != nil {
 		return codenav.Source{}, err
 	}
+	if formatErr := navigationError(source.format); formatErr != nil {
+		return codenav.Source{}, formatErr
+	}
 	return codenav.Source{
 		Root: key.navigationRoot(),
 		Path: source.path,
@@ -101,23 +104,25 @@ func (s *Service) reviewKey(ctx context.Context, owner FileCheckout, relativePat
 	}, nil
 }
 
-// snapshot admits only regular bounded source documents using viewer classification.
+// snapshot retains the physical identity for route checks before reporting size limits.
 func (s *Service) snapshot(ctx context.Context, key grantKey) (sourceSnapshot, error) {
 	file, err := s.reader.Open(ctx, key.path)
 	if err != nil {
 		return sourceSnapshot{}, key.hostError(err)
 	}
 	_, source, err := readAndClose(key, file)
-	if err != nil {
-		return sourceSnapshot{}, err
+	return source, err
+}
+
+// navigationError restricts admitted snapshots to bounded source previews.
+func navigationError(format formatInfo) error {
+	if format.kind == web.PreviewOversized {
+		return web.ErrFileTooLarge
 	}
-	if source.format.kind == web.PreviewOversized {
-		return sourceSnapshot{}, web.ErrFileTooLarge
+	if !format.isSource() {
+		return web.ErrBinaryFile
 	}
-	if !source.format.isSource() {
-		return sourceSnapshot{}, web.ErrBinaryFile
-	}
-	return source, nil
+	return nil
 }
 
 // navigationWorkspace retains only the original grant identity and its physical source.
@@ -146,6 +151,12 @@ func (w *navigationWorkspace) Paths(ctx context.Context) (paths []string, trunca
 // Read supplies normalized logical text after admission.
 func (w *navigationWorkspace) Read(ctx context.Context, path string) (codenav.Snapshot, error) {
 	_, source, err := w.admit(ctx, path)
+	if errors.Is(err, web.ErrFileTooLarge) {
+		return codenav.Snapshot{
+			Path: source.path,
+			Text: "",
+		}, errors.Join(codenav.ErrFileTooLarge, err)
+	}
 	if err != nil {
 		return codenav.Snapshot{}, err
 	}
@@ -224,7 +235,7 @@ func (w *navigationWorkspace) admit(ctx context.Context, path string) (grantKey,
 		}
 		key.path = source.path
 	}
-	return key, source, nil
+	return key, source, navigationError(source.format)
 }
 
 // checkRooted enforces checkout policy on both direct paths and re-entry through external links.

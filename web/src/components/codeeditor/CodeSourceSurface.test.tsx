@@ -132,18 +132,9 @@ describe('CodeSourceSurface', () => {
     request.mockRestore();
   });
 
-  // A stale precondition needs a new source; transient failures allow another attempt.
-  it.each([
-    [409, 'conflict', /reload the file/i],
-    [409, 'stale', /checkout/i],
-    [500, 'internal_error', undefined],
-  ] as const)('guides recovery for %s %s', async (status, code, message) => {
-    // Arrange
+  // Request a definition from the clean editor revision.
+  function requestDefinition() {
     const handleRef = createRef<CodeSourceHandle>();
-    const request = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(Response.json({ code, error: 'failure' }, { status }));
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <CodeSourceSurface
         handleRef={handleRef}
@@ -161,8 +152,37 @@ describe('CodeSourceSurface', () => {
     const view = handleRef.current?.getView();
     if (!view) throw Error();
     vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
-    // Act
     fireEvent.click(view.contentDOM.firstElementChild as HTMLElement, { ctrlKey: true });
+  }
+
+  // Only an incomplete search qualifies the empty message.
+  it.each([false, true])('explains empty results with truncated=%s', async (truncated) => {
+    // Arrange
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ status: 'ok', locations: [], truncated }));
+    // Act
+    requestDefinition();
+    // Assert
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/no locations/i);
+    expect(/search limits/i.test(dialog.textContent)).toBe(truncated);
+    request.mockRestore();
+  });
+
+  // A stale precondition needs a new source; transient failures allow another attempt.
+  it.each([
+    [409, 'conflict', /reload the file/i],
+    [409, 'stale', /checkout/i],
+    [500, 'internal_error', undefined],
+  ] as const)('guides recovery for %s %s', async (status, code, message) => {
+    // Arrange
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code, error: 'failure' }, { status }));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Act
+    requestDefinition();
     // Assert
     const dialog = await screen.findByRole('dialog');
     if (message) expect(dialog).toHaveTextContent(message);

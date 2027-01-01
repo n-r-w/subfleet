@@ -27,10 +27,27 @@ func TestRecursiveRecovery(t *testing.T) {
 	require.NoError(t, s.Apply(target))
 	awaitKind(t, s, target, liveworkspace.WatchReady)
 
-	// Act: replace the child and use an ordinary filesystem hint as the recovery trigger.
+	// Act: replace the child without waiting between removal and recreation.
 	require.NoError(t, os.Remove(child))
 	require.NoError(t, os.Mkdir(child, 0o700))
-	awaitPath(t, s, target, child)
+
+	// Assert coverage inside the replacement. The first child hint may describe
+	// removal, so probe again on each child hint until the probe itself is observed.
+	probe := filepath.Join(child, "probe")
+	awaitSignal(t, s, target, func(signal liveworkspace.WatchSignal) bool {
+		if signal.Kind != liveworkspace.WatchChanged {
+			return false
+		}
+		if slices.Contains(signal.Paths, probe) {
+			return true
+		}
+		if slices.Contains(signal.Paths, child) {
+			require.NoError(t, os.WriteFile(probe, []byte("probe"), 0o600))
+		}
+		return false
+	})
+
+	// Act: write a distinct file once after observing the probe.
 	file := filepath.Join(child, "after")
 	require.NoError(t, os.WriteFile(file, []byte("after"), 0o600))
 

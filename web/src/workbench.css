@@ -1155,7 +1155,17 @@ body .ant-message .ant-message-notice-title {
   font-size: 12px;
   line-height: 1.45;
 }
+/* Alignment can shift a picker only if the complete popup fits the viewport. */
+.ant-select-dropdown,
+.sf-stage-picker,
+.sf-stages-popover-container,
+.sf-group-popover-container,
+.sf-stage-submenu-popup .ant-dropdown-menu {
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
+}
 .sf-select-popup {
+  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
 }

@@ -29,6 +29,7 @@ const labels = {
   retry: 'Retry',
   loading: 'Searching…',
   empty: 'No locations found.',
+  partialEmpty: 'No locations found within search limits.',
   noMatch: 'No matching locations.',
   unavailable: 'Navigation unavailable for this symbol.',
   partial: 'Partial results',
@@ -167,7 +168,9 @@ export function NavigationPopover({
         ? labels.unavailable
         : locations.length
           ? labels.noMatch
-          : labels.empty;
+          : result.truncated
+            ? labels.partialEmpty
+            : labels.empty;
   return createPortal(
     <div ref={panel} className="sf-nav-picker" role="dialog" tabIndex={-1} aria-label={title}>
       <header>

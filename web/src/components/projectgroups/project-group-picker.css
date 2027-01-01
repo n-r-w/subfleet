@@ -118,5 +118,5 @@
 }
 
 .sf-group-picker-list {
-  max-height: 180px;
+  max-height: min(180px, 60dvh);
 }

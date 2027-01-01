@@ -2,8 +2,10 @@
 package codenav
 
 import (
+	"container/list"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,10 +16,15 @@ import (
 
 // Limits apply independently to one parse, one request and the shared revision cache.
 const (
-	maxFile  = 512 << 10
-	maxBytes = 16 << 20
+	maxFile  = 2 << 20
+	maxBytes = 32 << 20
 	maxFiles = 4096
-	maxNames = 600000
+	maxNames = 2_000_000
+
+	// Shared capacity allows two full workspaces to coexist across language changes.
+	cacheMaxFiles = 8192
+	cacheMaxBytes = 64 << 20
+	cacheMaxNames = 4_000_000
 )
 
 // revision identifies an immutable admitted dependency, never the active editor overlay.
@@ -27,12 +34,20 @@ type revision struct {
 	hash [sha256.Size]byte // Digest of logical source.
 }
 
+// cacheEntry pairs an immutable summary with its eviction costs.
+type cacheEntry struct {
+	key  revision  // Verified source identity.
+	doc  *document // Completed syntax summary.
+	size int       // Logical source bytes.
+}
+
 // Engine shares only completed syntax summaries; every request reconstructs visibility.
 type Engine struct {
-	mu    sync.Mutex             // Protects cache and its budget.
-	cache map[revision]*document // Syntax by verified snapshot.
-	bytes int                    // Total input size retained by the cache.
-	names int                    // Total occurrences retained by the cache.
+	mu    sync.Mutex                 // Protects cache and its budget.
+	cache map[revision]*list.Element // Revision index into order.
+	order list.List                  // Most recently used entry first.
+	bytes int                        // Total input size retained by the cache.
+	names int                        // Total occurrences retained by the cache.
 }
 
 // Compile-time check against the application port.
@@ -42,7 +57,8 @@ var _ nav.Engine = (*Engine)(nil)
 func New() *Engine {
 	return &Engine{
 		mu:    sync.Mutex{},
-		cache: make(map[revision]*document),
+		cache: make(map[revision]*list.Element),
+		order: list.List{},
 		bytes: 0,
 		names: 0,
 	}
@@ -80,7 +96,7 @@ func (e *Engine) Navigate(ctx context.Context, q nav.Query) (nav.Result, error) 
 	if !q.References && !current.partial && selected.qualifier == "" {
 		localCost = len(current.defs[selected.name])
 		if decl, ok := current.local(selected.name, selected.offset); ok {
-			result.Locations = []nav.Location{current.words[decl.word].loc}
+			result.Locations = []nav.Location{current.words[decl.word].location(current.path)}
 			return result, ctx.Err()
 		}
 	}
@@ -112,13 +128,18 @@ func candidatePaths(ctx context.Context, q nav.Query, current *document) (paths 
 	return paths, truncated, nil
 }
 
+// compatible applies the same language rule to candidate spellings and physical targets.
+func compatible(path, lang string) bool {
+	return family(language(path)) == lang
+}
+
 // admissions maps each physical document to the spellings admitted in this request.
 type admissions map[string][]string
 
 // add reports whether this document needs parsing. Prefer an independently
 // admitted direct path for references, regardless of import order.
 func (a admissions) add(snapshot nav.Snapshot, path, lang string) bool {
-	if family(language(snapshot.Path)) != lang {
+	if !compatible(snapshot.Path, lang) {
 		return false
 	}
 	prior := a[snapshot.Path]
@@ -128,6 +149,11 @@ func (a admissions) add(snapshot nav.Snapshot, path, lang string) bool {
 		a[snapshot.Path] = append(prior, path)
 	}
 	return len(prior) == 0
+}
+
+// skippedSource reports a size rejection only for a compatible physical dependency.
+func skippedSource(snapshot nav.Snapshot, err error, lang string) bool {
+	return errors.Is(err, nav.ErrFileTooLarge) && compatible(snapshot.Path, lang)
 }
 
 // workspace checks each unique compatible candidate once, before consulting the revision cache.
@@ -148,28 +174,37 @@ func (e *Engine) workspace(
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, false, ctxErr
 		}
-		if seen[path] || family(language(path)) != current.lang {
+		if seen[path] || !compatible(path, current.lang) {
 			continue
-		}
-		if len(seen) >= maxFiles || size >= maxBytes || names >= maxNames {
-			truncated = true
-			break
 		}
 		seen[path] = true
 		snapshot, readErr := q.Files.Read(ctx, path)
-		if readErr != nil || !routes.add(snapshot, path, current.lang) {
+		if readErr != nil {
+			truncated = truncated || skippedSource(snapshot, readErr, current.lang)
 			continue
 		}
+		if !routes.add(snapshot, path, current.lang) {
+			continue
+		}
+		// Only distinct admitted documents consume workspace capacity.
 		text := snapshot.Text
-		size += len(text)
-		if len(text) > maxFile || size > maxBytes {
+		if len(text) > maxFile {
 			truncated = true
 			continue
+		}
+		if len(docs) >= maxFiles || size+len(text) > maxBytes {
+			truncated = true
+			break
 		}
 		doc, parseErr := e.dependency(ctx, q.Root, snapshot.Path, text)
 		if parseErr != nil {
 			return nil, false, parseErr
 		}
+		if names+len(doc.words) > maxNames {
+			truncated = true
+			break
+		}
+		size += len(text)
 		truncated = truncated || doc.partial
 		names += len(doc.words)
 		docs = append(docs, doc)
@@ -187,29 +222,51 @@ func (e *Engine) dependency(ctx context.Context, root, path, text string) (*docu
 		path: path,
 		hash: sha256.Sum256([]byte(text)),
 	}
-	e.mu.Lock()
-	cached := e.cache[key]
-	e.mu.Unlock()
-	if cached != nil {
+	if cached := e.cached(key); cached != nil {
 		return cached, nil
 	}
 	doc, err := parse(ctx, root, path, text, language(path))
-	if err != nil || doc.partial {
-		return doc, err
+	if err == nil && !doc.partial {
+		e.store(key, doc, len(text))
 	}
+	return doc, err
+}
+
+// cached promotes a verified revision on a hit.
+func (e *Engine) cached(key revision) *document {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.cache[key] == nil {
-		if len(e.cache) >= maxFiles || e.bytes+len(text) > maxBytes || e.names+len(doc.words) > maxNames {
-			clear(e.cache)
-			e.bytes = 0
-			e.names = 0
-		}
-		e.cache[key] = doc
-		e.bytes += len(text)
-		e.names += len(doc.words)
+	el := e.cache[key]
+	if el == nil {
+		return nil
 	}
-	return doc, nil
+	e.order.MoveToFront(el)
+	return el.Value.(*cacheEntry).doc
+}
+
+// store publishes a completed revision within the shared cache budgets.
+func (e *Engine) store(key revision, doc *document, size int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// Concurrent misses can finish parsing the same revision independently.
+	if el := e.cache[key]; el != nil {
+		e.order.MoveToFront(el)
+		return
+	}
+	entry := &cacheEntry{
+		key:  key,
+		doc:  doc,
+		size: size,
+	}
+	e.cache[key] = e.order.PushFront(entry)
+	e.bytes += size
+	e.names += len(doc.words)
+	for len(e.cache) > cacheMaxFiles || e.bytes > cacheMaxBytes || e.names > cacheMaxNames {
+		oldest := e.order.Remove(e.order.Back()).(*cacheEntry)
+		delete(e.cache, oldest.key)
+		e.bytes -= oldest.size
+		e.names -= len(oldest.doc.words)
+	}
 }
 
 // Grammar names match the subset embedded in the binary.

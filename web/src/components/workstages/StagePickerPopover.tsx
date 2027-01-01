@@ -2,6 +2,7 @@ import { Popover } from 'antd';
 import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import type { WorkStage } from '../../api/types';
 import { useSetTaskWorkStage, useWorkStages } from '../../state/useWorkStages';
+import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { WorkStageIcon } from './WorkStageIcon';
@@ -319,7 +320,8 @@ export function StagePickerPopover({
       open={open}
       trigger="click"
       placement="bottomLeft"
-      align={{ overflow: { shiftX: true, adjustY: true } }}
+      arrow={false}
+      align={pickerAlign}
       classNames={{ root: 'sf-stage-popover', container: 'sf-stage-picker' }}
       destroyOnHidden
       onOpenChange={(next) => {

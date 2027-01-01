@@ -1,6 +1,6 @@
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { workspaceTargetKey } from '../../api/types';
 import { rootCheckoutLabel } from '../../state/useReview';
@@ -13,6 +13,7 @@ import {
   type ReviewWorkspace,
 } from './CheckoutSwitcher';
 import { restrictedPathsNotice } from './changeFiles';
+import { GitErrorNotice } from './GitErrorNotice';
 import type { useReviewStatus } from './reviewPair';
 import { type CheckoutProps, isNotRepository, notRepositoryLabel, Problem } from './useCheckout';
 import './checkout-switcher.css';
@@ -22,6 +23,7 @@ const changesLabel = 'Changes';
 const returnCheckoutPrefix = 'Back to';
 const unbornSuffix = ' · No commits yet';
 const sharedWorktreeNotice = 'Shared worktree · Includes changes by others.';
+const initialGitErrorTitle = 'Git status error';
 
 /** Keeps the checkout identity, header switcher, and removed-worktree recovery visible. */
 export function CheckoutIdentity({
@@ -31,6 +33,7 @@ export function CheckoutIdentity({
   linkedRoot,
   header,
   actions,
+  controls,
   onRefresh,
   hosted,
   children,
@@ -46,7 +49,9 @@ export function CheckoutIdentity({
   hosted?: ReturnType<typeof useReviewStatus>;
   /** Git controls kept with the checkout identity above the file list. */
   actions?: ReactNode;
-  /** Scope controls and files for the selected checkout. */
+  /** Review scope and search stay above the scrolling file list. */
+  controls?: ReactNode;
+  /** Files for the selected checkout. */
   children?: ReactNode;
   /** Selects a delegated checkout or returns to the chat checkout. */
   select: (session?: string) => void;
@@ -86,6 +91,8 @@ export function CheckoutIdentity({
   const showSwitcher = activeWorkspaces.length > 0;
 
   const initial = data?.initial_git_error ?? detail?.initial_git_error;
+  const [dismissedInitial, setDismissedInitial] = useState<string>();
+  if (!initial && dismissedInitial) setDismissedInitial(undefined);
   const heading = `${activeBranch || (data ? detachedCheckoutLabel : changesLabel)}${data?.unborn ? unbornSuffix : ''}`;
   const rootLabel = rootCheckoutLabel(rootBranch, rootPath);
   const backLabel = `${returnCheckoutPrefix} ${rootLabel}`;
@@ -144,7 +151,13 @@ export function CheckoutIdentity({
         {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
         {isNotRepository(error) && <div className="sf-changes-empty">{notRepositoryLabel}</div>}
         {checkout.removed && error && <Problem error={error} />}
-        {initial && <div role="alert">{initial}</div>}
+        {initial && dismissedInitial !== initial && (
+          <GitErrorNotice
+            title={initialGitErrorTitle}
+            message={initial}
+            onDismiss={() => setDismissedInitial(initial)}
+          />
+        )}
         {data && (
           <>
             {selected?.shared && <div>{sharedWorktreeNotice}</div>}
@@ -153,6 +166,7 @@ export function CheckoutIdentity({
         )}
         {actions}
       </div>
+      {controls}
       <div className="sf-scroll">
         {children}
         {!showSwitcher && removedWorkspaces.length > 0 && (

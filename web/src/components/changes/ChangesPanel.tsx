@@ -18,21 +18,31 @@ import { ChangesTree, type TreeAction } from './ChangesTree';
 import { CheckoutIdentity } from './CheckoutIdentity';
 import { CommitComposer, type CommitDraft } from './CommitComposer';
 import { countLocalLayers, formatRefLabel } from './changeFiles';
+import { GitErrorNotice } from './GitErrorNotice';
 import { type GitAction, gitDecision, hasConfiguredRemoteUpstream } from './gitDecision';
 import { type ReviewContext, useReviewStatus } from './reviewPair';
 import type { CheckoutProps } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
 import './changes.css';
 
+/** Popover title for a local commit whose follow-up push failed. */
+const partialPushErrorTitle = 'Push failed after local commit';
+
 /** Transient work tied to its checkout rather than to the currently selected panel. */
 export interface CheckoutWork {
   /** Commit editor text and its optional generated snapshot. */ draft: CommitDraft;
   /** Current command label. */ running?: string;
-  /** Original operation error, preserved across tab changes. */ error?: string;
+  /** Original operation error, preserved across tab changes until dismissed or superseded. */
+  error?: {
+    /** Action label captured when the failing operation started. */ action?: string;
+    /** Original diagnostic returned by the daemon or Git CLI. */ message: string;
+  };
   /** A consumed local commit with a failed follow-up push. */ partial?: {
     /** Branch whose push failed. */ branch?: string;
     /** Original outcome, including the successful commit and push failure. */ result: GitSchemas['WebGitCommitResult'];
     /** A later Fetch supersedes the failure as evidence of tracking state. */ fetched?: boolean;
+    /** Hides the partial-failure banner without discarding recovery state for Git decisions. */
+    dismissed?: boolean;
   };
   /** Require a new checkout observation before more mutations. */ stale?: boolean;
 }
@@ -225,7 +235,10 @@ function CheckoutChanges({
       await action();
     } catch (reason) {
       update({
-        error: reason instanceof Error ? reason.message : String(reason),
+        error: {
+          action: label,
+          message: reason instanceof Error ? reason.message : String(reason),
+        },
         stale:
           reason instanceof GitApiError &&
           ['stale_index', 'branch_changed', 'stale'].includes(reason.code ?? ''),
@@ -398,6 +411,7 @@ function CheckoutChanges({
                 busy={request.busy}
                 disabled={!!current.running}
                 error={request.error}
+                onDismissError={request.cancel}
                 onEdit={(text) => {
                   request.cancel();
                   update({ draft: { ...current.draft, text } });
@@ -429,7 +443,9 @@ function CheckoutChanges({
                 if (!blocked && allowed && confirmation?.branch === state.branch)
                   confirmation.execute();
                 else if (confirmation)
-                  update({ error: 'The checkout changed. Choose the Git action again.' });
+                  update({
+                    error: { message: 'The checkout changed. Choose the Git action again.' },
+                  });
                 setConfirmation(undefined);
               }}
             >
@@ -438,33 +454,39 @@ function CheckoutChanges({
                   {decision.notice}
                 </div>
               )}
-              {partial && !synchronized && (
-                <div role="alert" className="sf-git-error">
-                  Committed locally ({partial.result.short_oid}). Push failed:{' '}
-                  {partial.result.push_error}
-                </div>
+              {partial && !synchronized && !partial.dismissed && (
+                <GitErrorNotice
+                  title={partialPushErrorTitle}
+                  prefix={`Committed locally (${partial.result.short_oid}). Push failed`}
+                  message={partial.result.push_error ?? ''}
+                  onDismiss={() => update({ partial: { ...partial, dismissed: true } })}
+                />
               )}
               {current.error && (
-                <div role="alert" className="sf-git-error">
-                  {current.error}
-                </div>
+                <GitErrorNotice
+                  title={current.error.action ? `${current.error.action} failed` : undefined}
+                  message={current.error.message}
+                  onDismiss={() => update({ error: undefined })}
+                />
               )}
             </ChangesToolbar>
           </div>
         )
       }
+      controls={
+        state && (
+          <ScopeControls
+            scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
+            base={scopedBase}
+            refs={state.compare_refs}
+            commits={data.recent_commits ?? []}
+            change={setFileScope}
+            search={search}
+            setSearch={(search) => setScope({ ...scope, search })}
+          />
+        )
+      }
     >
-      {state && (
-        <ScopeControls
-          scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
-          base={scopedBase}
-          refs={state.compare_refs}
-          commits={data.recent_commits ?? []}
-          change={setFileScope}
-          search={search}
-          setSearch={(search) => setScope({ ...scope, search })}
-        />
-      )}
       <ChangesTree
         key={state?.branch ?? ''}
         data={data}

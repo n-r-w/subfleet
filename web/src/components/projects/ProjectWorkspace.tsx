@@ -17,6 +17,7 @@ import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
+import { pickerAlign, useSearchListHeight } from '../ui/popupAlign';
 import { ReadStatus } from '../ui/ReadIssue';
 import {
   COMPACT_EDITOR_WIDTH,
@@ -176,6 +177,7 @@ export default function ProjectWorkspace({
   onSelectCheckout,
   onOpenInspector,
 }: ProjectWorkspaceProps) {
+  const listHeight = useSearchListHeight();
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
   const { project, launch, selected, main, worktrees, summary, counts, status } = workspace;
@@ -258,6 +260,8 @@ export default function ProjectWorkspace({
   }
   const checkoutSwitcher = hasSwitcher && (
     <Select
+      listHeight={listHeight}
+      popupAlign={pickerAlign}
       className={
         compactLaunch
           ? 'sf-project-checkout-switcher sf-project-checkout-switcher-compact'

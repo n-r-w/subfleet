@@ -89,7 +89,8 @@
 
 .ant-popover .ant-popover-container.sf-checkout-switcher-popover-container {
   padding: 0;
-  overflow: hidden;
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
   background: var(--sf-q-popover-bg);
   border: 1px solid var(--sf-border);
   border-radius: 8px;

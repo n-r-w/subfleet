@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { Chevron } from './Disclosure';
+import { pickerAlign } from './popupAlign';
 
 /** Searchable row with an optional heading for consecutive options in the same group. */
 export interface SearchSelectOption {
@@ -147,6 +148,7 @@ export function SearchSelect({
 
   return (
     <Select<string, SearchSelectOption>
+      popupAlign={pickerAlign}
       {...rest}
       ref={selectRef}
       // Pass null instead of undefined when empty so rc-select stays controlled and clears immediately.

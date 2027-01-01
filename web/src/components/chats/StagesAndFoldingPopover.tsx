@@ -2,6 +2,7 @@ import { Button, Popover } from 'antd';
 import { lazy, Suspense, useCallback, useId, useRef, useState } from 'react';
 import type { useWorkStages } from '../../state/useWorkStages';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
+import { pickerAlign } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import './sidebar-controls.css';
@@ -160,7 +161,7 @@ export function StagesAndFoldingPopover({
         fresh
         trigger="click"
         placement="bottomRight"
-        align={{ overflow: { adjustX: true, shiftX: true, adjustY: true } }}
+        align={pickerAlign}
         arrow={false}
         open={open}
         onOpenChange={(next) => changeOpen(next, false)}

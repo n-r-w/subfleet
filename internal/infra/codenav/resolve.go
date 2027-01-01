@@ -16,7 +16,7 @@ type symbol struct {
 }
 
 // location is the identity shared by both navigation operations.
-func (s symbol) location() nav.Location { return s.doc.words[s.decl.word].loc }
+func (s symbol) location() nav.Location { return s.doc.words[s.decl.word].location(s.doc.path) }
 
 // index groups module-level symbols by public name for cross-file lookup.
 type index struct {
@@ -91,15 +91,16 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 					continue
 				}
 			}
-			if wanted[w.loc] {
+			loc := w.location(doc.path)
+			if wanted[loc] {
 				continue
 			}
 			if ctx.Err() != nil || idx.remaining < 0 {
 				return out
 			}
 			if idx.references(doc, w, wanted) {
-				w.loc.OpeningPath = idx.routes[doc.path][0]
-				out = append(out, w.loc)
+				loc.OpeningPath = idx.routes[doc.path][0]
+				out = append(out, loc)
 			}
 		}
 	}

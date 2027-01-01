@@ -336,6 +336,29 @@ func TestNavigationAliases(t *testing.T) {
 	_, err = active.Files.Read(ctx, denied)
 	// Assert checkout admission applies to the destination too.
 	require.Error(t, err)
+	// Arrange oversized sources behind a denied alias and an admitted route.
+	large := bytes.Repeat([]byte("x"), (2<<20)+1)
+	require.NoError(t, os.WriteFile(metadata, large, 0o600))
+	other := filepath.Join(base, "large.txt")
+	require.NoError(t, os.WriteFile(other, large, 0o600))
+	require.NoError(t, os.Symlink(other, filepath.Join(base, "generated.ts")))
+	cmd.Content = mo.Some("import {unused} from '../generated.ts'\n" + direct + "D")
+	cmd.Line, cmd.Character, cmd.References = 2, 0, false
+	// Act with a compatible spelling that resolves outside the script family.
+	complete, err := nav.NavigateCode(ctx, cmd)
+	// Assert an incompatible physical target cannot suppress a unique jump.
+	require.NoError(t, err)
+	require.Len(t, complete.Locations, 1)
+	require.False(t, complete.Truncated)
+	// Arrange a compatible oversized file inside the checkout.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "large.ts"), large, 0o600))
+	// Act on both routes.
+	_, deniedErr := active.Files.Read(ctx, denied)
+	_, sizeErr := active.Files.Read(ctx, filepath.Join(root, "large.ts"))
+	// Assert only admitted files reveal a size limit.
+	require.Error(t, deniedErr)
+	require.NotErrorIs(t, deniedErr, codenav.ErrFileTooLarge)
+	require.ErrorIs(t, sizeErr, codenav.ErrFileTooLarge)
 	// Act on the independently admitted direct route.
 	view, err := files.InspectFile(ctx, writable)
 	// Assert inspection retains write access.

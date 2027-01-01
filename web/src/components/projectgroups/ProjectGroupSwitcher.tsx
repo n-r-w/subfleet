@@ -7,6 +7,7 @@ import {
   UNGROUPED_PROJECT_GROUP_LABEL,
   UNGROUPED_PROJECT_GROUP_TOKEN,
 } from '../../state/useProjectGroups';
+import { pickerAlign } from '../ui/popupAlign';
 import { ReadStatus } from '../ui/ReadIssue';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
@@ -271,7 +272,7 @@ export function ProjectGroupSwitcher({ scope, onManageGroups }: ProjectGroupSwit
       fresh
       trigger="click"
       placement="bottomRight"
-      align={{ overflow: { adjustX: false, shiftX: true, adjustY: true } }}
+      align={pickerAlign}
       arrow={false}
       open={open}
       onOpenChange={handleOpenChange}

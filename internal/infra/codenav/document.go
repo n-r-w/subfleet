@@ -12,11 +12,25 @@ import (
 
 // occurrence records one syntax identifier, not text in strings or comments.
 type occurrence struct {
-	loc        nav.Location // Half-open editor range.
-	offset     uint32       // Byte position for lexical lookup.
-	name       string       // Identifier spelling.
-	qualifier  string       // Expression or type qualifying a field selection.
-	literalKey bool         // Qualifier names the explicit composite type, not a variable.
+	line       uint32 // Zero-based row of this single-line identifier.
+	char       uint32 // Inclusive UTF-16 column.
+	endChar    uint32 // Exclusive UTF-16 column.
+	offset     uint32 // Byte position for lexical lookup.
+	name       string // Identifier spelling.
+	qualifier  string // Expression or type qualifying a field selection.
+	literalKey bool   // Qualifier names the explicit composite type, not a variable.
+}
+
+// location expands a cached occurrence only when comparing or returning a target.
+func (w occurrence) location(path string) nav.Location {
+	return nav.Location{
+		Path:         path,
+		OpeningPath:  path,
+		Line:         int(w.line),
+		Character:    int(w.char),
+		EndLine:      int(w.line),
+		EndCharacter: int(w.endChar),
+	}
 }
 
 // region is a half-open visibility interval in logical document bytes.
@@ -64,7 +78,7 @@ type document struct {
 // at finds the identifier under the cursor in logical editor coordinates.
 func (d *document) at(line, col int) *occurrence {
 	for i, w := range d.words {
-		if w.loc.Line == line && w.loc.Character <= col && col < w.loc.EndCharacter {
+		if int(w.line) == line && int(w.char) <= col && col < int(w.endChar) {
 			return &d.words[i]
 		}
 	}

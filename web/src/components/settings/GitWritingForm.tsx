@@ -10,6 +10,7 @@ import {
   type SettingsSchemas,
   SettingsValidationError,
 } from '../../api/settings';
+import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 
 /** Git writing namespaces can be edited and reset independently. */
@@ -251,6 +252,7 @@ function NamespaceForm({
         </div>
         {field.key === 'backend' ? (
           <Select
+            popupAlign={pickerAlign}
             size="small"
             aria-label={label}
             value={value}

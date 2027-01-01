@@ -70,7 +70,7 @@
   font: inherit;
 }
 .sf-stage-list {
-  max-height: 256px;
+  max-height: min(256px, 60dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

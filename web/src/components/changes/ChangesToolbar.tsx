@@ -1,15 +1,10 @@
-import {
-  BranchesOutlined,
-  CheckOutlined,
-  DownOutlined,
-  ExportOutlined,
-  SearchOutlined,
-} from '@ant-design/icons';
+import { BranchesOutlined, DownOutlined, ExportOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, type MenuProps, Popconfirm, Popover, Space } from 'antd';
 import { type ReactNode, useState } from 'react';
 import type { GitSchemas } from '../../api/git';
 import { detachedCheckoutLabel } from '../../utils/format';
 import { EntityIcon } from '../ui/EntityIcon';
+import { pickerAlign } from '../ui/popupAlign';
 import { IconButton } from '../ui/ViewHeader';
 import { formatRefLabel } from './changeFiles';
 import type { GitAction } from './gitDecision';
@@ -30,6 +25,11 @@ export const gitActionLabels: Record<GitAction, string> = {
   review: 'Review',
   current: 'Up to date',
 };
+
+/** Keep Git popovers inside the panel's sizing context but outside its scrollports. */
+function gitPopupContainer(trigger: HTMLElement) {
+  return trigger.closest<HTMLElement>('.sf-changes') ?? document.body;
+}
 
 /** Branch picker never switches or creates implicitly. */
 export function BranchPicker({
@@ -59,6 +59,10 @@ export function BranchPicker({
       open={open}
       onOpenChange={onOpen}
       placement="bottomLeft"
+      arrow={false}
+      align={pickerAlign}
+      getPopupContainer={gitPopupContainer}
+      classNames={{ root: 'sf-git-popover' }}
       content={
         <div className="sf-git-popup">
           <Input
@@ -91,10 +95,10 @@ export function BranchPicker({
               .map((branch) => (
                 <Button
                   key={branch}
+                  title={branch}
                   type="text"
                   size="small"
                   aria-current={branch === state.branch}
-                  icon={<CheckOutlined aria-hidden />}
                   disabled={disabled || branch === state.branch}
                   onClick={() => checkout(branch, false)}
                 >
@@ -363,6 +367,10 @@ export function ScopeControls({
         <Popover
           trigger="click"
           placement="bottomLeft"
+          arrow={false}
+          align={pickerAlign}
+          getPopupContainer={gitPopupContainer}
+          classNames={{ root: 'sf-git-popover' }}
           open={open}
           onOpenChange={(open) => {
             setOpen(open);
@@ -391,7 +399,6 @@ export function ScopeControls({
                           size="small"
                           title={ref}
                           aria-current={ref === base}
-                          icon={<CheckOutlined aria-hidden />}
                           onClick={() => choose({ ...scope, base: ref }, true)}
                         >
                           {formatRefLabel(ref)}
@@ -410,7 +417,6 @@ export function ScopeControls({
                     type="text"
                     size="small"
                     aria-current={!scope.commit && !scope.uncommitted}
-                    icon={<CheckOutlined aria-hidden />}
                     onClick={() => choose({ ...scope, uncommitted: undefined, commit: undefined })}
                   >
                     All changes
@@ -419,7 +425,6 @@ export function ScopeControls({
                     type="text"
                     size="small"
                     aria-current={!scope.commit && !!scope.uncommitted}
-                    icon={<CheckOutlined aria-hidden />}
                     onClick={() => choose({ ...scope, uncommitted: true, commit: undefined })}
                   >
                     Uncommitted
@@ -444,7 +449,6 @@ export function ScopeControls({
                           size="small"
                           title={subject}
                           aria-current={scope.commit === oid}
-                          icon={<CheckOutlined aria-hidden />}
                           onClick={() => choose({ ...scope, commit: oid })}
                         >
                           {subject}
