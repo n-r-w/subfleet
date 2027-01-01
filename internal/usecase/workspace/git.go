@@ -78,6 +78,8 @@ type SetupScriptParams struct {
 
 // StatusParams identifies the checkout and its recorded starting ref.
 type StatusParams struct {
+	DisplayOnly bool            // Omit removal safety evidence.
+	KnownLocked mo.Option[bool] // Lock state from the display inventory, if available.
 	// RepoRoot is the main checkout used for repository-wide facts.
 	RepoRoot string
 	// WorktreePath is the checkout being inspected.

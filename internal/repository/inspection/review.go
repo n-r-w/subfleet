@@ -15,7 +15,7 @@ import (
 
 // reviewMembersCTE enumerates sessions owned by the requested task.
 const reviewMembersCTE = `members AS (
- SELECT s.id,s.physical_cwd,s.git_common_dir FROM task_owners o
+ SELECT s.id,s.physical_cwd,s.git_common_dir,s.created_at_ms FROM task_owners o
  JOIN sessions s ON s.orchestrator_id=o.owner_id WHERE o.task_id=?1
  )`
 
@@ -23,9 +23,12 @@ const reviewMembersCTE = `members AS (
 // unregistered origins have no root directory, regardless of navigation hints.
 func (s *Service) ReviewDirectories(ctx context.Context, id string) (_ []checkout.ReviewOrigin, err error) {
 	const query = `WITH ` + taskroot.VisibleRootsCTE + `, ` + reviewMembersCTE + `
- SELECT NULL,coalesce(o.physical_cwd,''),c.git_error,o.git_common_dir FROM roots o
+ SELECT session_id,cwd,git_error,git_common_dir FROM (
+ SELECT NULL AS session_id,coalesce(o.physical_cwd,'') AS cwd,c.git_error,o.git_common_dir,
+        0 AS sort_kind,NULL AS created_at_ms FROM roots o
  LEFT JOIN managed_conversations c ON c.owner=o.id WHERE o.id=?1
- UNION ALL SELECT id,physical_cwd,NULL,git_common_dir FROM members`
+ UNION ALL SELECT id,physical_cwd,NULL,git_common_dir,1,created_at_ms FROM members
+ ) ORDER BY sort_kind ASC,created_at_ms ASC,session_id ASC`
 	rows, err := s.reader.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, fmt.Errorf("query review directories: %w", err)

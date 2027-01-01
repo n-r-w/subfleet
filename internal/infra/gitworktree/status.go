@@ -66,13 +66,21 @@ func (s *Service) InspectWorktreeStatus(
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
-	entries, err := s.ListLinkedWorktrees(ctx, params.RepoRoot)
-	if err != nil {
-		return workspace.WorktreeGitStatus{}, err
-	}
-	listedPath, found := lockedCheckout(&status, entries, root, params.RepoRoot == params.WorktreePath)
-	if !found {
-		return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeNotFound
+	var entries []workspace.LinkedWorktreeEntry
+	var listedPath string
+	// Removal always needs fresh membership and occupancy evidence.
+	if locked, known := params.KnownLocked.Get(); params.DisplayOnly && known {
+		status.Locked = locked
+	} else {
+		entries, err = s.ListLinkedWorktrees(ctx, params.RepoRoot)
+		if err != nil {
+			return workspace.WorktreeGitStatus{}, err
+		}
+		var found bool
+		listedPath, found = lockedCheckout(&status, entries, root, params.RepoRoot == params.WorktreePath)
+		if !found {
+			return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeNotFound
+		}
 	}
 	if commitErr := readCommitStatus(ctx, params, &status, entries, listedPath, hasUpstream); commitErr != nil {
 		return workspace.WorktreeGitStatus{}, commitErr
@@ -207,7 +215,7 @@ func readCommitStatus(ctx context.Context, params wsuc.StatusParams, status *wor
 	entries []workspace.LinkedWorktreeEntry, listedPath string, hasUpstream bool,
 ) error {
 	oid, ok := status.HeadOID.Get()
-	if !ok {
+	if !ok || (params.DisplayOnly && status.Detached) {
 		return nil
 	}
 	if status.Detached {
@@ -234,7 +242,7 @@ func readCommitStatus(ctx context.Context, params wsuc.StatusParams, status *wor
 		return err
 	}
 	status.UnpushedCount, err = unpushedCount(ctx, params.WorktreePath, defaultRef, remote, oid, hasUpstream)
-	if err != nil {
+	if err != nil || params.DisplayOnly {
 		return err
 	}
 	target, err := distinctMergeTarget(

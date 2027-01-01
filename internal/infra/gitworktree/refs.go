@@ -41,12 +41,14 @@ type TrackingRef struct {
 
 // RefObservation holds local ref and remote configuration facts, without worktree inventory or network I/O.
 type RefObservation struct {
-	Remotes       []string               // Configured remotes in deterministic order.
-	DefaultRemote mo.Option[string]      // Preferred configured remote.
-	DefaultRef    mo.Option[string]      // Authoritative default, when known.
-	Local         []workspace.GitRef     // Local branch tips.
-	Remote        []workspace.GitRef     // Remote-tracking tips.
-	Tracking      map[string]TrackingRef // Tracking configuration keyed by full local branch ref.
+	LocalDefaultRef  mo.Option[string]      // Local comparison default, when observed.
+	RemoteDefaultRef mo.Option[string]      // Remote comparison default, when observed.
+	Remotes          []string               // Configured remotes in deterministic order.
+	DefaultRemote    mo.Option[string]      // Preferred configured remote.
+	DefaultRef       mo.Option[string]      // Authoritative default, when known.
+	Local            []workspace.GitRef     // Local branch tips.
+	Remote           []workspace.GitRef     // Remote-tracking tips.
+	Tracking         map[string]TrackingRef // Tracking configuration keyed by full local branch ref.
 }
 
 // ObserveRefs reads branch tips, tracking facts, and the authoritative default from local Git state.
@@ -64,12 +66,14 @@ func (*Service) ObserveRefs(ctx context.Context, repoRoot string) (RefObservatio
 		return RefObservation{}, err
 	}
 	refs := RefObservation{
-		Remotes:       remotes,
-		DefaultRemote: mo.EmptyableToOption(preferredRemote(remotes)),
-		DefaultRef:    mo.None[string](),
-		Local:         nil,
-		Remote:        nil,
-		Tracking:      make(map[string]TrackingRef),
+		LocalDefaultRef:  mo.None[string](),
+		RemoteDefaultRef: mo.None[string](),
+		Remotes:          remotes,
+		DefaultRemote:    mo.EmptyableToOption(preferredRemote(remotes)),
+		DefaultRef:       mo.None[string](),
+		Local:            nil,
+		Remote:           nil,
+		Tracking:         make(map[string]TrackingRef),
 	}
 	names, err := readDetails(&refs, out, specs)
 	if err != nil {
@@ -77,7 +81,20 @@ func (*Service) ObserveRefs(ctx context.Context, repoRoot string) (RefObservatio
 	}
 	preferred, err := authoritativeDefault(ctx, repoRoot, refs.DefaultRemote.OrEmpty(), names)
 	refs.DefaultRef = mo.EmptyableToOption(preferred)
-	return refs, err
+	if err != nil {
+		return refs, err
+	}
+	if remote, ok := refs.DefaultRemote.Get(); ok && preferred != "" {
+		refs.RemoteDefaultRef = refs.DefaultRef
+		refs.LocalDefaultRef = matchingLocalDefault(preferred, remote, names)
+	} else {
+		local, localErr := authoritativeDefault(ctx, repoRoot, "", names)
+		if localErr != nil {
+			return refs, localErr
+		}
+		refs.LocalDefaultRef = mo.EmptyableToOption(local)
+	}
+	return refs, nil
 }
 
 // ListRefs returns branch tips, tracking facts, the default ref, and Git's worktree inventory.
@@ -276,6 +293,13 @@ func remoteHEAD(ctx context.Context, root, prefix string, names map[string]struc
 		}
 	}
 	return "", nil
+}
+
+// matchingLocalDefault finds only the local counterpart of an observed remote default.
+func matchingLocalDefault(ref, remote string, names map[string]struct{}) mo.Option[string] {
+	local := localRefPrefix + defaultBranchName(ref, remote)
+	_, exists := names[local]
+	return mo.TupleToOption(local, exists)
 }
 
 // defaultBranchName maps the authoritative default ref to its corresponding short branch name.

@@ -125,6 +125,8 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{broken, unreadable, healthy}, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	m.git.EXPECT().InspectWorktreeStatus(ctx, StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     p.RootPath,
 		WorktreePath: p.RootPath,
 		BaseRef:      mo.None[string](),
@@ -138,6 +140,8 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 			statusErr = failure
 		}
 		m.git.EXPECT().InspectWorktreeStatus(gomock.Any(), StatusParams{
+			DisplayOnly:  false,
+			KnownLocked:  mo.None[bool](),
 			RepoRoot:     p.RootPath,
 			WorktreePath: tree.Path,
 			BaseRef:      tree.BaseRef,

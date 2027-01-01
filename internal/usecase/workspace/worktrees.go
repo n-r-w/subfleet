@@ -164,6 +164,8 @@ func (s *Service) worktreeView(
 // observeCheckoutStatus leaves a failed Git preview absent without hiding the checkout.
 func (s *Service) observeCheckoutStatus(ctx context.Context, p workspace.Project, view *WorktreeView) error {
 	status, err := s.git.InspectWorktreeStatus(ctx, StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     p.RootPath,
 		WorktreePath: view.Path,
 		BaseRef:      view.BaseRef,

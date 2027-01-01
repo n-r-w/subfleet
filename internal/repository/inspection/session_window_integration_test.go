@@ -337,3 +337,27 @@ func explainSessionChildren(t *testing.T, db *sql.DB) string {
 	require.NoError(t, rows.Err())
 	return plan
 }
+
+// TestReviewDirectories orders sessions across owners by launch time and stable ID.
+func TestReviewDirectories(t *testing.T) {
+	t.Parallel()
+	// Arrange two sessions in one millisecond and a later child with a lower ID.
+	ctx := t.Context()
+	db, err := sqlite.New(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	seedSessionWindow(t, db)
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, updateErr := tx.ExecContext(ctx, "UPDATE sessions SET created_at_ms=2 WHERE id='child-1'")
+		return updateErr
+	}))
+	// Act across the full owner tree.
+	origins, err := New(db.Reader).ReviewDirectories(ctx, "root")
+	// Assert chat first, then time and ID irrespective of owner.
+	require.NoError(t, err)
+	require.Len(t, origins, 4)
+	require.True(t, origins[0].SessionID.IsNone())
+	require.Equal(t, "collision", origins[1].SessionID.OrEmpty())
+	require.Equal(t, "parent", origins[2].SessionID.OrEmpty())
+	require.Equal(t, "child-1", origins[3].SessionID.OrEmpty())
+}

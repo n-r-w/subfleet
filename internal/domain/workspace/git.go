@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -154,4 +155,24 @@ type LinkedWorktreeEntry struct {
 	Locked bool
 	// IsMain identifies the main entry in the worktree inventory.
 	IsMain bool
+}
+
+// EligibleForInspection filters inventory entries before filesystem verification.
+func (e LinkedWorktreeEntry) EligibleForInspection(scratchPatterns []string, allowMain bool) bool {
+	if e.Bare || e.Prunable || e.Path == "" || (e.IsMain && !allowMain) {
+		return false
+	}
+	// Include the final directory when matching slash-delimited patterns.
+	path := e.Path + "/"
+	for _, pattern := range scratchPatterns {
+		if pattern != "" && strings.Contains(path, pattern) {
+			return false
+		}
+	}
+	return true
+}
+
+// EligibleForImport admits only inspectable linked checkouts with a named branch.
+func (e LinkedWorktreeEntry) EligibleForImport(scratchPatterns []string) bool {
+	return e.EligibleForInspection(scratchPatterns, false) && !e.Detached && e.Branch.OrEmpty() != ""
 }

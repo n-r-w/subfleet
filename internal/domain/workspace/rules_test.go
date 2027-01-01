@@ -169,3 +169,41 @@ func TestProjectIsGit(t *testing.T) {
 	project.GitCommonDir = mo.Some("/repo/.git")
 	require.True(t, project.IsGit())
 }
+
+// TestInventoryEligibility distinguishes live inspection from branch import.
+func TestInventoryEligibility(t *testing.T) {
+	t.Parallel()
+	// Arrange live and excluded entries under the same scratch policy.
+	patterns := []string{"", "/scratch/"}
+	for _, tc := range []struct {
+		path, branch                                                   string
+		main, bare, prunable, detached, allowMain, inspect, importable bool
+	}{
+		{"/topic", "topic", false, false, false, false, false, true, true},
+		{"/main", "main", true, false, false, false, true, true, false},
+		{"/main", "main", true, false, false, false, false, false, false},
+		{"/bare", "", false, true, false, false, false, false, false},
+		{"/gone", "topic", false, false, true, false, false, false, false},
+		{"", "topic", false, false, false, false, false, false, false},
+		{"/repo/scratch", "topic", false, false, false, false, false, false, false},
+		{"/detached", "", false, false, false, true, false, true, false},
+		{"/unknown", "", false, false, false, false, false, true, false},
+	} {
+		entry := LinkedWorktreeEntry{
+			Path:     tc.path,
+			Branch:   mo.EmptyableToOption(tc.branch),
+			HeadOID:  mo.None[string](),
+			Detached: tc.detached,
+			IsMain:   tc.main,
+			Bare:     tc.bare,
+			Prunable: tc.prunable,
+			Locked:   false,
+		}
+		// Act on the inventory alone.
+		inspect := entry.EligibleForInspection(patterns, tc.allowMain)
+		importable := entry.EligibleForImport(patterns)
+		// Assert eligibility for each consumer.
+		require.Equal(t, tc.inspect, inspect, tc.path)
+		require.Equal(t, tc.importable, importable, tc.path)
+	}
+}

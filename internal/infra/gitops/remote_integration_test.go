@@ -51,6 +51,14 @@ func TestPublishedBranchComparison(t *testing.T) {
 	require.Equal(t, "origin/feature", state.Upstream.OrEmpty())
 	require.Equal(t, stagedHash, state.IndexHash)
 	require.Empty(t, fixtureGit(t, remote, "ls-tree", "--name-only", "refs/heads/feature", "staged"))
+	// Act with a stale override and an implicit direct checkout base.
+	direct, err := s.InspectState(t.Context(), root, mo.Some("refs/heads/gone"), mo.Some("refs/heads/feature"))
+	// Assert comparison uses local main rather than the feature itself or origin/main.
+	require.NoError(t, err)
+	require.True(t, direct.HistoryError.IsNone())
+	require.Equal(t, "refs/heads/main", direct.BaseRef.OrEmpty())
+	require.Equal(t, direct.BaseRef, direct.DefaultBaseRef)
+
 	// Act by passing a symbolic ref and a malformed object ID instead of the observed tips.
 	_, refErr := s.CommitCountBetween(t.Context(), root, "origin/main", tipOID)
 	_, malformedErr := s.CommitCountBetween(t.Context(), root, baseOID, strings.Repeat("z", len(tipOID)))

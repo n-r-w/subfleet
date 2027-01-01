@@ -79,14 +79,23 @@ func (s *Service) applyBase(
 	ctx context.Context, root string, state *gitops.CheckoutState, refs gitworktree.RefObservation,
 	requestedBase, worktreeBase mo.Option[string],
 ) error {
-	defaultRef := refs.DefaultRef
-	if defaultRef.IsNone() && len(refs.Local) > 0 {
-		defaultRef = mo.Some(refs.Local[0].Ref)
+	var first mo.Option[string]
+	if len(refs.Local) > 0 {
+		first = mo.Some(refs.Local[0].Ref)
 	}
-	validatedWorktree, worktreeErr := s.validBase(ctx, root, worktreeBase)
-	state.DefaultBaseRef = mo.EmptyableToOption(validatedWorktree.OrElse(defaultRef.OrEmpty()))
+	managed, worktreeErr := s.validBase(ctx, root, worktreeBase)
 	requested, requestErr := s.validBase(ctx, root, requestedBase)
-	state.BaseRef = mo.EmptyableToOption(requested.OrElse(state.DefaultBaseRef.OrEmpty()))
+	input := gitops.ComparisonBaseInput{
+		CurrentBranch:    state.Branch,
+		Detached:         state.Detached,
+		WorktreeBase:     managed,
+		RequestedBase:    requested,
+		LocalDefaultRef:  refs.LocalDefaultRef,
+		RemoteDefaultRef: refs.RemoteDefaultRef,
+		FirstLocalRef:    first,
+	}
+	resolved := input.ResolveComparisonBase()
+	state.DefaultBaseRef, state.BaseRef = resolved.DefaultBaseRef, resolved.BaseRef
 	return errors.Join(worktreeErr, requestErr)
 }
 

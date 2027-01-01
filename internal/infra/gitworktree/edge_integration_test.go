@@ -190,6 +190,8 @@ func TestStatusRequiresKnownCheckout(t *testing.T) {
 	s := New(hostfile.New(), 0)
 	inspect := func(path string) error {
 		_, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
+			DisplayOnly:  false,
+			KnownLocked:  mo.None[bool](),
 			RepoRoot:     root,
 			WorktreePath: path,
 			BaseRef:      mo.None[string](),
@@ -203,6 +205,8 @@ func TestStatusRequiresKnownCheckout(t *testing.T) {
 	missing := inspect(filepath.Join(dir, "missing"))
 	plain := inspect(dir)
 	_, missingInventory := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     filepath.Join(dir, "missing-repo"),
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -264,6 +268,8 @@ func TestRecordedMergeTarget(t *testing.T) {
 	for _, tc := range cases {
 		// Act with a distinct ref, a symbolic self-reference, a missing ref, or a raw OID.
 		status, err := s.InspectWorktreeStatus(ctx, wsuc.StatusParams{
+			DisplayOnly:  false,
+			KnownLocked:  mo.None[bool](),
 			RepoRoot:     root,
 			WorktreePath: root,
 			BaseRef:      mo.Some(tc.base),

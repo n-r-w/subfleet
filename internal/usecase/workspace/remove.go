@@ -138,6 +138,8 @@ func (s *Service) preflightRemoval(
 		return removalEvidence{}, workspace.ErrWorktreeNotFound
 	}
 	status, err := s.git.InspectWorktreeStatus(ctx, StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     p.RootPath,
 		WorktreePath: w.Path,
 		BaseRef:      w.BaseRef,

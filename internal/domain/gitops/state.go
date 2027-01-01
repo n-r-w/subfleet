@@ -77,3 +77,48 @@ type CommitDetail struct {
 	CommitSummary                 // Identity and metadata of the selected commit.
 	Files         []CommittedFile // Changes introduced by the selected commit.
 }
+
+// ComparisonBaseResolution separates the automatic base from a manual selection.
+type ComparisonBaseResolution struct {
+	DefaultBaseRef mo.Option[string] // Automatic comparison target.
+	BaseRef        mo.Option[string] // Effective target including any override.
+}
+
+// ComparisonBaseInput contains observed refs and validated checkout choices.
+type ComparisonBaseInput struct {
+	CurrentBranch    mo.Option[string] // Short local branch name.
+	Detached         bool              // HEAD is not attached to a branch.
+	RequestedBase    mo.Option[string] // Valid manual selection.
+	WorktreeBase     mo.Option[string] // Valid recorded creation base.
+	LocalDefaultRef  mo.Option[string] // Full local default branch ref.
+	RemoteDefaultRef mo.Option[string] // Preferred remote's default tracking ref.
+	FirstLocalRef    mo.Option[string] // Fallback when no default is known.
+}
+
+// ResolveComparisonBase selects the default and effective committed diff targets.
+func (in ComparisonBaseInput) ResolveComparisonBase() ComparisonBaseResolution {
+	const localPrefix = "refs/heads/"
+	current := mo.None[string]()
+	if branch, ok := in.CurrentBranch.Get(); ok && !in.Detached {
+		current = mo.Some(localPrefix + branch)
+	}
+	base := in.WorktreeBase
+	// Direct checkout records the branch itself, which would hide its commits.
+	if base.IsNone() || base == current {
+		base = in.LocalDefaultRef
+		if base.IsNone() || (base == current && in.RemoteDefaultRef.IsSome()) {
+			base = in.RemoteDefaultRef
+		}
+		if base.IsNone() {
+			base = in.FirstLocalRef
+		}
+	}
+	effective := in.RequestedBase
+	if effective.IsNone() {
+		effective = base
+	}
+	return ComparisonBaseResolution{
+		DefaultBaseRef: base,
+		BaseRef:        effective,
+	}
+}

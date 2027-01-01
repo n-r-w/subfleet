@@ -73,3 +73,14 @@ func TestInvalidRefRecords(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// TestMatchingLocalDefault matches the entire branch after a slash-containing remote.
+func TestMatchingLocalDefault(t *testing.T) {
+	t.Parallel()
+	// Arrange both a conventional branch and the remote's actual default.
+	names := map[string]struct{}{"refs/heads/main": {}, "refs/heads/release/stable": {}}
+	// Act on a nested tracking name.
+	local := matchingLocalDefault("refs/remotes/team/upstream/release/stable", "team/upstream", names)
+	// Assert the full branch path survives.
+	require.Equal(t, "refs/heads/release/stable", local.OrEmpty())
+}

@@ -58,6 +58,13 @@ func TestRefsAndFetch(t *testing.T) {
 	require.Equal(t, 0, refs.Local[1].Ahead.MustGet())
 	require.False(t, refs.Local[1].CommittedAt.IsZero())
 
+	// Act with a symbolic remote default missing locally.
+	observed, err := s.ObserveRefs(ctx, root)
+	// Assert unrelated local main cannot displace the remote default.
+	require.NoError(t, err)
+	require.Equal(t, refs.DefaultRef, observed.RemoteDefaultRef)
+	require.True(t, observed.LocalDefaultRef.IsNone())
+
 	// Act without the symbolic default, then without origin/main.
 	fixtureGit(t, root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	refs, err = s.ListRefs(ctx, root)
@@ -73,6 +80,13 @@ func TestRefsAndFetch(t *testing.T) {
 	refs, err = s.ListRefs(ctx, root)
 	require.NoError(t, err)
 	require.True(t, refs.DefaultRef.IsNone())
+
+	// Act without an observed remote default.
+	observed, err = s.ObserveRefs(ctx, root)
+	// Assert local fallback remains available only for comparison.
+	require.NoError(t, err)
+	require.True(t, observed.RemoteDefaultRef.IsNone())
+	require.Equal(t, "refs/heads/main", observed.LocalDefaultRef.OrEmpty())
 
 	// Arrange an offline remote and act on it.
 	fixtureGit(t, root, "remote", "set-url", "origin", origin+"-missing")

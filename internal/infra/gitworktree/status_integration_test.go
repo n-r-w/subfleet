@@ -31,6 +31,8 @@ func TestWorktreeStatus(t *testing.T) {
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
 	params := wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     root,
 		WorktreePath: path,
 		BaseRef:      mo.Some("refs/heads/topic"),
@@ -94,6 +96,8 @@ func TestHiddenTrackedStatus(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(path, "excluded", "sparse"))
 	s := New(hostfile.New(), 0)
 	params := wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     root,
 		WorktreePath: path,
 		BaseRef:      mo.None[string](),
@@ -132,6 +136,8 @@ func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
 	params := wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -160,6 +166,14 @@ func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, detached.Detached)
 	require.True(t, detached.DetachedUnreferencedCommits)
+	// Act with the lock already observed in a display inventory.
+	params.DisplayOnly, params.KnownLocked = true, mo.Some(true)
+	display, err := s.InspectWorktreeStatus(ctx, params)
+	// Assert detached display retains lock state without removal evidence.
+	require.NoError(t, err)
+	require.True(t, display.Locked)
+	require.True(t, display.Detached)
+	require.False(t, display.DetachedUnreferencedCommits)
 	require.True(t, detached.Branch.IsNone())
 	require.False(t, detached.CanDeleteBranch)
 }
@@ -175,6 +189,8 @@ func TestUnbornStatus(t *testing.T) {
 
 	// Act on the checkout before the first commit.
 	status, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -205,6 +221,8 @@ func TestUnpushedStatus(t *testing.T) {
 	fixtureGit(t, root, "commit", "-qm", "ahead", "--allow-empty")
 	s := New(hostfile.New(), 0)
 	params := wsuc.StatusParams{
+		DisplayOnly:  false,
+		KnownLocked:  mo.None[bool](),
 		RepoRoot:     root,
 		WorktreePath: root,
 		BaseRef:      mo.None[string](),
@@ -219,6 +237,16 @@ func TestUnpushedStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, fallback.UnpushedCount.MustGet())
 	require.Equal(t, 1, upstream.UnpushedCount.MustGet())
+	// Act on the published tip after main catches up.
+	fixtureGit(t, root, "branch", "-f", "main", "topic")
+	params.BaseRef = mo.Some("refs/heads/main")
+	params.DisplayOnly = true
+	display, err := s.InspectWorktreeStatus(t.Context(), params)
+	// Assert display still counts outgoing commits but does not assess deletion.
+	require.NoError(t, err)
+	require.Equal(t, 1, display.UnpushedCount.MustGet())
+	require.False(t, display.Merged)
+	require.False(t, display.CanDeleteBranch)
 }
 
 // TestTargetedRemoval verifies Git enforces cleanliness and locks and removes only its target.

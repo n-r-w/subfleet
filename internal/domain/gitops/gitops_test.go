@@ -163,3 +163,44 @@ func TestCommandError(t *testing.T) {
 		Stderr: "",
 	}, ErrLeaseRejected.Error())
 }
+
+// TestComparisonBases keeps the automatic target independent of manual overrides.
+func TestComparisonBases(t *testing.T) {
+	t.Parallel()
+	// Arrange validated candidates for each checkout state.
+	const (
+		local  = "refs/heads/main"
+		remote = "refs/remotes/origin/main"
+		self   = "refs/heads/topic"
+		parent = "refs/heads/parent"
+		first  = "refs/heads/alpha"
+	)
+	for _, tc := range []struct {
+		branch, requested, managed, local, remote, first, automatic, effective string
+		detached                                                               bool
+	}{
+		{"topic", remote, parent, local, remote, first, parent, remote, false},
+		{"topic", "", self, local, remote, first, local, local, false},
+		{"topic", "", "", "", remote, first, remote, remote, false},
+		{"", "", "", local, remote, first, local, local, true},
+		{"main", "", "", local, remote, first, remote, remote, false},
+		{"main", "", "", local, "", first, local, local, false},
+		{"beta", "", "", "", "", first, first, first, false},
+		{"main", "", "", "", "", "", "", "", false},
+	} {
+		input := ComparisonBaseInput{
+			CurrentBranch:    mo.EmptyableToOption(tc.branch),
+			Detached:         tc.detached,
+			RequestedBase:    mo.EmptyableToOption(tc.requested),
+			WorktreeBase:     mo.EmptyableToOption(tc.managed),
+			LocalDefaultRef:  mo.EmptyableToOption(tc.local),
+			RemoteDefaultRef: mo.EmptyableToOption(tc.remote),
+			FirstLocalRef:    mo.EmptyableToOption(tc.first),
+		}
+		// Act without resolving any additional refs.
+		got := input.ResolveComparisonBase()
+		// Assert both targets including absence in an empty repository.
+		assert.Equal(t, mo.EmptyableToOption(tc.automatic), got.DefaultBaseRef, tc.branch)
+		assert.Equal(t, mo.EmptyableToOption(tc.effective), got.BaseRef, tc.branch)
+	}
+}
