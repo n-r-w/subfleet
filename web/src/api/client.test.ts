@@ -676,13 +676,6 @@ describe('Workspace API', () => {
       undefined,
     ],
     [
-      'discoverExternalWorktrees',
-      () => workspace.discoverExternalWorktrees('a/b', signal),
-      '/projects/a%2Fb/worktrees/discover',
-      'GET',
-      undefined,
-    ],
-    [
       'importExternalWorktree',
       () => workspace.importExternalWorktree('a/b', '/tmp/a'),
       '/projects/a%2Fb/worktrees/import',
@@ -904,17 +897,19 @@ it('serializes independent decoration, status, and observation reads', async () 
   await workspace.fetchFileDecorations(project, ['src', 'src/app.ts']);
   await workspace.fetchFileDecorations(task, ['src/app.ts'], true);
   await workspace.fetchCheckoutStatus('project', 'linked', true);
+  await workspace.fetchWorkspaceFileTree({ kind: 'task', taskId: 'root', worktreePath: '/wt' }, {});
   await workspace.fetchCheckoutObservation('root', 'member');
-  await workspace.fetchChanges(task, { selectedOnly: true, automatic: true });
+  await workspace.fetchChanges(task, { automatic: true });
   await workspace.fetchDiff(project, '/repo', 'src/app.ts', { automatic: true });
 
-  // Assert click-driven reads omit the automatic switch and task Files never use the review member.
+  // Assert click-driven reads omit the automatic switch and task Files preserve the active member.
   expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
     '/api/v1/web/projects/project/file-decorations?worktree_id=linked',
-    '/api/v1/web/tasks/root/file-decorations?automatic=true',
+    '/api/v1/web/tasks/root/file-decorations?session_id=member&automatic=true',
     '/api/v1/web/projects/project/checkout-status?worktree_id=linked&automatic=true',
+    '/api/v1/web/tasks/root/files/tree?worktree_path=%2Fwt',
     '/api/v1/web/tasks/root/checkout-observation?session_id=member',
-    '/api/v1/web/tasks/root/changes?session_id=member&selected_only=true&automatic=true',
+    '/api/v1/web/tasks/root/changes?session_id=member&automatic=true',
     '/api/v1/web/projects/project/diff?root=%2Frepo&path=src%2Fapp.ts&worktree_id=linked&automatic=true',
   ]);
   expect(fetch.mock.calls[0]?.[1]).toMatchObject({
@@ -925,12 +920,15 @@ it('serializes independent decoration, status, and observation reads', async () 
 });
 
 // Existing workspace-aware operations preserve their added fields.
-it('passes directory, task creation and changes checkout fields on the wire', async () => {
+it('passes directory, task creation and checkout roster fields on the wire', async () => {
   // Arrange workspace-aware payloads and capture all three requests.
   const review = {
     root_branch: 'main',
     root_path: '/repo',
-    workspaces: [{ branch: 'feat/x', session_count: 2 }],
+    workspaces: [
+      { physical_cwd: '/repo', branch: 'main' },
+      { physical_cwd: '/other', branch: 'feat/x', session_ids: ['a', 'b'] },
+    ],
   };
   const fetch = vi
     .spyOn(globalThis, 'fetch')
@@ -957,11 +955,10 @@ it('passes directory, task creation and changes checkout fields on the wire', as
       'create-1',
       [],
     );
-    await expect(
-      workspace.fetchChanges({ kind: 'task', taskId: 'task' }, undefined, signal),
-    ).resolves.toEqual(review);
+    await expect(workspace.fetchTaskCheckouts('task', signal)).resolves.toEqual(review);
 
     // Assert query and JSON names exactly match the generated wire shape.
+    expect(fetch.mock.calls[2]?.[0]).toBe('/api/v1/web/tasks/task/checkouts');
     expect(fetch.mock.calls[0]?.[0]).toBe(
       '/api/v1/web/directories?path=%2Frepo&show_hidden=true&check_projects=true',
     );

@@ -95,7 +95,8 @@ export function buildDiffRoute(
   if (uncommitted) query.set('uncommitted', '1');
   if (baseDir) query.set('baseDir', baseDir);
   if (target.kind === 'task' && target.sessionId) query.set('worktree', target.sessionId);
-  if (target.kind === 'project' && target.worktreeId) query.set('checkout', target.worktreeId);
+  else if (target.kind === 'project' && target.worktreeId) query.set('checkout', target.worktreeId);
+  else if (target.worktreePath) query.set('worktree_path', target.worktreePath);
   const owner =
     target.kind === 'task'
       ? `/tasks/${encodeURIComponent(target.taskId)}`

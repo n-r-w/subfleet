@@ -1,22 +1,16 @@
 import { CheckOutlined, DownOutlined } from '@ant-design/icons';
 import { Popover } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Changes } from '../../api/types';
+import type { TaskCheckouts } from '../../api/types';
+import type { TaskSelection } from '../../state/useReview';
 import { abbreviateHomePath, detachedCheckoutLabel, formatCount } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
-import { pickerAlign } from '../ui/popupAlign';
+import { availablePopupHeight, pickerAlign } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
-import { notRepositoryLabel } from './useCheckout';
 
 /** Minimum active subagent checkout count that enables inline popover filtering. */
 const FILTER_THRESHOLD = 5;
-
-/** Popover height bounds used to fit short viewports without page scrolling. */
-const MAX_POPOVER_HEIGHT_PX = 390;
-const MIN_POPOVER_HEIGHT_PX = 160;
-const VIEWPORT_MARGIN_PX = 16;
-
 /** Stable UI labels and accessible text for the checkout switcher and removed disclosure. */
 const SWITCH_CHECKOUT_LABEL = 'Switch checkout';
 const CHAT_CHECKOUT_LABEL = 'Chat checkout';
@@ -26,22 +20,9 @@ const FILTER_CHECKOUTS_LABEL = 'Filter checkouts';
 const FILTER_CHECKOUTS_PLACEHOLDER = 'Filter by branch or path…';
 const NO_MATCHING_CHECKOUTS_LABEL = 'No matching checkouts.';
 const UNKNOWN_DIRECTORY_LABEL = 'Unknown directory';
-const SUBAGENT_CHECKOUT_SINGULAR = 'subagent checkout';
-const SUBAGENT_CHECKOUT_PLURAL = 'subagent checkouts';
 const SESSION_SINGULAR = 'session';
 const SESSION_PLURAL = 'sessions';
-
-/** Formats the accessible label for the header switcher button. */
-function formatTriggerAriaLabel(count: number) {
-  return `${SUBAGENT_CHECKOUTS_LABEL} (${count})`;
-}
-
-/** Formats the tooltip title for the header switcher button. */
-function formatTriggerTitle(count: number, viewingSubagent: boolean) {
-  if (!viewingSubagent) return formatTriggerAriaLabel(count);
-  return `${SWITCH_CHECKOUT_LABEL} (${formatCount(count, SUBAGENT_CHECKOUT_SINGULAR, SUBAGENT_CHECKOUT_PLURAL)})`;
-}
-
+const OTHER_LABEL = 'Other worktrees';
 /** Checks whether a case-insensitive substring query matches any provided field. */
 function matchesQuery(query: string, ...fields: (string | undefined)[]) {
   return !query || fields.some((field) => field?.toLowerCase().includes(query));
@@ -54,21 +35,8 @@ function workspaceDisplay(space: ReviewWorkspace, homePath?: string) {
   const primaryBranch = space.branch ?? (space.problem ? undefined : detachedCheckoutLabel);
   return { path, abbreviatedPath, primaryBranch };
 }
-
-/** Computes a bounded popover height that fits inside the current viewport around the trigger. */
-function availablePopoverHeight(trigger: HTMLElement | null) {
-  if (!trigger || typeof window === 'undefined' || window.innerHeight <= 0) return undefined;
-  const rect = trigger.getBoundingClientRect();
-  if (rect.height <= 0) return undefined;
-  const below = window.innerHeight - rect.bottom - VIEWPORT_MARGIN_PX;
-  const above = rect.top - VIEWPORT_MARGIN_PX;
-  const room = Math.max(below, above);
-  return Math.max(MIN_POPOVER_HEIGHT_PX, Math.min(MAX_POPOVER_HEIGHT_PX, Math.floor(room)));
-}
-
-/** Workspace entry projected from daemon review responses. */
-export type ReviewWorkspace = Changes['workspaces'][number];
-
+/** Single checkout identity shared by roster consumers. */
+export type ReviewWorkspace = TaskCheckouts['workspaces'][number];
 /** Props for the Changes header subagent checkout switcher trigger and popover. */
 export interface CheckoutSwitcherProps {
   /** Deduplicated active subagent checkouts available to switch into. */
@@ -77,18 +45,16 @@ export interface CheckoutSwitcherProps {
   removedWorkspaces: readonly ReviewWorkspace[];
   /** Currently selected subagent session ID, or undefined when viewing the chat checkout. */
   session?: string;
-  /** Display label of the chat's own checkout. */
-  chatLabel: string;
-  /** Full path of the chat's own checkout, when known. */
-  chatPath?: string;
+  /** Alternate selected by path. */ worktreePath?: string;
+  /** Current transcript member for grouped choices. */ detailSession?: string;
+  /** Chat checkout. */ root?: ReviewWorkspace;
+  /** Reload the roster on open. */ refresh: () => void;
   /** Whether the chat itself runs in a linked worktree rather than the main checkout. */
   linkedRoot?: boolean;
   /** Operator home directory used to abbreviate displayed paths. */
   homePath?: string;
-  /** Switches Changes to the chosen subagent session ID or back to the chat checkout. */
-  select: (session?: string) => void;
+  /** Commit a checkout switch. */ select: (next: TaskSelection) => void;
 }
-
 /** Props for the collapsed disclosure listing removed subagent checkouts. */
 export interface RemovedCheckoutsDisclosureProps {
   /** Removed subagent checkouts to list inside the disclosure. */
@@ -112,9 +78,9 @@ export function RemovedCheckoutsDisclosure({
       {workspaces.map((space, index) => {
         const path = space.root ?? space.physical_cwd;
         const abbreviatedPath = path ? abbreviateHomePath(path, homePath) : UNKNOWN_DIRECTORY_LABEL;
-        const count = space.session_count ?? 0;
+        const count = space.session_ids?.length ?? 0;
         return (
-          <div key={space.session_id ?? path ?? index} className="sf-removed-worktrees-row">
+          <div key={space.session_ids?.[0] ?? path ?? index} className="sf-removed-worktrees-row">
             <EntityIcon kind="worktree" size={12} className="sf-removed-worktrees-icon" />
             <code className="sf-removed-worktrees-path" title={path}>
               {abbreviatedPath}
@@ -133,213 +99,18 @@ export function RemovedCheckoutsDisclosure({
     </details>
   );
 }
-
-/** Props for the lazily mounted popover body inside CheckoutSwitcher. */
-interface CheckoutSwitcherBodyProps extends Omit<CheckoutSwitcherProps, 'select'> {
-  /** Accessible dialog ID referenced by aria-controls on the trigger. */
-  dialogId: string;
-  /** Whether the popover is currently open, used to manage focus and query reset. */
-  open: boolean;
-  /** Viewport-aware max-height cap when measured in a real browser. */
-  maxHeight?: number;
-  /** Handles selecting the chat checkout or a subagent session ID. */
-  onSelect: (session?: string) => void;
-}
-
-/** Lazily mounted popover dialog body owning checkout filtering and row rendering. */
-function CheckoutSwitcherBody({
-  activeWorkspaces,
-  removedWorkspaces,
-  session,
-  chatLabel,
-  chatPath,
-  linkedRoot,
-  homePath,
-  dialogId,
-  open,
-  maxHeight,
-  onSelect,
-}: CheckoutSwitcherBodyProps) {
-  const [query, setQuery] = useState('');
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const showFilter = activeWorkspaces.length >= FILTER_THRESHOLD;
-
-  // Focus the filter box when available, otherwise move keyboard focus into the dialog container.
-  useEffect(() => {
-    if (!open) {
-      setQuery('');
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      if (showFilter && searchRef.current) {
-        searchRef.current.focus({ preventScroll: true });
-        return;
-      }
-      const dialog = dialogRef.current;
-      if (dialog && !dialog.contains(document.activeElement)) {
-        dialog.focus({ preventScroll: true });
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open, showFilter]);
-
-  const normalizedQuery = showFilter ? query.trim().toLowerCase() : '';
-  const abbreviatedChatPath = chatPath ? abbreviateHomePath(chatPath, homePath) : undefined;
-  const rootMatches = matchesQuery(normalizedQuery, chatLabel, chatPath, abbreviatedChatPath);
-  const filteredActive = activeWorkspaces.flatMap((space) => {
-    const id = space.session_id;
-    if (!id) return [];
-    const display = workspaceDisplay(space, homePath);
-    if (
-      !matchesQuery(normalizedQuery, display.primaryBranch, display.path, display.abbreviatedPath)
-    )
-      return [];
-    return [{ id, space, ...display }];
-  });
-  const noMatches = Boolean(normalizedQuery) && !rootMatches && filteredActive.length === 0;
-  const showRemovedInPopover = removedWorkspaces.length > 0 && !normalizedQuery;
-
-  return (
-    <div
-      ref={dialogRef}
-      id={dialogId}
-      tabIndex={-1}
-      className="sf-checkout-switcher-popover"
-      style={maxHeight ? { maxHeight } : undefined}
-      role="dialog"
-      aria-label={SWITCH_CHECKOUT_LABEL}
-    >
-      {showFilter && (
-        <input
-          ref={searchRef}
-          type="search"
-          className="sf-checkout-switcher-search"
-          aria-label={FILTER_CHECKOUTS_LABEL}
-          placeholder={FILTER_CHECKOUTS_PLACEHOLDER}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      )}
-      <div className="sf-checkout-switcher-scroll">
-        {noMatches ? (
-          <div className="sf-checkout-switcher-empty">{NO_MATCHING_CHECKOUTS_LABEL}</div>
-        ) : (
-          <>
-            {rootMatches && (
-              <>
-                <div className="sf-checkout-switcher-section">{CHAT_CHECKOUT_LABEL}</div>
-                <button
-                  type="button"
-                  className="sf-checkout-switcher-item"
-                  aria-current={!session ? 'true' : undefined}
-                  onClick={() => onSelect(undefined)}
-                >
-                  <span className="sf-checkout-switcher-check" aria-hidden="true">
-                    {!session && <CheckOutlined />}
-                  </span>
-                  <span className="sf-checkout-switcher-body">
-                    <span className="sf-checkout-switcher-top">
-                      <EntityIcon kind={linkedRoot ? 'worktree' : 'project'} />
-                      <span className="sf-checkout-switcher-name" title={chatLabel}>
-                        {chatLabel}
-                      </span>
-                    </span>
-                    {abbreviatedChatPath && (
-                      <span className="sf-checkout-switcher-sub" title={chatPath}>
-                        {abbreviatedChatPath}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </>
-            )}
-            {rootMatches && filteredActive.length > 0 && (
-              <div className="sf-checkout-switcher-divider" />
-            )}
-            {filteredActive.length > 0 && (
-              <>
-                <div className="sf-checkout-switcher-section">{SUBAGENT_CHECKOUTS_LABEL}</div>
-                {filteredActive.map(({ id, space, path, abbreviatedPath, primaryBranch }) => {
-                  const current = id === session;
-                  const sessionCount = space.session_count ?? 0;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className="sf-checkout-switcher-item"
-                      aria-current={current ? 'true' : undefined}
-                      onClick={() => onSelect(id)}
-                    >
-                      <span className="sf-checkout-switcher-check" aria-hidden="true">
-                        {current && <CheckOutlined />}
-                      </span>
-                      <span className="sf-checkout-switcher-body">
-                        <span className="sf-checkout-switcher-top">
-                          <EntityIcon kind="worktree" />
-                          <span
-                            className={
-                              primaryBranch
-                                ? 'sf-checkout-switcher-name'
-                                : 'sf-checkout-switcher-name sf-checkout-switcher-name-path'
-                            }
-                            title={primaryBranch ?? path}
-                          >
-                            {primaryBranch ?? abbreviatedPath}
-                          </span>
-                          {sessionCount > 1 && (
-                            <span
-                              className="sf-checkout-switcher-sessions"
-                              title={formatCount(sessionCount, SESSION_SINGULAR, SESSION_PLURAL)}
-                            >
-                              ×{sessionCount}
-                            </span>
-                          )}
-                        </span>
-                        {primaryBranch && (
-                          <span className="sf-checkout-switcher-sub" title={path}>
-                            {abbreviatedPath}
-                          </span>
-                        )}
-                        {space.problem &&
-                          (space.problem.code === 'not_repository' ? (
-                            <span className="sf-checkout-switcher-note">{notRepositoryLabel}</span>
-                          ) : (
-                            <span className="sf-checkout-switcher-err" data-state="failed">
-                              {space.problem.error}
-                            </span>
-                          ))}
-                      </span>
-                    </button>
-                  );
-                })}
-              </>
-            )}
-            {showRemovedInPopover && (
-              <>
-                <div className="sf-checkout-switcher-divider" />
-                <div className="sf-checkout-switcher-removed">
-                  <RemovedCheckoutsDisclosure workspaces={removedWorkspaces} homePath={homePath} />
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Header trigger and in-place popover for switching between chat and subagent checkouts. */
+/** Grouped live choices with a fixed filter above the scrolling list. */
 export function CheckoutSwitcher({
+  root,
   activeWorkspaces,
   removedWorkspaces,
   session,
-  chatLabel,
-  chatPath,
-  linkedRoot,
+  worktreePath,
+  detailSession,
   homePath,
+  linkedRoot,
   select,
+  refresh,
 }: CheckoutSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [maxHeight, setMaxHeight] = useState<number>();
@@ -349,7 +120,7 @@ export function CheckoutSwitcher({
   // Measure available height on open and keep it synced while the viewport resizes.
   useEffect(() => {
     if (!open) return;
-    const measure = () => setMaxHeight(availablePopoverHeight(triggerRef.current));
+    const measure = () => setMaxHeight(availablePopupHeight(triggerRef.current));
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
@@ -361,17 +132,80 @@ export function CheckoutSwitcher({
   }
 
   usePopconfirmEscape(open, () => closePopover(true));
-
-  function handleSelect(nextSession?: string) {
-    const unchanged = nextSession === session;
-    closePopover(unchanged);
-    if (!unchanged) select(nextSession);
-  }
-
+  const [filter, setFilter] = useState('');
+  const alternate = !!(session || worktreePath);
   const activeCount = activeWorkspaces.length;
-  const triggerAriaLabel = formatTriggerAriaLabel(activeCount);
-  const triggerTitle = formatTriggerTitle(activeCount, Boolean(session));
-
+  const searchable = activeCount >= FILTER_THRESHOLD;
+  const query = searchable ? filter.trim().toLowerCase() : '';
+  function matches(row: ReviewWorkspace) {
+    return matchesQuery(
+      query,
+      row.branch,
+      row.root,
+      row.physical_cwd,
+      row.worktree_path,
+      workspaceDisplay(row, homePath).abbreviatedPath,
+    );
+  }
+  function row(space: ReviewWorkspace) {
+    const { path, primaryBranch, abbreviatedPath } = workspaceDisplay(space, homePath);
+    const ids = space.session_ids ?? [];
+    const chat = space === root;
+    const selected = chat
+      ? !alternate
+      : !!(
+          (session && ids.includes(session)) ||
+          (worktreePath && space.worktree_path === worktreePath)
+        );
+    function choose() {
+      closePopover(selected);
+      if (selected) return;
+      if (chat) select({ kind: 'root' });
+      else if (space.worktree_path) select({ kind: 'path', worktreePath: space.worktree_path });
+      else if (ids[0])
+        select({
+          kind: 'session',
+          sessionId: detailSession && ids.includes(detailSession) ? detailSession : ids[0],
+        });
+    }
+    return (
+      <button
+        type="button"
+        className="sf-checkout-switcher-item"
+        key={path}
+        aria-current={selected}
+        onClick={choose}
+      >
+        <span className="sf-checkout-switcher-check">{selected && <CheckOutlined />}</span>
+        <span className="sf-checkout-switcher-body">
+          <span className="sf-checkout-switcher-top">
+            <EntityIcon
+              kind={(space.is_main ?? (chat && !linkedRoot)) ? 'project' : 'worktree'}
+              size={14}
+            />
+            <span className="sf-checkout-switcher-name" title={primaryBranch}>
+              {primaryBranch ?? abbreviatedPath}
+            </span>
+            {ids.length > 1 && <span className="sf-checkout-switcher-sessions">×{ids.length}</span>}
+          </span>
+          {primaryBranch && (
+            <span className="sf-checkout-switcher-sub" title={path}>
+              {abbreviatedPath}
+            </span>
+          )}
+          {space.problem && <span className="sf-checkout-switcher-err">{space.problem.error}</span>}
+        </span>
+      </button>
+    );
+  }
+  const live = activeWorkspaces.filter(matches),
+    removed = removedWorkspaces.filter(matches);
+  const groups: [string, readonly ReviewWorkspace[]][] = [
+    [CHAT_CHECKOUT_LABEL, root && matches(root) ? [root] : []],
+    [SUBAGENT_CHECKOUTS_LABEL, live.filter((x) => x.session_ids?.length)],
+    [OTHER_LABEL, live.filter((x) => x.worktree_path)],
+  ];
+  const triggerAriaLabel = `${SWITCH_CHECKOUT_LABEL} (${activeCount})`;
   return (
     <Popover
       trigger="click"
@@ -379,37 +213,67 @@ export function CheckoutSwitcher({
       align={pickerAlign}
       arrow={false}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next) {
+          setFilter('');
+          refresh();
+        }
+        setOpen(next);
+      }}
       destroyOnHidden
       classNames={{
         container: 'sf-checkout-switcher-popover-container',
       }}
       content={
-        <CheckoutSwitcherBody
-          activeWorkspaces={activeWorkspaces}
-          removedWorkspaces={removedWorkspaces}
-          session={session}
-          chatLabel={chatLabel}
-          chatPath={chatPath}
-          linkedRoot={linkedRoot}
-          homePath={homePath}
-          dialogId={dialogId}
-          open={open}
-          maxHeight={maxHeight}
-          onSelect={handleSelect}
-        />
+        <div
+          className="sf-checkout-switcher-popover"
+          style={{ maxHeight }}
+          role="dialog"
+          aria-label={SWITCH_CHECKOUT_LABEL}
+          id={dialogId}
+        >
+          {searchable && (
+            <input
+              type="search"
+              className="sf-checkout-switcher-search"
+              placeholder={FILTER_CHECKOUTS_PLACEHOLDER}
+              aria-label={FILTER_CHECKOUTS_LABEL}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          )}
+          <div className="sf-checkout-switcher-scroll">
+            {groups.map(
+              ([label, rows]) =>
+                rows.length > 0 && (
+                  <div key={label}>
+                    <div className="sf-checkout-switcher-section">{label}</div>
+                    {rows.map(row)}
+                  </div>
+                ),
+            )}
+            {removed.length > 0 && (
+              <div className="sf-checkout-switcher-removed">
+                <RemovedCheckoutsDisclosure workspaces={removed} homePath={homePath} />
+              </div>
+            )}
+            {!removed.length && groups.every(([, rows]) => !rows.length) && (
+              <div className="sf-checkout-switcher-empty">{NO_MATCHING_CHECKOUTS_LABEL}</div>
+            )}
+          </div>
+        </div>
       }
     >
       <button
         ref={triggerRef}
         type="button"
         className="sf-checkout-switcher-trigger"
-        data-active-worktree={session ? 'true' : undefined}
+        data-active-worktree={alternate ? 'true' : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
         aria-label={triggerAriaLabel}
-        title={triggerTitle}
+        title={triggerAriaLabel}
       >
         <EntityIcon kind="worktree" size={14} />
         <span>{activeCount}</span>

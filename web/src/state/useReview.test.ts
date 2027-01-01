@@ -34,6 +34,61 @@ it.each([
   );
 });
 
+// Switching checkout stays in Detail until Close returns to the normalized chat.
+it('keeps the active panel while clearing inspection and root override on exit', () => {
+  // Arrange
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(
+      NavigationRouter,
+      { initialEntries: ['/tasks/t/sessions/s?panel=terminal&worktree_path=/a&grant=x#L2'] },
+      children,
+    );
+  const { result } = renderHook(() => ({ route: useReview('t', 's'), location: useLocation() }), {
+    wrapper,
+  });
+  // Act
+  expect(result.current.route.explicitSelection).toEqual({ kind: 'path', worktreePath: '/a' });
+  act(() => result.current.route.selectTaskCheckout({ kind: 'root' }));
+  // Assert
+  expect(result.current.location).toMatchObject({
+    pathname: '/tasks/t/sessions/s',
+    search: '?panel=terminal&checkout=root',
+    hash: '',
+  });
+  act(() => result.current.route.closeToRoot());
+  expect(result.current.location).toMatchObject({
+    pathname: '/tasks/t',
+    search: '?panel=terminal',
+  });
+});
+// A changed override has no matching predecessor, so Close pushes a new task base.
+it('persists a path chosen inside Detail without rewriting chronological Back', () => {
+  // Arrange
+  const wrapper = ({ children }: PropsWithChildren) =>
+    createElement(NavigationRouter, { initialEntries: ['/tasks/t?panel=files'] }, children);
+  const { result } = renderHook(
+    () => {
+      const location = useLocation();
+      return {
+        route: useReview('t', location.pathname.endsWith('/s') ? 's' : undefined),
+        location,
+      };
+    },
+    { wrapper },
+  );
+  // Act
+  act(() => result.current.route.select('s'));
+  act(() => result.current.route.selectTaskCheckout({ kind: 'path', worktreePath: '/a' }));
+  act(() => result.current.route.closeToRoot());
+  // Assert
+  expect(result.current.location).toMatchObject({
+    pathname: '/tasks/t',
+    search: '?panel=files&worktree_path=%2Fa',
+  });
+  act(() => result.current.route.back());
+  expect(result.current.location.pathname).toBe('/tasks/t/sessions/s');
+  expect(result.current.route.explicitSelection).toEqual({ kind: 'path', worktreePath: '/a' });
+});
 // The sidebar settings shortcut keeps the current checkout but clears the preview.
 it('opens General for a linked checkout without carrying diff state', () => {
   expect(
@@ -60,7 +115,11 @@ it('preserves a project checkout across tabs and diff navigation', () => {
   );
 
   // Assert project defaults and independence from the chat selector.
-  expect(result.current).toMatchObject({ panel: 'changes', checkout: 'w', worktree: undefined });
+  expect(result.current).toMatchObject({
+    panel: 'changes',
+    checkout: 'w',
+    explicitSelection: undefined,
+  });
 
   // Act and assert across a tab change, diff open, and close.
   act(() => result.current.tab('files'));
@@ -134,7 +193,7 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
   });
   expect(result.current.review).toMatchObject({
     panel: 'terminal',
-    worktree: 'w',
+    explicitSelection: { kind: 'session', sessionId: 'w' },
     inspection: { kind: 'link', files: ['docs/README.md'], arg: 'path' },
   });
 
@@ -158,7 +217,7 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
   expect(result.current.location.pathname).toBe(parent);
   expect(result.current.review).toMatchObject({
     panel: 'terminal',
-    worktree: 'w',
+    explicitSelection: { kind: 'session', sessionId: 'w' },
     diffSelection: { path: 'b.ts' },
   });
   expect(new URLSearchParams(result.current.location.search).has('source')).toBe(false);

@@ -170,7 +170,7 @@ function workbench(onSessionsEmpty?: () => void) {
       />
     </QueryClientProvider>
   );
-  return { ...render(view()), view };
+  return { ...render(view()), view, client };
 }
 
 // A hidden terminal connects with a valid grid without asking xterm to fit a zero-sized host.
@@ -261,6 +261,28 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   expect(post).toHaveBeenLastCalledWith('chat', 'branch', 80, 24);
 });
 
+// Losing a checkout keeps retained shells closable without allowing a new one.
+it('closes the last shell while listing is unavailable', async () => {
+  // Arrange
+  scopes.chat.sessions.push(session('retained'));
+  const { client } = workbench();
+  const close = await screen.findByRole('button', { name: 'Close Shell retained' });
+  const normal = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === 'DELETE'
+      ? normal(input, init)
+      : Promise.resolve(Response.json({ error: 'Directory disappeared' }, { status: 422 })),
+  );
+  // Act
+  await client.invalidateQueries({ queryKey: ['webTerminals'] });
+  // Assert
+  expect(await screen.findByText('Terminal unavailable')).toBeVisible();
+  expect(screen.getByText('Directory disappeared')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
+  fireEvent.click(close);
+  await waitFor(() => expect(close).not.toBeInTheDocument());
+  expect(post).not.toHaveBeenCalled();
+});
 // Launch eligibility does not hide existing daemon sessions or allow new ones.
 it.each([false, true])(
   'reports launch unavailability with existing tabs = %s',

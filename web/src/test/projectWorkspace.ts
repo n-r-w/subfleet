@@ -82,7 +82,6 @@ export function daemon(
         root: cwd,
         branch: checkout ? linked.branch : 'main',
         files: [change],
-        workspaces: [],
       });
     if (url.pathname.endsWith('/diff'))
       return Response.json({

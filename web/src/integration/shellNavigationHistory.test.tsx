@@ -39,6 +39,96 @@ beforeEach(() => {
     return Response.json({});
   });
 });
+// Implicit Detail waits for the roster and pins the first successful result.
+it('holds Files while resolving Detail and retains root through roster recovery', async () => {
+  // Arrange
+  const normal = globalThis.fetch;
+  let settle!: (response: Response) => void;
+  const first = new Promise<Response>((resolve) => {
+    settle = resolve;
+  });
+  const tree = vi.fn();
+  const root = { physical_cwd: '/work', branch: 'main', is_main: true };
+  let recovered = false;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/checkouts'))
+      return !recovered
+        ? (await first).clone()
+        : Response.json({
+            workspaces: [
+              root,
+              { physical_cwd: '/other', branch: 'other', session_ids: ['sf-cached-1'] },
+            ],
+          });
+    if (url.pathname.endsWith('/files/tree')) tree(url.searchParams.get('session_id'));
+    return normal(input, init);
+  });
+  // Act
+  browse(`${session}?panel=files`);
+  await screen.findByLabelText('Session detail');
+  expect(tree).not.toHaveBeenCalled();
+  settle(Response.json({ workspaces: [root] }));
+  await inspector().findByRole('button', { name: 'guide.md' });
+  recovered = true;
+  fireEvent.click(inspector().getByRole('button', { name: 'Show activity' }));
+  fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+  // Assert
+  await inspector().findByRole('button', { name: /Switch checkout/ });
+  expect(tree).not.toHaveBeenCalledWith('sf-cached-1');
+  expect(inspector().getByText('main')).toBeVisible();
+});
+// The router blocker owns checkout changes even when Detail keeps its pathname.
+it('cancels a checkout return without losing an edited Detail file', async () => {
+  // Arrange
+  const normal = globalThis.fetch;
+  const opened = vi.fn();
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname.endsWith('/checkouts'))
+      return Response.json({
+        workspaces: [
+          { physical_cwd: '/work', branch: 'main' },
+          { physical_cwd: '/linked', branch: 'topic', session_ids: ['sf-cached-1'] },
+        ],
+      });
+    if (url.pathname.endsWith('/files/open')) {
+      opened(JSON.parse(String(init?.body)));
+      return Response.json({
+        ...inspect('guide.md', 'text', '/linked/guide.md'),
+        content_hash: 'h1',
+      });
+    }
+    return normal(input, init);
+  });
+  const { router } = browse(`${session}?panel=files&browse=project&path=guide.md`);
+  const stage = within(await screen.findByLabelText('Inspection'));
+  const editor = EditorView.findFromDOM(await stage.findByRole('textbox'));
+  if (!editor) throw Error('Missing editor');
+  act(() => editor.dispatch({ changes: { from: 0, insert: 'pending' } }));
+  await stage.findByRole('button', { name: 'Save' });
+  // Act
+  const back = inspector().getByRole('button', { name: 'Back to main' });
+  fireEvent.click(back);
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+  );
+  // Assert
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'sf-cached-1' }));
+  expect(editor.state.doc.toString()).toContain('pending');
+  expect(router.state.location.search).toContain('browse=project');
+  fireEvent.click(back);
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }),
+  );
+  await waitFor(() =>
+    expect(router.state.location).toMatchObject({
+      pathname: session,
+      search: '?panel=files&checkout=root',
+    }),
+  );
+  expect(screen.getByLabelText('Session detail')).toBeVisible();
+});
 // Back preserves the intermediate session; Close skips it without losing Forward.
 it('walks an inspection and closes to the task from either depth', async () => {
   // Arrange
@@ -281,7 +371,7 @@ it('restores a committed comparison on Forward without changing the remembered f
           root: repo.root_path,
           branch: 'feat',
           git_state: checkoutState,
-          workspaces: [],
+
           files: [],
           committed: {
             base_ref: 'origin/main',
@@ -326,7 +416,7 @@ it('retraces a hosted draft, a diff and Open in Files while keeping the dock clo
         root: repo.root_path,
         branch: 'feat',
         git_state: checkoutState,
-        workspaces: [],
+
         files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
       });
   });
@@ -390,7 +480,7 @@ it('keeps a default-target hosted review visit isolated from Changes base switch
         root: repo.root_path,
         branch: 'feat',
         git_state: checkoutState,
-        workspaces: [],
+
         files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
       });
   });
@@ -475,7 +565,7 @@ it('cancels changing the comparison base and opening the dirty diff in Files', a
           root: repo.root_path,
           branch: 'feat',
           git_state: checkoutState,
-          workspaces: [],
+
           files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
         })
       : undefined,
@@ -558,8 +648,7 @@ it('backs out of a cold standalone grant without leaving its comparison', async 
     const path = new URL(String(input), location.origin).pathname;
     if (path.endsWith('/files/standalone'))
       return Response.json(inspect('file.ts', 'text', '/repo/file.ts', 'standalone'));
-    if (path.endsWith('/changes'))
-      return Response.json({ root: '/repo', files: [], workspaces: [] });
+    if (path.endsWith('/changes')) return Response.json({ root: '/repo', files: [] });
     if (path.endsWith('/diff'))
       return Response.json({
         file: { path: 'guide.md', preview: 'binary', index: {}, worktree: { status: 'M' } },

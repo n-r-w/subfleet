@@ -31,7 +31,7 @@ export const mixedChanges: Changes = {
   branch: 'feat',
   unborn: false,
   restricted: false,
-  workspaces: [],
+
   git_state: checkoutState,
   files: [
     {

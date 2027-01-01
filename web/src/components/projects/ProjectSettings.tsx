@@ -71,9 +71,7 @@ export default function ProjectSettings({
     (project.is_git ? 'worktrees' : 'general');
   const [visited, setVisited] = useState<Tab[]>([]);
   if (!visited.includes(tab)) setVisited([...visited, tab]);
-  const [importing, setImporting] = useState(false);
   function select(next: Tab) {
-    setImporting(false);
     setParams(
       (current) => {
         current.set('tab', next);
@@ -147,8 +145,6 @@ export default function ProjectSettings({
                 onLaunch={onLaunch}
                 homePath={homePath}
                 active={tab === 'worktrees'}
-                importing={importing}
-                onImportChange={setImporting}
                 onChanged={onWorkspaceChanged}
               />
               <ProjectSetupScript

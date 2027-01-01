@@ -1,10 +1,10 @@
-import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQuery } from '@tanstack/react-query';
 import { createElement, Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ChangesOptions, type DiffOptions, fetchChanges } from '../../api/client';
-import { type Changes, type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { type Diff, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { DiffSelection } from '../../state/diffRoute';
 import { retryRead } from '../../state/readFeedback';
-import type { TaskState } from '../../state/taskHistory';
+
 import {
   monitorOwner,
   useMonitorConnected,
@@ -20,39 +20,21 @@ import { useCheckoutRemoval } from './useCheckoutRemoval';
 /** A committed removal must be handled like a denied review read. */
 const removedCheckout = new ApiError(404, 'Checkout is no longer available.');
 
-/** Merges a selected-only observation into the previously loaded workspace roster. */
-function mergeSelectedWorkspaces(
-  previous: Changes['workspaces'] | undefined,
-  fresh: Changes['workspaces'] | undefined,
-) {
-  return (previous ?? []).map((row) => {
-    const selected = fresh?.find((current) => current.session_id === row.session_id);
-    return selected ? { ...selected, session_count: row.session_count, shared: row.shared } : row;
-  });
-}
-
 /** Reads the selected review and coalesces monitor, outcome and focus reconciliation. */
 export function useCheckout(
   target: WorkspaceTarget | undefined,
-  snapshot: TaskState | undefined,
   enabled: boolean,
   outcomeCursor: number | undefined,
   scope?: ChangesOptions,
   workspaceRevision = 0,
 ) {
   const targetKey = target && workspaceTargetKey(target);
-  const queryKey = [
-    'changes',
-    targetKey,
-    snapshot?.sessions.map((member) => member.id),
-    scope?.base,
-    scope?.commit,
-  ];
+  const queryKey = ['changes', targetKey, scope?.base, scope?.commit];
   const key = hashKey(queryKey);
   const visible = useWorkspaceVisible();
   const removed = useCheckoutRemoval(target, enabled && visible);
   const active = enabled && !!target && visible && !removed;
-  const client = useQueryClient();
+
   // No request marker means an initial read or reconciliation after another action.
   type Trigger = { key: string; automatic: boolean };
   const flags = useRef<Trigger>(undefined);
@@ -70,50 +52,11 @@ export function useCheckout(
     queryFn: async ({ signal }) => {
       if (!target) throw Error('Checkout is unavailable.');
       const flagsForRead = flags.current?.key === key ? flags.current : undefined;
-      const previous = client.getQueryData<Awaited<ReturnType<typeof fetchChanges>>>(queryKey);
-      const selectedOnly = target.kind === 'task' && (!!flagsForRead?.automatic || !!previous);
-      let fresh: Changes;
-      try {
-        fresh = await fetchChanges(
-          target,
-          { ...scope, selectedOnly, automatic: flagsForRead?.automatic },
-          signal,
-        ).finally(() => {
+      return fetchChanges(target, { ...scope, automatic: flagsForRead?.automatic }, signal).finally(
+        () => {
           if (!signal.aborted) completed.current = flagsForRead;
-        });
-      } catch (reason) {
-        if (selectedOnly && previous && reason instanceof ApiError && reason.review) {
-          // A failed selected-only refresh still carries only the selected origin, not a new roster.
-          throw new ApiError(
-            reason.status,
-            reason.detail,
-            reason.field,
-            reason.scope,
-            {
-              ...reason.review,
-              root_branch: target.sessionId
-                ? (previous.root_branch ?? reason.review.root_branch)
-                : (reason.review.root_branch ?? previous.root_branch),
-              root_path: target.sessionId
-                ? (previous.root_path ?? reason.review.root_path)
-                : (reason.review.root_path ?? previous.root_path),
-              workspaces: mergeSelectedWorkspaces(previous.workspaces, reason.review.workspaces),
-            },
-            reason.activeWork,
-          );
-        }
-        throw reason;
-      }
-      signal.throwIfAborted();
-      if (!selectedOnly || !previous) return fresh;
-      // A selected projection never replaces the independently read navigation roster.
-      return {
-        ...fresh,
-        host_user: fresh.host_user ?? previous.host_user,
-        root_branch: target.sessionId ? previous.root_branch : fresh.root_branch,
-        root_path: target.sessionId ? previous.root_path : fresh.root_path,
-        workspaces: mergeSelectedWorkspaces(previous.workspaces, fresh.workspaces),
-      };
+        },
+      );
     },
     placeholderData: (previous, query) => (query?.queryKey[1] === targetKey ? previous : undefined),
     gcTime: 0,
@@ -203,6 +146,7 @@ export function useCheckout(
     isError: removed || !!retainedError,
     ...(removed ? { data: undefined, isSuccess: false } : {}),
     removed,
+    watchingGit: active && !scope?.commit,
     recoverable:
       !removed &&
       !!retainedError &&

@@ -1,19 +1,14 @@
 import {
-  ArrowLeftOutlined,
   DeleteOutlined,
   DisconnectOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from 'antd';
 import { useState } from 'react';
-import {
-  discoverExternalWorktrees,
-  getProjectGitRefs,
-  importExternalWorktree,
-} from '../../api/client';
-import type { ExternalWorktrees, Worktree } from '../../api/types';
+import { getProjectGitRefs } from '../../api/client';
+import type { Worktree } from '../../api/types';
 import { useManualRead } from '../../state/readFeedback';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import type { useProjectRoster } from '../../state/useProjectWorkspace';
@@ -148,14 +143,13 @@ function CheckoutRow({
 /** Registered checkouts have real IDs and can be mutation targets. */
 type RegisteredWorktree = Worktree & { id: string };
 
-/** Manages the list, on-demand import and confirmation within a fixed settings area. */
+/** Manages the project roster and confirmation in a fixed settings area. */
 export function ProjectWorktreesPanel({
   roster: { counts, status: preview, inventory: listing },
   projectKey,
   active,
   homePath,
-  importing,
-  onImportChange,
+
   onChanged,
   checkout,
   onSelectCheckout,
@@ -168,18 +162,13 @@ export function ProjectWorktreesPanel({
   active: boolean;
   /** Home directory for path abbreviation. */
   homePath?: string;
-  /** Shows inline discovery instead of the worktree list. */
-  importing: boolean;
-  /** Enters or leaves discovery without changing modal geometry. */
-  onImportChange: (open: boolean) => void;
+
   /** Refreshes other workspace consumers after mutations. */
   onChanged?: () => void;
 }) {
-  const client = useQueryClient();
   const visible = useWorkspaceVisible();
   const [search, setSearch] = useState('');
   const [target, setTarget] = useState<RegisteredWorktree>();
-  const discoveryKey = ['worktrees', projectKey, 'discovery'];
 
   const compareTips = !!listing?.worktrees.length;
   const refs = useQuery({
@@ -190,27 +179,8 @@ export function ProjectWorktreesPanel({
     refetchOnWindowFocus: false,
   });
 
-  const discovery = useQuery({
-    queryKey: discoveryKey,
-    queryFn: ({ signal }) => discoverExternalWorktrees(projectKey, signal),
-    enabled: visible && active && importing,
-  });
-  const add = useMutation({
-    mutationFn: (path: string) => importExternalWorktree(projectKey, path),
-    onSuccess: (_entry, path) => {
-      client.setQueryData<ExternalWorktrees>(
-        discoveryKey,
-        (data) =>
-          data && { candidates: data.candidates.filter((candidate) => candidate.path !== path) },
-      );
-      onChanged?.();
-    },
-  });
   const statusLoading = useDelayedValue(
     active && preview.isFetching ? 'Checking Git status…' : undefined,
-  );
-  const importLoading = useDelayedValue(
-    importing && discovery.isFetching ? 'Looking for external worktrees…' : undefined,
   );
 
   const trees = listing?.worktrees ?? [];
@@ -242,26 +212,14 @@ export function ProjectWorktreesPanel({
   const previewRead = useManualRead(preview.refetch);
   const countsRead = useManualRead(counts.refetch);
   const refsRead = useManualRead(refs.refetch);
-  const error = importing
-    ? (add.error ?? discovery.error)
-    : (preview.error ?? counts.error ?? (compareTips ? refs.error : null));
+  const error = preview.error ?? counts.error ?? (compareTips ? refs.error : null);
   const background =
-    !!error &&
-    !importing &&
-    ![previewRead.failure, countsRead.failure, refsRead.failure].includes(error);
-  const loading = importing ? importLoading : statusLoading;
-
+    !!error && ![previewRead.failure, countsRead.failure, refsRead.failure].includes(error);
+  const loading = statusLoading;
   function refresh() {
-    if (importing) void discovery.refetch();
-    else {
-      if (compareTips) void refsRead.refresh();
-      void previewRead.refresh();
-      void countsRead.refresh();
-    }
-  }
-  function goBack() {
-    onImportChange(false);
-    add.reset();
+    if (compareTips) void refsRead.refresh();
+    void previewRead.refresh();
+    void countsRead.refresh();
   }
   return (
     <div
@@ -273,103 +231,46 @@ export function ProjectWorktreesPanel({
       {!target && (
         <div className="sf-project-slot sf-project-worktrees">
           <div className="sf-project-toolbar">
-            {importing ? (
-              <>
-                <IconButton
-                  label="Back to worktrees"
-                  icon={<ArrowLeftOutlined />}
-                  onClick={goBack}
-                  disabled={add.isPending}
-                />
-                <strong>Import external worktree</strong>
-              </>
-            ) : (
-              <>
-                <Input
-                  size="small"
-                  aria-label="Search worktrees"
-                  placeholder="Search branch or path"
-                  value={search}
-                  allowClear
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-                <Button
-                  size="small"
-                  type="text"
-                  className="sf-inline-action"
-                  onClick={() => {
-                    add.reset();
-                    onImportChange(true);
-                  }}
-                >
-                  Import external worktree
-                </Button>
-                <IconButton
-                  label="Refresh worktrees"
-                  icon={<ReloadOutlined />}
-                  onClick={refresh}
-                  disabled={preview.isFetching || counts.isFetching}
-                />
-              </>
-            )}
+            <Input
+              size="small"
+              aria-label="Search worktrees"
+              placeholder="Search branch or path"
+              value={search}
+              allowClear
+              onChange={(event) => setSearch(event.target.value)}
+            />
+
+            <IconButton
+              label="Refresh worktrees"
+              icon={<ReloadOutlined />}
+              onClick={refresh}
+              disabled={preview.isFetching || counts.isFetching}
+            />
           </div>
-          {active && !importing && (
+          {active && (
             <CoverageNotice
               matches={(interest) => interest.kind === 'row' && interest.project_key === projectKey}
               refresh={refresh}
             />
           )}
-          <section
-            className="sf-project-list"
-            aria-label={importing ? 'External worktree candidates' : 'Project worktrees'}
-          >
-            {importing ? (
-              <>
-                {discovery.data?.candidates.map((candidate) => (
-                  <div className="sf-project-worktree-row" key={candidate.path}>
-                    <EntityIcon kind="worktree" />
-                    <div className="sf-project-worktree-main">
-                      <strong className="sf-project-ellipsis" title={candidate.branch}>
-                        {candidate.branch}
-                      </strong>
-                      <small className="sf-project-ellipsis" title={candidate.path}>
-                        {abbreviateHomePath(candidate.path, homePath)}
-                      </small>
-                    </div>
-                    <Button
-                      size="small"
-                      onClick={() => add.mutate(candidate.path)}
-                      disabled={add.isPending}
-                    >
-                      Import
-                    </Button>
-                  </div>
-                ))}
-                {discovery.data?.candidates.length === 0 && (
-                  <small>No unimported external worktrees found.</small>
-                )}
-              </>
-            ) : (
-              <>
-                {filtered.map((tree) => {
-                  const { id } = tree;
-                  return (
-                    <CheckoutRow
-                      key={id ?? tree.path}
-                      tree={tree}
-                      projectKey={projectKey}
-                      checkout={checkout}
-                      onSelectCheckout={onSelectCheckout}
-                      onLaunch={onLaunch}
-                      sameAs={id ? matchingTip(tree) : undefined}
-                      homePath={homePath}
-                      onRemove={id ? () => setTarget({ ...tree, id }) : undefined}
-                    />
-                  );
-                })}
-                {listing && term && !filtered.length && <small>No matching worktrees</small>}
-              </>
-            )}
+          <section className="sf-project-list" aria-label="Project worktrees">
+            {filtered.map((tree) => {
+              const { id } = tree;
+              return (
+                <CheckoutRow
+                  key={id ?? tree.path}
+                  tree={tree}
+                  projectKey={projectKey}
+                  checkout={checkout}
+                  onSelectCheckout={onSelectCheckout}
+                  onLaunch={onLaunch}
+                  sameAs={id ? matchingTip(tree) : undefined}
+                  homePath={homePath}
+                  onRemove={id ? () => setTarget({ ...tree, id }) : undefined}
+                />
+              );
+            })}
+            {listing && term && !filtered.length && <small>No matching worktrees</small>}
           </section>
           <div className="sf-project-message">
             {error ? (
@@ -384,15 +285,13 @@ export function ProjectWorktreesPanel({
                   />
                 ) : (
                   <span>
-                    {!importing && preview.error && <strong>{gitUnavailable}. </strong>}
+                    {preview.error && <strong>{gitUnavailable}. </strong>}
                     <span>{error.message}</span>
                   </span>
                 )}
-                {(!importing || !add.error) && (
-                  <Button size="small" type="text" onClick={refresh}>
-                    Retry
-                  </Button>
-                )}
+                <Button size="small" type="text" onClick={refresh}>
+                  Retry
+                </Button>
               </div>
             ) : (
               loading && <small role="status">{loading}</small>

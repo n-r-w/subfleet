@@ -11,7 +11,6 @@ import type {
   CreateProjectRequest,
   CreateWorktreeRequest,
   DirectoryListing,
-  ExternalWorktrees,
   GitFetchError,
   Project,
   ProjectDeleteScope,
@@ -54,9 +53,9 @@ export function workspaceUrl(target: WorkspaceTarget) {
 
 /** Only the owner's optional checkout selector is sent to the daemon. */
 export function workspaceCheckoutParams(target: WorkspaceTarget) {
-  return target.kind === 'project'
-    ? { worktree_id: target.worktreeId }
-    : { session_id: target.sessionId };
+  if (target.kind === 'task' && target.sessionId) return { session_id: target.sessionId };
+  if (target.kind === 'project' && target.worktreeId) return { worktree_id: target.worktreeId };
+  return target.worktreePath ? { worktree_path: target.worktreePath } : {};
 }
 
 /** Addresses one registered checkout under its owning project. */
@@ -222,9 +221,14 @@ export function fetchGitRefsByPath(path: string, remote?: string, signal?: Abort
 }
 
 /** Read checkout counts with optional Git status. */
-export function getProjectWorktrees(key: string, includeStatus: boolean, signal?: AbortSignal) {
+export function getProjectWorktrees(
+  key: string,
+  includeStatus: boolean,
+  signal?: AbortSignal,
+  includeUnregistered = false,
+) {
   return requestWorkspace<ProjectWorktrees>(
-    `${projectUrl(key)}/worktrees?include_status=${includeStatus}`,
+    `${projectUrl(key)}/worktrees?include_status=${includeStatus}${includeUnregistered ? '&include_unregistered=true' : ''}`,
     { signal },
   );
 }
@@ -257,11 +261,6 @@ export async function getWorktreeOperationOutput(id: string, signal?: AbortSigna
 /** Cancel checkout provisioning. */
 export function cancelWorktreeOperation(id: string) {
   return requestWorkspace<WorktreeOperation>(operationUrl(id), { method: 'DELETE' });
-}
-
-/** Find importable external checkouts. */
-export function discoverExternalWorktrees(key: string, signal?: AbortSignal) {
-  return requestWorkspace<ExternalWorktrees>(`${projectUrl(key)}/worktrees/discover`, { signal });
 }
 
 /** Register an existing external checkout. */

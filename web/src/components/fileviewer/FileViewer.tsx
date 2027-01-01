@@ -529,9 +529,9 @@ export function FileViewer({
       : undefined,
   );
   const selector = browserRequest && {
-    ...monitorOwner(browserRequest.target),
+    ...monitorOwner(browserRequest.target, browserRequest.scope === 'project'),
     kind: 'file' as const,
-    ...(browserRequest.scope === 'host' ? { worktree_id: undefined } : {}),
+
     scope: browserRequest.scope,
     path: browserRequest.path,
   };
@@ -849,6 +849,8 @@ export function FileViewer({
                 interest.path === selector.path &&
                 interest.project_key === selector.project_key &&
                 interest.worktree_id === selector.worktree_id &&
+                interest.session_id === selector.session_id &&
+                interest.worktree_path === selector.worktree_path &&
                 interest.task_id === selector.task_id
               : interest.token === (inspected?.token ?? token))
           }

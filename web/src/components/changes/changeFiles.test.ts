@@ -60,7 +60,7 @@ describe('Conflict grouping and layer counts', () => {
       branch: 'master',
       unborn: false,
       restricted: false,
-      workspaces: [],
+
       git_state: {
         ...checkoutState,
         has_conflicts: true,

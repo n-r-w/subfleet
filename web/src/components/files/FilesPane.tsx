@@ -211,7 +211,10 @@ export function FilesPane({
           interest.task_id === owner.task_id &&
           interest.project_key === owner.project_key &&
           (project
-            ? interest.scope !== 'host' && interest.worktree_id === owner.worktree_id
+            ? interest.scope !== 'host' &&
+              interest.worktree_id === owner.worktree_id &&
+              interest.worktree_path === owner.worktree_path &&
+              interest.session_id === owner.session_id
             : interest.scope === 'host') &&
           (interest.kind === 'listing' || interest.kind === 'search' || interest.kind === 'git')
         }

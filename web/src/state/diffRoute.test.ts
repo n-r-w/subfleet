@@ -16,6 +16,11 @@ it('round trips a checkout comparison', () => {
   // Act by sharing the standalone URL.
   const url = new URL(buildDiffRoute(target, selection), 'http://localhost');
   // Assert scope and display values have distinct round trips.
+  const alternate = { kind: 'task', taskId: 't/1', worktreePath: 's:2' } as const;
+  expect(new URL(buildDiffRoute(alternate, selection), url).searchParams.get('worktree_path')).toBe(
+    's:2',
+  );
+  expect(diffViewKey(alternate, selection)).not.toBe(diffViewKey(target, selection));
   expect(url.pathname).toBe('/tasks/t%2F1/diff');
   expect(url.searchParams.get('worktree')).toBe('s:2');
   expect(parseDiffSelection(url.searchParams)).toEqual(selection);

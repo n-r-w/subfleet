@@ -291,6 +291,65 @@ describe('Live Workbench Files', () => {
     },
   );
 
+  // HEAD changes refresh only the roster, while directory loss and recovery revalidate Files.
+  it('reconciles path checkout coverage independently of file content hints', async () => {
+    // Arrange
+    let demand: MonitorDemand | undefined;
+    let branch = 'topic',
+      treeReads = 0;
+    openWorkbench({
+      path: '/tasks/orch-alpha?panel=files&worktree_path=/linked',
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body));
+          return Response.json({ revision: demand?.revision }, { status: 202 });
+        }
+        if (url.pathname.endsWith('/checkouts'))
+          return Response.json({
+            workspaces: [
+              { physical_cwd: '/main', branch: 'main' },
+              { physical_cwd: '/linked', worktree_path: '/linked', branch },
+            ],
+          });
+        if (
+          url.pathname.endsWith('/files/tree') &&
+          url.searchParams.get('worktree_path') === '/linked'
+        )
+          treeReads++;
+      },
+    });
+    await row('src');
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'checkout' }));
+    const interest = () => demand?.interests.find((i) => i.kind === 'checkout');
+    await waitFor(() => expect(interest()?.worktree_path).toBe('/linked'));
+    const emit = (state: string, dirty = false) =>
+      act(async () =>
+        stream?.emitEvent('monitor_update', {
+          revision: demand?.revision,
+          items: [
+            {
+              key: interest()?.key,
+              state,
+              dirty,
+              reason: state === 'unavailable' ? 'target_unavailable' : undefined,
+            },
+          ],
+        }),
+      );
+    // Act
+    const before = treeReads;
+    branch = 'updated';
+    await emit('ready', true);
+    // Assert
+    await inspector().findByText('updated');
+    expect(treeReads).toBe(before);
+    await emit('unavailable');
+    await waitFor(() => expect(treeReads).toBe(before + 1));
+    await emit('ready');
+    await waitFor(() => expect(treeReads).toBe(before + 2));
+  });
+
   // Host keeps its independent hidden-file preference and only observes the open directory.
   it('monitors one Host folder and preserves Show hidden files', async () => {
     // Arrange a tracking transport and a hidden child returned only on request.
@@ -327,9 +386,15 @@ describe('Live Workbench Files', () => {
 
     // Assert narrow demand contains no Project or recursive search interests.
     await waitFor(() =>
-      expect(demand?.interests).toMatchObject([{ kind: 'listing', scope: 'host', path: base }]),
+      expect(demand?.interests.filter((item) => item.scope === 'host')).toMatchObject([
+        { kind: 'listing', scope: 'host', path: base },
+      ]),
     );
-    expect(demand?.interests).toHaveLength(1);
+    expect(demand?.interests.map((item) => item.kind).sort()).toEqual([
+      'checkout',
+      'listing',
+      'worktrees',
+    ]);
 
     // Act and assert: Show hidden files still changes Host membership.
     fireEvent.click(await row('More options'));

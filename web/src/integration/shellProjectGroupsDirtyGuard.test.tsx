@@ -496,7 +496,7 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
       const url = new URL(String(input), location.origin);
       if (init?.method === 'DELETE') remove();
       if (url.pathname.endsWith('/changes'))
-        return Response.json({ files: [], workspaces: [], root: workProject.path });
+        return Response.json({ files: [], root: workProject.path });
       if (url.pathname.endsWith('/summary'))
         return Response.json({
           project: workProject,

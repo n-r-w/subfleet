@@ -404,12 +404,17 @@ describe('Project Workspace in the Workbench', () => {
           branch: checkoutState.branch,
           git_state: checkoutState,
           files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
-          workspaces: [],
         });
     });
     browse(`${route}?checkout=${linked.id}`, { browser: true });
     await connect();
 
+    // The active Git read supersedes a stale inventory branch in the project header.
+    await waitFor(() =>
+      expect(
+        center().getByRole('combobox', { name: 'Checkout' }).closest('.ant-select'),
+      ).toHaveTextContent(checkoutState.branch ?? ''),
+    );
     // Act by drafting from Changes while keeping the project checkout switcher available.
     fireEvent.click(await inspector().findByRole('button', { name: 'Create PR' }));
     const hosted = within(await center().findByRole('region', { name: 'Hosted review' }));

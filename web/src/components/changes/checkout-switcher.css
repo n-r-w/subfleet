@@ -96,9 +96,32 @@
   border-radius: 8px;
 }
 
+.sf-inspector-checkout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-inspector-checkout > span {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+}
+.sf-inspector-checkout .sf-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+.sf-inspector-checkout[data-alternate="true"] {
+  --sf-wt-tint: light-dark(#ac226f, #f28bc8);
+  background: color-mix(in srgb, var(--sf-wt-tint) 8%, transparent);
+}
 .sf-checkout-switcher-popover {
   width: min(320px, calc(100vw - 20px));
-  max-height: min(390px, 70dvh);
+  max-height: calc(100dvh - 16px);
   padding: 6px;
   display: flex;
   flex-direction: column;

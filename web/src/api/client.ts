@@ -91,7 +91,6 @@ export {
   createProject,
   createWorktree,
   deleteProject,
-  discoverExternalWorktrees,
   fetchGitRefsByPath,
   fetchProjectGitRefs,
   fetchProjectSummary,
@@ -258,7 +257,7 @@ export function fetchWorkspaceFileTree(
   signal?: AbortSignal,
 ): Promise<ProjectTreeResponse> {
   const query: operations['GetProjectFileTree']['parameters']['query'] = {
-    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    ...workspaceCheckoutParams(target),
     path,
     include_ignored: includeIgnored,
     membership_only: membershipOnly,
@@ -277,7 +276,7 @@ export function searchWorkspaceFiles(
   signal?: AbortSignal,
 ): Promise<ProjectSearchResponse> {
   const query: operations['SearchProjectFiles']['parameters']['query'] = {
-    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    ...workspaceCheckoutParams(target),
     q,
     include_ignored: includeIgnored,
     membership_only: membershipOnly,
@@ -338,9 +337,15 @@ export function openBrowserFile(
       ? { task_id: target.taskId }
       : {
           project_key: target.projectKey,
-          worktree_id: request.scope === 'project' ? target.worktreeId : undefined,
         };
-  return openWebFile({ ...request, ...owner }, signal);
+  return openWebFile(
+    {
+      ...request,
+      ...owner,
+      ...(request.scope === 'project' ? workspaceCheckoutParams(target) : {}),
+    },
+    signal,
+  );
 }
 
 /** Replaces the complete interest set for one open SSE connection. */
@@ -362,7 +367,7 @@ export function fetchFileDecorations(
   signal?: AbortSignal,
 ) {
   const params = queryString({
-    worktree_id: target.kind === 'project' ? target.worktreeId : undefined,
+    ...workspaceCheckoutParams(target),
     automatic: automatic || undefined,
   });
   return requestJson<import('./types').FileDecorations>(
@@ -371,17 +376,30 @@ export function fetchFileDecorations(
   );
 }
 
-/** Reads one registered checkout without refreshing the roster. */
+/** Reads the roster independently from Changes. */
+export function fetchTaskCheckouts(taskId: string, signal: AbortSignal) {
+  return reviewRead<components['schemas']['WebTaskCheckouts']>(
+    { kind: 'task', taskId },
+    'checkouts',
+    {},
+    signal,
+  );
+}
+/** Reads one checkout by registration or physical path without refreshing the roster. */
 export function fetchCheckoutStatus(
   projectKey: string,
   worktreeId?: string,
   automatic?: boolean,
   signal?: AbortSignal,
+  worktreePath?: string,
 ) {
   return reviewRead<components['schemas']['WebWorktree']>(
     { kind: 'project', projectKey },
     'checkout-status',
-    { worktree_id: worktreeId, automatic: automatic || undefined },
+    {
+      ...workspaceCheckoutParams({ kind: 'project', projectKey, worktreeId, worktreePath }),
+      automatic: automatic || undefined,
+    },
     signal,
   );
 }
@@ -407,8 +425,6 @@ export interface ChangesOptions {
   base?: string;
   /** Exact historical commit. */
   commit?: string;
-  /** Use only the selected checkout projection for task Changes. */
-  selectedOnly?: boolean;
   /** Use daemon scheduling for a background monitor read. */
   automatic?: boolean;
 }
@@ -432,7 +448,6 @@ export function fetchChanges(
       base: scope?.base,
       commit: scope?.commit,
       ...workspaceCheckoutParams(target),
-      selected_only: (target.kind === 'task' && scope?.selectedOnly) || undefined,
       automatic: scope?.automatic || undefined,
     },
     signal,
@@ -466,7 +481,7 @@ export function fetchDiff(
 /** Conditionally and atomically writes UTF-8 text to an existing working-tree file in a verified checkout. */
 export function saveDiffFile(
   target: WorkspaceTarget,
-  request: Omit<WebDiffFileSaveRequest, 'session_id' | 'worktree_id'>,
+  request: Omit<WebDiffFileSaveRequest, 'session_id' | 'worktree_id' | 'worktree_path'>,
   signal?: AbortSignal,
 ): Promise<WebDiffFileSaveResponse> {
   const body: WebDiffFileSaveRequest = {

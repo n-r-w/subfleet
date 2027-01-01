@@ -156,7 +156,6 @@ function openDiff({
                 files: [{ path: filePath, status: 'M', preview: 'text' }],
               }
             : undefined,
-          workspaces: [],
         });
       if (onChanges) return onChanges(changesCalls, makeDefault, init?.signal);
       return makeDefault();
@@ -402,10 +401,7 @@ describe('DiffView', () => {
     );
     expect(
       request.mock.calls.some(
-        ([url]) =>
-          url.includes('/changes?') &&
-          url.includes('selected_only=true') &&
-          url.includes('automatic=true'),
+        ([url]) => url.includes('/changes?') && url.includes('automatic=true'),
       ),
     ).toBe(true);
     expect(
@@ -1221,7 +1217,6 @@ describe('DiffView', () => {
           root: '/repo',
           branch: 'main',
           files: state.files,
-          workspaces: [],
         }),
       );
     });

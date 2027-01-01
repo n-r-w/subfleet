@@ -29,7 +29,8 @@ export function useCheckoutRemoval(target: WorkspaceTarget | undefined, active: 
   // Changes includes the root but not the linked registration ID of a task/member.
   const binding = useQuery({
     queryKey: ['checkoutObservation', key, 'binding'],
-    enabled: active && connected && !current.confirmed && target?.kind === 'task',
+    enabled:
+      active && connected && !current.confirmed && target?.kind === 'task' && !target.worktreePath,
     staleTime: Infinity,
     gcTime: 0,
     queryFn: ({ signal }) => {

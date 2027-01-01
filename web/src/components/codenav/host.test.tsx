@@ -136,7 +136,7 @@ it.each(['embedded', 'standalone'])(
     vi.stubGlobal('fetch', async (input: string) => {
       const path = new URL(input, 'http://localhost').pathname;
       if (path.endsWith('/changes'))
-        return Response.json({ root: '/repo', branch: 'main', files: [change], workspaces: [] });
+        return Response.json({ root: '/repo', branch: 'main', files: [change] });
       if (path.endsWith('/diff'))
         return Response.json({
           file: change,

@@ -19,6 +19,7 @@ const REFRESH_MATRIX = {
     'projects',
     'project',
     'worktrees',
+    'taskCheckouts',
     'worktreeCounts',
     'directories',
     'launch-options',

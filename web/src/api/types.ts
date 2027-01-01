@@ -9,6 +9,7 @@ export type WorkspaceTarget =
       taskId: string;
       /** Optional member session. */
       sessionId?: string;
+      /** Alternate selected by physical path. */ worktreePath?: string;
     }
   | {
       /** A registered project checkout. */
@@ -17,15 +18,19 @@ export type WorkspaceTarget =
       projectKey: string;
       /** Linked checkout identity; omitted for main. */
       worktreeId?: string;
+      /** Alternate selected by physical path. */ worktreePath?: string;
     };
 
 /** Stable, delimited identity shared by workspace queries and local state. */
 export function workspaceTargetKey(target: WorkspaceTarget): string {
-  const [owner, checkout] =
-    target.kind === 'task'
-      ? [target.taskId, target.sessionId]
-      : [target.projectKey, target.worktreeId];
-  return `${target.kind}:${encodeURIComponent(owner)}${checkout === undefined ? '' : `:${encodeURIComponent(checkout)}`}`;
+  const enc = encodeURIComponent;
+  const owner =
+    target.kind === 'task' ? `task:${enc(target.taskId)}` : `project:${enc(target.projectKey)}`;
+  if (target.kind === 'task' && target.sessionId)
+    return `${owner}:session:${enc(target.sessionId)}`;
+  if (target.kind === 'project' && target.worktreeId)
+    return `${owner}:id:${enc(target.worktreeId)}`;
+  return target.worktreePath ? `${owner}:path:${enc(target.worktreePath)}` : owner;
 }
 
 /** Revision-bound symbol lookup. */
@@ -274,8 +279,8 @@ export type WorktreeOperation = components['schemas']['WebWorktreeProvisionOpera
 export type CreateProjectRequest = components['schemas']['WebCreateProject'];
 /** Create Worktree Request contract from the Operator API. */
 export type CreateWorktreeRequest = components['schemas']['WebCreateWorktree'];
-/** External Worktrees contract from the Operator API. */
-export type ExternalWorktrees = components['schemas']['WebExternalWorktreeCandidates'];
+/** Lightweight chat checkout roster. */
+export type TaskCheckouts = components['schemas']['WebTaskCheckouts'];
 /** Worktree Forget Result contract from the Operator API. */
 export type WorktreeForgetResult = components['schemas']['WebWorktreeForgetResult'];
 /** Worktree Remove Result contract from the Operator API. */

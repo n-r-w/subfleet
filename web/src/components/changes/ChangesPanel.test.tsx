@@ -115,6 +115,29 @@ function installCheckout(
 
 beforeEach(() => localStorage.clear());
 
+// The bar owns linked checkout identity and the branch picker denotes a Git action.
+it('presents the current branch in the bar with a neutral branch picker', async () => {
+  // Arrange
+  installCheckout(mixedChanges);
+  const normal = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith('/checkouts')
+      ? Response.json({
+          workspaces: [
+            { physical_cwd: '/main', branch: 'main' },
+            { physical_cwd: '/repo', branch: 'old', session_ids: ['s', 'peer'], is_main: false },
+          ],
+        })
+      : normal(input, init),
+  );
+  // Act
+  browse('/tasks/orch-alpha?panel=changes&worktree=s');
+  const picker = await screen.findByRole('button', { name: 'Branches' });
+  // Assert
+  expect(picker.querySelector('[aria-label="branches"]')).toBeTruthy();
+  expect(screen.getAllByTitle('/repo').some((el) => el.textContent === 'feat')).toBe(true);
+});
+
 it('groups independent Git history and PR failures in one tooltip without displacing Push', async () => {
   // Arrange
   installCheckout(
@@ -134,10 +157,12 @@ it('groups independent Git history and PR failures in one tooltip without displa
   );
   browse('/tasks/orch-alpha?panel=changes');
   // Act
-  const refresh = await screen.findByRole('button', { name: 'Refresh changes' });
-  await waitFor(() =>
-    expect(refresh).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.'),
-  );
+  // The pending header is replaced once the selected checkout is loaded.
+  const refresh = await waitFor(() => {
+    const button = screen.getByRole('button', { name: 'Refresh changes' });
+    expect(button).toHaveAttribute('aria-description', 'Automatic update failed. Click to retry.');
+    return button;
+  });
   expect(screen.queryByText('history unavailable')).toBeNull();
   fireEvent.mouseEnter(refresh);
   // Assert
@@ -1048,7 +1073,7 @@ it('renders conflicts in a dedicated tree group without duplicating them in the 
     branch: 'master',
     unborn: false,
     restricted: false,
-    workspaces: [],
+
     git_state: {
       ...checkoutState,
       branch: 'master',
@@ -1126,7 +1151,7 @@ it('keeps the single-line conflict notice when host policy hides every conflicte
     branch: 'master',
     unborn: false,
     restricted: true,
-    workspaces: [],
+
     git_state: {
       ...checkoutState,
       branch: 'master',

@@ -111,7 +111,7 @@ function ScopedTerminalPane({
   });
   const data = query.data;
   const scope = data?.cwd;
-  const canLaunch = Boolean(scope && !data?.launch_error);
+  const canLaunch = Boolean(scope && !data?.launch_error && !query.isError);
   const grid = useRef(defaultGrid);
   const sessions = data?.sessions ?? [];
   const active = activeTerminal(sessions, selected);
@@ -131,8 +131,21 @@ function ScopedTerminalPane({
       else if (operation.last) emptiedScopes.add(operation.scope);
     },
     // Discard pre-mutation reads, including an alias's first read with no cached data.
-    onSettled: async () => {
+    onSettled: async (_result, error, operation) => {
       await client.cancelQueries(terminalLists);
+      if (!error && operation.kind === 'close') {
+        // Preserve failed list status: a successful close does not restore launch eligibility.
+        for (const entry of client.getQueryCache().findAll(terminalLists)) {
+          const cached = entry.state.data as WebTerminalListResponse | undefined;
+          if (cached?.sessions.some((tab) => tab.id === operation.id))
+            entry.setState({
+              data: {
+                ...cached,
+                sessions: cached.sessions.filter((tab) => tab.id !== operation.id),
+              },
+            });
+        }
+      }
       await client.invalidateQueries(terminalLists);
     },
   });
@@ -226,11 +239,14 @@ function ScopedTerminalPane({
           {abbreviateHomePath(scope, homePath)}
         </code>
       )}
-      <ReadIssue query={query} />
+      {query.isError && <strong>{labels.unavailable}</strong>}
+      <ReadIssue query={query} label={query.error?.message} />
       {diagnostics.size > 0 && (
         <div className={active ? 'sf-terminal-status' : 'sf-terminal-state sf-terminal-failure'}>
           <div className="sf-terminal-alert" role="alert">
-            {(!active || data?.launch_error) && <strong>{labels.unavailable}</strong>}
+            {!query.isError && (!active || data?.launch_error) && (
+              <strong>{labels.unavailable}</strong>
+            )}
             {[...diagnostics].map((diagnostic) => (
               <span key={diagnostic}>{diagnostic}</span>
             ))}

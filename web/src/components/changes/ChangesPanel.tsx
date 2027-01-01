@@ -64,7 +64,8 @@ interface PanelProps extends CheckoutProps {
     path: string,
     scope?: DiffOptions,
   ) => void;
-  /** Selects a worktree or returns to the chat checkout. */ select: (session?: string) => void;
+  /** Historical rows for removed-only recovery. */ removedWorkspaces?: readonly import('./CheckoutSwitcher').ReviewWorkspace[];
+  /** Identity is already shown above the panel. */ hasCheckoutBar?: boolean;
   /** Opens hosted review without implicit Git mutations. */ openReview: (
     context: ReviewContext,
   ) => void;
@@ -101,7 +102,8 @@ export default function ChangesPanel(props: PanelProps) {
           interest.task_id === owner.task_id &&
           interest.session_id === owner.session_id &&
           interest.project_key === owner.project_key &&
-          interest.worktree_id === owner.worktree_id
+          interest.worktree_id === owner.worktree_id &&
+          interest.worktree_path === owner.worktree_path
         }
         refresh={() => void props.checkout.refetch()}
       />
@@ -347,7 +349,11 @@ function CheckoutChanges({
               open={branchOpen}
               onOpen={setBranchOpen}
               disabled={blocked}
-              worktree={target.kind === 'task' && Boolean(props.linkedRoot || target.sessionId)}
+              worktree={
+                !props.hasCheckoutBar &&
+                target.kind === 'task' &&
+                Boolean(props.linkedRoot || target.sessionId)
+              }
               checkout={(branch, create) => {
                 setBranchOpen(false);
                 void execute(create ? 'Create branch' : 'Switch branch', async () => {

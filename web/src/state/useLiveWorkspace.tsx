@@ -15,6 +15,7 @@ import type {
   MonitorUpdate,
   WorkspaceTarget,
 } from '../api/types';
+import { workspaceCheckoutParams } from '../api/workspace';
 import { onWorkspaceVisibility, workspaceVisible } from './workspaceVisibility';
 
 /** Maximum number of interests in one replacement. */
@@ -29,7 +30,7 @@ const handshakeDelay = 3000;
 const firstRetry = 1000;
 const maxRetry = 60_000;
 /** Most useful observation first when one page exceeds its budget. */
-const priority = { file: 0, listing: 1, git: 1, row: 3, search: 4 };
+const priority = { worktrees: 2, checkout: 1, file: 0, listing: 1, git: 1, row: 3, search: 4 };
 /** Coverage recorded independently of the transport dirty bit. */
 export type Coverage = Pick<MonitorItem, 'state' | 'reason' | 'message'> & {
   /** Advances for every current dirty hint. */
@@ -49,11 +50,13 @@ const overflow: Coverage = {
 /** Stable empty snapshot for a view outside a monitoring page. */
 const empty = new Map<string, Coverage>();
 
+/** A live checkout status row, independent of registration state. */
+export type WorktreeRowKey = 'main' | `id:${string}` | `path:${string}`;
 /** Converts a view selector into the daemon's owner fields without inventing checkout bindings. */
-export function monitorOwner(target: WorkspaceTarget, selected = false) {
-  return target.kind === 'project'
-    ? { project_key: target.projectKey, worktree_id: target.worktreeId }
-    : { task_id: target.taskId, session_id: selected ? target.sessionId : undefined };
+export function monitorOwner(target: WorkspaceTarget, selected = true) {
+  const owner =
+    target.kind === 'project' ? { project_key: target.projectKey } : { task_id: target.taskId };
+  return { ...owner, ...(selected ? workspaceCheckoutParams(target) : {}) };
 }
 
 /** Compares a monitor selector with a committed removal. */
@@ -354,11 +357,23 @@ export function useMonitorInterest(selector?: Omit<MonitorInterest, 'key'>, sele
 }
 
 /** Registers a roster of rows without recreating surviving subscriptions on membership changes. */
-export function useMonitorRows(owners: ReturnType<typeof monitorOwner>[], selectedId?: string) {
+export function useMonitorRows(
+  owners: Pick<MonitorInterest, 'project_key' | 'worktree_id' | 'worktree_path'>[],
+  selectedId?: WorktreeRowKey,
+) {
   const monitor = useContext(LiveWorkspaceProvider);
   const [disposers] = useState(() => new Map<string, () => void>());
   const keys = JSON.stringify(owners.map((owner) => JSON.stringify({ ...owner, kind: 'row' })));
-  const selected = selectedId && owners.find((owner) => owner.worktree_id === selectedId);
+  const selected =
+    selectedId &&
+    owners.find(
+      (owner) =>
+        (owner.worktree_id
+          ? `id:${owner.worktree_id}`
+          : owner.worktree_path
+            ? `path:${owner.worktree_path}`
+            : 'main') === selectedId,
+    );
   const selectedKey = selected && JSON.stringify({ ...selected, kind: 'row' });
   useEffect(() => {
     if (!monitor) return;

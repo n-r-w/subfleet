@@ -120,7 +120,7 @@ export type WorkbenchInspection =
     };
 
 /** Parameters retained when replacing or dismissing an embedded inspection. */
-const workspaceParams = ['panel', 'worktree', 'checkout', 'tab'];
+const workspaceParams = ['panel', 'worktree', 'checkout', 'worktree_path', 'tab'];
 /** Standalone comparison routes take precedence over task sessions. */
 const standaloneDiff = /^\/(tasks|projects)\/[^/]+\/diff\/?$/;
 /** Task ancestry excludes any selected session. */
@@ -213,8 +213,47 @@ function standaloneComparisonKey(owner: string, p: URLSearchParams) {
   return selection && comparisonKey(owner, selection);
 }
 /** Normalize the active workspace independently of inspector preferences. */
-function ownerKey(pathname: string, p: URLSearchParams) {
-  return `${pathname}::${p.get(pathname.startsWith('/projects/') ? 'checkout' : 'worktree') ?? ''}`;
+export function parseCheckoutSelection(pathname: string, p: URLSearchParams) {
+  const value = (key: string) => {
+    const v = p.get(key);
+    return v?.trim() ? v : undefined;
+  };
+  const checkout = value('checkout'),
+    path = value('worktree_path'),
+    session = value('worktree');
+  if (pathname.startsWith('/projects/'))
+    return checkout
+      ? ({ kind: 'id', worktreeId: checkout } as const)
+      : path
+        ? ({ kind: 'path', worktreePath: path } as const)
+        : undefined;
+  if (session) return { kind: 'session', sessionId: session } as const;
+  if (path) return { kind: 'path', worktreePath: path } as const;
+  return checkout === 'root' ? ({ kind: 'root' } as const) : undefined;
+}
+/** Distinguish the implicit Detail owner from an explicit root override. */
+function checkoutTag(pathname: string, p: URLSearchParams) {
+  const selection = parseCheckoutSelection(pathname, p);
+  let tag = pathname.startsWith('/projects/') ? 'main' : 'default';
+  switch (selection?.kind) {
+    case 'session':
+      tag = `session:${selection.sessionId}`;
+      break;
+    case 'id':
+      tag = `id:${selection.worktreeId}`;
+      break;
+    case 'path':
+      tag = `path:${selection.worktreePath}`;
+      break;
+    case 'root':
+      tag = 'root';
+      break;
+  }
+  return tag;
+}
+/** Qualify the selector with the owning view, including the transcript route. */
+function ownerKey(pathname: string, tag: string) {
+  return `${pathname}::${tag}`;
 }
 
 /** Identify the document, not its scroll target, preferences or router visit. */
@@ -222,7 +261,7 @@ export function navigationDocumentKey(location: Pick<Location, 'pathname' | 'sea
   const { pathname, search } = location;
   if (pathname.startsWith('/files/')) return pathname;
   const p = new URLSearchParams(search),
-    owner = ownerKey(pathname, p);
+    owner = ownerKey(pathname, checkoutTag(pathname, p));
   if (standaloneDiff.test(pathname))
     return JSON.stringify([owner, p.get('grant') || standaloneComparisonKey(owner, p)]);
   const inspection = parseWorkbenchInspection(location);
@@ -244,10 +283,12 @@ interface TrailEntry {
   visitId: string;
   /** Normalized route kind. */
   routeKind: 'workbench' | 'standalone-file' | 'standalone-diff';
-  /** Owner base key (pathname + worktree/checkout), e.g. "/tasks/t1::wt" or "/projects/p1::c1". */
+  /** Owner pathname and tagged checkout selector. */
   ownerKey: string;
   /** Base task key for session parent matching (e.g. "/tasks/t1"), present on task and task-session routes. */
   taskKey?: string;
+  /** Selector on return to the main chat. */
+  taskCheckoutKey?: string;
   /** True when the visit is a subagent session without an inspection. */
   isSession: boolean;
   /** True when an embedded inspection is open on a Workbench route. */
@@ -271,7 +312,8 @@ export function buildTrailEntry(
     : standaloneDiff.test(pathname)
       ? 'standalone-diff'
       : 'workbench';
-  const owner = ownerKey(pathname, p);
+  const tag = checkoutTag(pathname, p);
+  const owner = ownerKey(pathname, tag);
   const isStandaloneGrant = routeKind === 'standalone-diff' && !!p.get('grant');
   const taskKey = routeKind === 'workbench' ? taskBase.exec(pathname)?.[0] : undefined;
   const isInspection =
@@ -281,6 +323,7 @@ export function buildTrailEntry(
     routeKind,
     ownerKey: owner,
     taskKey,
+    taskCheckoutKey: tag === 'root' ? 'default' : tag,
     isInspection,
     isSession:
       !isInspection &&
@@ -418,7 +461,12 @@ export function resolveWorkbenchAnchors(
         const sameTaskOrBareSession =
           entry.taskKey === targetTask || (offset === 0 && !current.taskKey);
         if (!sameTaskOrBareSession) break;
-        if (!entry.isInspection && !entry.isSession && entry.taskKey === targetTask) {
+        if (
+          !entry.isInspection &&
+          !entry.isSession &&
+          entry.taskKey === targetTask &&
+          entry.taskCheckoutKey === current.taskCheckoutKey
+        ) {
           rootClosePopOffset = offset;
           break;
         }

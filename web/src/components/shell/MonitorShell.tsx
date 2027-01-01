@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { Alert, Empty, Spin } from 'antd';
+import { Alert, Button, Empty, Spin } from 'antd';
 import {
   lazy,
   type ReactNode,
@@ -31,7 +31,7 @@ import { isFileGrantQuery, purgeFileGrantQueries } from '../../state/fileQueries
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
-import { parseWorkbenchInspection } from '../../state/navigationHistory';
+import { parseCheckoutSelection, parseWorkbenchInspection } from '../../state/navigationHistory';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
 import {
   sessionEntryDetailFamily,
@@ -40,6 +40,7 @@ import {
 } from '../../state/sourceFiles';
 import { hasTaskAnchor, type TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
+import { useDelayedValue } from '../../state/useDelayedValue';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
   isWorkspaceFileQuery,
@@ -53,12 +54,7 @@ import { usePanels } from '../../state/usePanels';
 import { useProjectGroupsScope } from '../../state/useProjectGroups';
 import { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import { useQuota } from '../../state/useQuota';
-import {
-  projectCheckout,
-  projectDestination,
-  taskDestination,
-  useReview,
-} from '../../state/useReview';
+import { projectDestination, taskDestination, useReview } from '../../state/useReview';
 import { useRefreshSessionDetail, useSessionDetail } from '../../state/useSessionDetail';
 import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
@@ -67,8 +63,11 @@ import { useWorkbench } from '../../state/useWorkbench';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
+import { InspectorCheckoutBar } from '../changes/InspectorCheckoutBar';
 import type { ReviewDraft } from '../changes/reviewPair';
 import { matchesDiffSelection, useCheckout } from '../changes/useCheckout';
+import { useCheckoutIdentity, useDetailCheckout } from '../changes/useCheckoutIdentity';
+import { selectedWorkspace, useTaskCheckouts } from '../changes/useTaskCheckouts';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
@@ -100,6 +99,14 @@ const TranscriptView = lazy(() =>
     default: TranscriptView,
   })),
 );
+/** Scoped recovery while determining the Detail checkout. */
+const checkoutLabels = {
+  loading: 'Loading checkouts…',
+
+  root: 'Inspect chat checkout',
+  stale: 'Checkouts may be outdated.',
+};
+
 /** Pending commands whose status cannot be verified. */
 const operationUnavailable = 'Operation status unavailable';
 /** Session header chunk fallback. */
@@ -289,19 +296,22 @@ function WorkbenchShell({
   const id = taskId || owner;
   const memoryJumpToken = (location.state as { memoryJump?: MemoryJump } | null)?.memoryJump?.token;
   const sidebarRouteTarget = id ? `${id}:${sessionId ?? ''}:${memoryJumpToken ?? ''}` : undefined;
-  const worktreeId = projectKey ? projectCheckout(new URLSearchParams(location.search)) : undefined;
+  const projectSelector = projectKey
+    ? parseCheckoutSelection(location.pathname, new URLSearchParams(location.search))
+    : undefined;
+  const worktreeId = projectSelector?.kind === 'id' ? projectSelector.worktreeId : undefined;
+  const projectPath = projectSelector?.kind === 'path' ? projectSelector.worktreePath : undefined;
   const projectWorkspace = useProjectWorkspace({
     projectKey,
     worktreeId,
     exposed: !boardOpen && !terminalExpanded && !panels.overlay,
     purgeScopes: (matches) => fileBrowser.purgeScopes(matches),
-    resetCheckout: () => route.selectCheckout(undefined, true),
+    resetCheckout: () => route.selectProjectCheckout({}, true),
     hasActiveInspection: centerStageActive,
   });
   const project = projectWorkspace.project;
   const projectTarget = project ? projectWorkspace.target : undefined;
-  const filesTarget = projectTarget ?? (id ? ({ kind: 'task', taskId: id } as const) : undefined);
-  const fileBrowser = useFileBrowser(filesTarget);
+
   const [loadedPreviewPath, setLoadedPreviewPath] = useState<string>();
   const reportPreviewPath = useCallback((path?: string) => {
     setLoadedPreviewPath(path);
@@ -375,11 +385,7 @@ function WorkbenchShell({
   useLayoutEffect(() => {
     syncSidebar(sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken);
   }, [sidebarRouteTarget, confirmedArchived, confirmedProject, memoryJumpToken]);
-  const registeredBase = projectKey
-    ? projectWorkspace.selected?.path
-    : snapshot?.task.origin === 'registered'
-      ? snapshot.task.physical_cwd
-      : undefined;
+
   const [taskGroups] = useState(() => new Map<string, Set<string>>());
   const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
   const taskGroupId = snapshot?.task.id;
@@ -408,12 +414,58 @@ function WorkbenchShell({
   const route = useReview(id, sessionId, projectRoute);
   const viewingSession = !!sessionId;
 
-  const checkoutTarget: WorkspaceTarget | undefined =
-    project?.is_git || (project && route.inspection?.kind === 'hosted')
-      ? projectTarget
-      : id
-        ? { kind: 'task', taskId: id, sessionId: route.worktree }
-        : undefined;
+  const checkoutSurfaceVisible =
+    activity.visible && route.panel !== 'activity' && overlay !== 'Chats' && !boardOpen;
+  const needsRoster =
+    visible &&
+    !!id &&
+    (checkoutSurfaceVisible ||
+      (!!sessionId && !route.explicitSelection && (!!route.inspection || terminalExpanded)));
+  const roster = useTaskCheckouts(
+    id,
+    snapshot?.sessions.map((s) => s.id) ?? [],
+    needsRoster,
+    needsRoster,
+  );
+  const selection = useDetailCheckout(id, sessionId, route.explicitSelection, roster);
+  const member = selection?.kind === 'session' ? selection.sessionId : undefined;
+  const pathSelection = selection?.kind === 'path' ? selection.worktreePath : undefined;
+  const checkoutTarget: WorkspaceTarget | undefined = projectKey
+    ? projectPath
+      ? { kind: 'project', projectKey, worktreePath: projectPath }
+      : projectTarget
+    : id && selection
+      ? { kind: 'task', taskId: id, sessionId: member, worktreePath: pathSelection }
+      : undefined;
+  const filesTarget = checkoutTarget;
+  const fileBrowser = useFileBrowser(filesTarget);
+  const { root: chatRoot, activeWorkspaces, removedWorkspaces } = roster;
+  const activeRow = selectedWorkspace(roster, member, pathSelection);
+  const registeredBase = projectKey
+    ? projectPath
+      ? undefined
+      : (projectWorkspace.selected?.path ?? (!worktreeId ? project?.path : undefined))
+    : member
+      ? (snapshot?.sessions.find((s) => s.id === member)?.physical_cwd ??
+        (sessionDetail?.session.id === member ? sessionDetail.session.physical_cwd : undefined))
+      : pathSelection
+        ? (activeRow?.root ?? activeRow?.worktree_path)
+        : snapshot?.task.origin === 'registered'
+          ? snapshot.task.physical_cwd
+          : undefined;
+  const unresolved = !!id && !!sessionId && !selection;
+  const pendingCheckout = useDelayedValue(
+    unresolved && needsRoster ? checkoutLabels.loading : undefined,
+    { delayInitial: true, resetKey: sessionId },
+  );
+  const recovery = (roster.error || pendingCheckout) && (
+    <div className="sf-center-pad">
+      {roster.error ? <ReadIssue query={roster} label={roster.error.message} /> : pendingCheckout}
+      <Button size="small" onClick={() => route.selectTaskCheckout({ kind: 'root' })}>
+        {checkoutLabels.root}
+      </Button>
+    </div>
+  );
   const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
   const inspectionKind = route.inspection?.kind;
   const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
@@ -754,7 +806,7 @@ function WorkbenchShell({
       if (item.kind === 'project' && project_key) projectWorkspace.purgeProject(project_key);
       else if (item.kind === 'checkout' && project_key && worktree_id) {
         projectWorkspace.purgeCheckout(project_key, worktree_id);
-        // Task Files use the task's own recorded checkout, not the review session selector.
+        // A task-root alias must not retire unrelated session and path scopes.
         const aliases = new Set(
           queryClient
             .getQueriesData<TaskState>({ queryKey: ['task'] })
@@ -773,11 +825,14 @@ function WorkbenchShell({
       } else if (item.kind === 'member' && session_id) {
         purgeSessionEntryDetails(queryClient, session_id);
         const matches = (key: string) => matchesRemovedWorkspace(key, item);
+        fileBrowser.purgeScopes(matches);
         purgeScopedQueries(matches);
-        if (checkoutTarget && matches(scopeKey)) {
-          if (centerStageActive) setDeniedScope(scopeKey);
-          else route.selectWorktree(undefined);
-        }
+        if (
+          route.explicitSelection?.kind === 'session' &&
+          route.explicitSelection.sessionId === session_id
+        )
+          route.selectTaskCheckout({ kind: 'root' });
+        else if (checkoutTarget && matches(scopeKey) && centerStageActive) setDeniedScope(scopeKey);
       }
     }
     reconcileStreamDeleted(deletedTaskIds, 'monitor');
@@ -860,8 +915,7 @@ function WorkbenchShell({
       ? loadedPreviewPath
       : undefined;
   const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
-  const terminalTarget: WorkspaceTarget | undefined =
-    projectTarget ?? (snapshot ? { kind: 'task', taskId: snapshot.task.id, sessionId } : undefined);
+  const terminalTarget = project || snapshot ? checkoutTarget : undefined;
   const terminalKey = terminalTarget && workspaceTargetKey(terminalTarget);
   const previousTerminal = useRef(terminalKey);
   useLayoutEffect(() => {
@@ -895,13 +949,19 @@ function WorkbenchShell({
   const listBase = effectiveChangesScope.base;
   const checkout = useCheckout(
     project || snapshot ? checkoutTarget : undefined,
-    snapshot,
     (activity.visible && route.panel === 'changes' && overlay !== 'Chats') ||
       ((inspectionKind === 'diff' || inspectionKind === 'hosted') && centerExposed),
     outcomeCursor,
     { base: listBase, commit: effectiveChangesScope.commit },
     checkoutRevision,
   );
+  const observation = useCheckoutIdentity(
+    checkoutTarget,
+    checkout,
+    projectKey ? projectWorkspace.selected?.branch : activeRow?.branch,
+    visible && (checkoutSurfaceVisible || terminalExpanded || !!route.inspection),
+  );
+  const hasCheckoutBar = !!id && !!(activeWorkspaces.length || member || pathSelection);
 
   function showInFiles(path: string, openFromDiff: boolean) {
     if (openFromDiff) {
@@ -935,33 +995,42 @@ function WorkbenchShell({
     : undefined;
 
   const stageNavigation = <ViewHeader onBack={route.back} onClose={route.closeToRoot} />;
-  const inspection = centerStageActive && (
-    <ChunkErrorBoundary navigation={stageNavigation}>
-      <Suspense fallback={<ChunkLoading navigation={stageNavigation} />}>
-        <CenterInspectionStage
-          review={route}
-          taskId={id}
-          sessionId={sessionId}
-          gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
-          registeredBase={registeredBase}
-          filesTarget={filesTarget}
-          denied={projectWorkspace.checkoutGone || checkout.removed || deniedScope === scopeKey}
-          revokedToken={revokedToken}
-          onLoadedPath={reportPreviewPath}
-          diff={diff}
-          exposed={centerExposed}
-          focusExpanded={focusMode === 'center'}
-          canToggleFocus={canFocusCenter}
-          onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
-          hosted={{
-            drafts: reviewDrafts,
-            updateDraft: (key, update) =>
-              setReviewDrafts((previous) => new Map(previous).set(key, update(previous.get(key)))),
-          }}
-        />
-      </Suspense>
-    </ChunkErrorBoundary>
-  );
+  const inspection =
+    centerStageActive &&
+    (unresolved && inspectionKind !== 'grant' && inspectionKind !== 'link' ? (
+      <>
+        {stageNavigation}
+        {recovery}
+      </>
+    ) : (
+      <ChunkErrorBoundary navigation={stageNavigation}>
+        <Suspense fallback={<ChunkLoading navigation={stageNavigation} />}>
+          <CenterInspectionStage
+            review={route}
+            taskId={id}
+            sessionId={sessionId}
+            gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
+            registeredBase={registeredBase}
+            filesTarget={filesTarget}
+            denied={projectWorkspace.checkoutGone || checkout.removed || deniedScope === scopeKey}
+            revokedToken={revokedToken}
+            onLoadedPath={reportPreviewPath}
+            diff={diff}
+            exposed={centerExposed}
+            focusExpanded={focusMode === 'center'}
+            canToggleFocus={canFocusCenter}
+            onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
+            hosted={{
+              drafts: reviewDrafts,
+              updateDraft: (key, update) =>
+                setReviewDrafts((previous) =>
+                  new Map(previous).set(key, update(previous.get(key))),
+                ),
+            }}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
+    ));
 
   const pushOwner = useCallback(
     (dest: string, run: () => void) => {
@@ -1230,13 +1299,14 @@ function WorkbenchShell({
       pushOwner(
         projectDestination({ projectKey: project.key, isGit: project.is_git }, location.search, {
           checkout: project.key === projectKey ? worktreeId : undefined,
+          worktreePath: project.key === projectKey ? projectPath : undefined,
         }),
         () => {
           if (activity.fixed) activity.open();
           else dismiss();
         },
       ),
-    [pushOwner, location.search, projectKey, worktreeId, activity, dismiss],
+    [pushOwner, location.search, projectKey, worktreeId, projectPath, activity, dismiss],
   );
   const openGlobalSearch = memory.openSearch;
   const handleSearchProject = useMemo(
@@ -1400,6 +1470,7 @@ function WorkbenchShell({
                 >
                   <ProjectWorkspace
                     workspace={projectWorkspace}
+                    observation={projectPath ? undefined : observation}
                     review={route}
                     preview={centerStageActive ? inspection : undefined}
                     headerCovered={focusMode === 'center'}
@@ -1407,7 +1478,7 @@ function WorkbenchShell({
                     onLaunch={work.live ? work.setLaunchPreset : undefined}
                     onManageGroups={handleOpenGroupSettings}
                     onWorkspaceChanged={refreshWorkspace}
-                    onSelectCheckout={(next) => route.selectCheckout(next)}
+                    onSelectCheckout={(next) => route.selectProjectCheckout({ worktreeId: next })}
                   />
                 </Suspense>
               </ChunkErrorBoundary>
@@ -1530,7 +1601,27 @@ function WorkbenchShell({
             )
           }
         >
-          {route.panel === 'terminal' ? (
+          {id && route.panel !== 'activity' && !unresolved && (
+            <>
+              <InspectorCheckoutBar
+                root={chatRoot}
+                activeWorkspaces={activeWorkspaces}
+                removedWorkspaces={removedWorkspaces}
+                observation={observation}
+                session={member}
+                detailSession={sessionId}
+                worktreePath={pathSelection}
+                linkedRoot={linkedRoot}
+                homePath={homePath}
+                refresh={() => void roster.refetch()}
+                select={route.selectTaskCheckout}
+              />
+              <ReadIssue query={roster} label={roster.stale ? checkoutLabels.stale : undefined} />
+            </>
+          )}
+          {unresolved && route.panel !== 'activity' ? (
+            recovery
+          ) : route.panel === 'terminal' ? (
             terminalTarget &&
             (activity.visible || terminalExpanded) && (
               <ChunkErrorBoundary key="terminal" errorTitle={TERMINAL_LOAD_ERROR}>
@@ -1613,7 +1704,8 @@ function WorkbenchShell({
                         panels.desktop ? undefined : () => dismiss(true),
                       );
                   }}
-                  select={route.selectWorktree}
+                  hasCheckoutBar={hasCheckoutBar}
+                  removedWorkspaces={activeWorkspaces.length ? [] : removedWorkspaces}
                   onShowInFiles={(path) => showInFiles(path, false)}
                 />
               </Suspense>

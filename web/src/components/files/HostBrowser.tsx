@@ -217,8 +217,7 @@ export function HostBrowser({
   const coverage = useMonitorInterest(
     exposed && directory?.path
       ? {
-          ...monitorOwner(target),
-          worktree_id: undefined,
+          ...monitorOwner(target, false),
           kind: 'listing',
           scope: 'host',
           path: directory.path,

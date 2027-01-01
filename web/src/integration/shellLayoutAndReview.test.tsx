@@ -49,7 +49,7 @@ function reviewComparisonFixture() {
         root: '/main',
         branch: 'feat',
         git_state: { ...checkoutState, base_ref: base },
-        workspaces: [],
+
         files: [local],
         committed: {
           base_ref: base,
@@ -85,24 +85,23 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let joined = false;
     let branch: string | undefined = 'fix/tax';
     const workspaces = [
-      { physical_cwd: '/main', root: '/main', shared: true },
+      { physical_cwd: '/main', root: '/main', branch: 'trunk', is_main: true },
       {
         physical_cwd: '/gone',
-        session_id: 'sf-old',
+        session_ids: ['sf-old'],
         problem: { code: 'missing_directory', error: 'Directory vanished' },
       },
       {
         physical_cwd: '/bad',
-        session_id: 'sf-bad',
+        session_ids: ['sf-bad'],
         problem: { code: 'read_error', error: 'Permission denied' },
       },
       {
         physical_cwd: root,
         root,
-        session_id: 'sf-cached-1',
+        session_ids: ['sf-cached-1', 'sf-shared'],
         branch: 'fix/tax',
-        session_count: 2,
-        shared: true,
+        is_main: false,
       },
     ];
     const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
@@ -132,41 +131,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
               ]
             : [],
         });
-      if (url.pathname.endsWith('/changes') && revoked) {
-        const selectedOnly = url.searchParams.get('selected_only') === 'true';
-        return Response.json(
-          selectedOnly
-            ? {
-                code: 'protected',
-                error: 'Checkout unavailable',
-                root_path: root,
-                workspaces: [
-                  {
-                    physical_cwd: root,
-                    root,
-                    session_id: 'sf-cached-1',
-                    shared: false,
-                    problem: { code: 'protected', error: 'Checkout unavailable' },
-                  },
-                ],
-              }
-            : { code: 'protected', error: 'Checkout unavailable', workspaces, root_path: '/main' },
-          { status: 403 },
-        );
-      }
+      if (url.pathname.endsWith('/checkouts'))
+        return Response.json({ workspaces: joined ? workspaces : workspaces.slice(0, 1) });
+      if (url.pathname.endsWith('/changes') && revoked)
+        return Response.json({ code: 'protected', error: 'Checkout unavailable' }, { status: 403 });
       if (url.pathname.endsWith('/changes'))
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
-            ? { workspaces, root, branch, files, root_branch: 'trunk', root_path: '/main' }
-            : {
-                workspaces: joined ? workspaces : [],
-                root: '/main',
-                branch: 'trunk',
-                root_branch: 'trunk',
-                root_path: '/main',
-                restricted: true,
-                files: [],
-              },
+            ? { root, branch, files }
+            : { root: '/main', branch: 'trunk', restricted: true, files: [] },
         );
       if (url.pathname.endsWith('/diff')) {
         expect(url.searchParams.get('root')).toBe(root);
@@ -198,10 +171,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' })).getByText('/main'),
     ).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Subagent checkouts/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Switch checkout/ })).toBeNull();
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    const switcher = await screen.findByRole('button', { name: 'Subagent checkouts (2)' });
+    const switcher = await screen.findByRole('button', { name: 'Switch checkout (2)' });
     expect(switcher).toBeVisible();
     // Act by opening the header checkout switcher popover.
     fireEvent.click(switcher);
@@ -228,7 +201,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByLabelText('Session detail')).toBeNull();
     expect(within(inspector).queryByText(/view only/i)).toBeNull();
     const activeBranch = await within(inspector).findByText(/fix\/tax/);
-    expect(activeBranch.querySelector('[data-entity="worktree"]')).toBeVisible();
+    expect(activeBranch.parentElement?.querySelector('[data-entity="worktree"]')).toBeVisible();
     // Assert the return control names the chat's actual branch.
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
     // Act: open the changed file's secondary actions without loading its binary diff.
@@ -276,9 +249,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
-    const errorSwitcher = within(inspector).getByRole('button', { name: 'Subagent checkouts (2)' });
+    const errorSwitcher = within(inspector).getByRole('button', { name: 'Switch checkout (2)' });
     expect(errorSwitcher).toBeVisible();
-    // Act by opening the switcher on the failed selected-only refresh to confirm the prior roster stayed intact.
+    // Act by opening the switcher on the failed Changes refresh to confirm the prior roster stayed intact.
     fireEvent.click(errorSwitcher);
     const errorDialog = await screen.findByRole('dialog', { name: 'Switch checkout' });
     await waitFor(() => expect(errorDialog).toBeVisible());
@@ -412,7 +385,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({
           root: '/workspace',
           branch: 'main',
-          workspaces: [],
+
           unborn: false,
           restricted: false,
           files: [{ path: 'changed.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
@@ -481,7 +454,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (new URL(url, location.origin).pathname.endsWith('/changes'))
-        return Response.json({ root: '/main', files: [], workspaces: [] });
+        return Response.json({ root: '/main', files: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
     });
     const { router } = browse('/tasks/orch-alpha');
@@ -686,6 +659,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     }));
     globalThis.fetch = vi.fn(async (input) => {
       const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/checkouts'))
+        return Response.json({
+          workspaces: [
+            { physical_cwd: '/main', branch: 'main' },
+            { physical_cwd: '/linked', session_ids: ['sf-cached-1'], branch: 'topic' },
+          ],
+        });
       if (url.pathname.endsWith('/terminals')) {
         terminalReads(url.searchParams.get('session_id'));
         return Response.json({
@@ -702,7 +682,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/other-chat')) return Response.json({ ...detail, task: other });
       if (url.pathname.endsWith('/changes')) {
         checkoutReads++;
-        return Response.json({ root: '/main', workspaces: [], files: changes });
+        return Response.json({ root: '/main', files: changes });
       }
       if (url.pathname.endsWith('/diff'))
         return Response.json({
@@ -832,7 +812,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           root: '/main',
           branch: 'main',
           files: [file, { ...file, path: 'README.md' }],
-          workspaces: [],
         });
       if (url.includes('/tasks/orch-alpha/diff'))
         return Response.json({

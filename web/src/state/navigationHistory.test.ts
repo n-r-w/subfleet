@@ -57,6 +57,28 @@ it('keys rendered inspections independently of preferences', () => {
   expect(key(`${task}?source=1&item=i&file=a`)).not.toBe(key(`${task}?source=2&item=i&file=a`));
   expect(key(`${task}?browse=host&path=x`)).not.toBe(key(`${task}?browse=project&path=x`));
 });
+// Close may reuse only a base with the same normalized selection.
+it('distinguishes detail owners and preserves matching checkout history', () => {
+  // Arrange
+  const detail = `${task}/sessions/s`;
+  // Act
+  const changed = trail(task, detail, `${detail}?worktree_path=/a`);
+  const same = trail(`${task}?worktree_path=/a`, `${detail}?worktree_path=/a`);
+  // Assert
+  expect(resolveWorkbenchAnchors(changed, {})).toMatchObject({
+    rootClosePopOffset: null,
+    canStepBack: true,
+  });
+  expect(resolveWorkbenchAnchors(same, {}).rootClosePopOffset).toBe(1);
+  expect(
+    resolveWorkbenchAnchors(trail(task, `${detail}?checkout=root`), {}).rootClosePopOffset,
+  ).toBe(1);
+  expect(key(`${detail}?grant=a`)).not.toBe(key(`${detail}?grant=a&checkout=root`));
+  expect(key(`${a}&worktree_path=x`)).not.toBe(key(`${a}&worktree=x`));
+  expect(key('/projects/p?grant=a&checkout=x')).not.toBe(
+    key('/projects/p?grant=a&worktree_path=x'),
+  );
+});
 // A replacement carries workspace preferences but never leaks the previous locator.
 it('round trips a line grant over a transcript', () => {
   // Arrange

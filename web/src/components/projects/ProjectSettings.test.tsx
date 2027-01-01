@@ -754,7 +754,7 @@ it('keeps the lightweight list on status failure and retries without losing the 
     expect(screen.queryByText('Main')).toBeNull();
     expect(screen.queryByText('feat/25')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove feat/26' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Import external worktree' })).toBeVisible();
+
     // Act: update counts without running Git status, then retry the heavy preview manually.
     running = 2;
     await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
@@ -988,11 +988,11 @@ it.each([
   },
 );
 
-// Import discovery is on demand; Forget unregisters rather than removing the checkout from disk.
-it('imports and forgets an external worktree while Git status is unavailable', async () => {
-  // Arrange lightweight rows, a discoverable candidate, and a failing status probe.
+// Forget remains available during a Git status failure.
+it('forgets an external worktree while Git status is unavailable', async () => {
+  // Arrange a registered external checkout.
   const calls: string[] = [];
-  let imported = false;
+  let imported = true;
   const candidate = {
     id: 'outside',
     path: '/external/feature',
@@ -1004,13 +1004,6 @@ it('imports and forgets an external worktree while Git status is unavailable', a
   };
   const settings = mountWorktrees((url, init) => {
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
-    if (url.pathname.endsWith('/discover'))
-      return Response.json({ candidates: imported ? [] : [candidate] });
-    if (url.pathname.endsWith('/import')) {
-      expect(JSON.parse(String(init?.body))).toEqual({ path: candidate.path });
-      imported = true;
-      return Response.json(candidate, { status: 201 });
-    }
     if (url.pathname.endsWith('/forget')) {
       imported = false;
       return Response.json({ worktree_id: candidate.id, forgotten: true });
@@ -1027,22 +1020,6 @@ it('imports and forgets an external worktree while Git status is unavailable', a
     });
   });
   try {
-    // Act by entering inline discovery only after the Worktrees tab is populated.
-    await screen.findByText('Main');
-    expect(calls.some((call) => call.endsWith('/discover'))).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Import external worktree' }));
-    expect(await screen.findByText(candidate.branch)).toHaveAttribute('title', candidate.branch);
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    expect(await screen.findByText('No unimported external worktrees found.')).toBeVisible();
-
-    // Act by using Back, then confirm that reselecting Worktrees also returns to its list.
-    fireEvent.click(screen.getByRole('button', { name: 'Back to worktrees' }));
-    expect(screen.getByRole('textbox', { name: 'Search worktrees' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Import external worktree' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Worktrees' }));
-    expect(screen.getByRole('textbox', { name: 'Search worktrees' })).toBeVisible();
-
     // Act on the imported worktree and confirm the registry-only operation.
     fireEvent.click(await screen.findByRole('button', { name: 'Forget external-feature' }));
     const dialog = await removalDialog('Forget worktree?');

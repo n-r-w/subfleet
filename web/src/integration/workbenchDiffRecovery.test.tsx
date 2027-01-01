@@ -14,7 +14,7 @@ describe('Managed workbench', () => {
     const file = { path: 'src/Header.tsx', worktree: { status: 'M' }, index: {}, preview: 'text' };
     peer((path) => {
       if (path.split('?')[0] === 'tasks/orch-alpha/changes')
-        return Response.json({ root: '/actual', branch: 'main', files: [file], workspaces: [] });
+        return Response.json({ root: '/actual', branch: 'main', files: [file] });
       if (path.startsWith('tasks/orch-alpha/diff?'))
         return Response.json({
           file,

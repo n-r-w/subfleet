@@ -1540,7 +1540,8 @@ function SelectedDiff({
           interest.task_id === owner.task_id &&
           interest.session_id === owner.session_id &&
           interest.project_key === owner.project_key &&
-          interest.worktree_id === owner.worktree_id
+          interest.worktree_id === owner.worktree_id &&
+          interest.worktree_path === owner.worktree_path
         }
         refresh={handleRefresh}
       />

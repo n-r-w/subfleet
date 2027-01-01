@@ -116,6 +116,7 @@ const workspaceFamilies = new Set([
   'checkoutObservation',
   'changes',
   'gitReview',
+  'webTerminals',
 ]);
 
 /** Selects owner keys without assuming member events include a task ID. */
@@ -143,9 +144,13 @@ export function matchesRemovedWorkspace(key: string, removal: MonitorRemoval) {
       return key === owner || key.startsWith(`${owner}:`);
     }
     case 'member': {
-      const [kind, , session] = key.split(':');
+      const [kind, , selectorKind, selectorValue] = key.split(':');
       const id = removal.session_id && encodeURIComponent(removal.session_id);
-      return !!id && ((kind === 'task' && session === id) || key === `member:${id}`);
+      return (
+        !!id &&
+        ((kind === 'task' && selectorKind === 'session' && selectorValue === id) ||
+          key === `member:${id}`)
+      );
     }
   }
 }
@@ -234,5 +239,14 @@ export function useFileBrowser(target?: WorkspaceTarget) {
     revealProjectFile,
     clearProjectSelection,
     purgeScopes,
+    rekeyScope(oldKey: string, newKey: string) {
+      setScopes((old) => {
+        const scope = old.get(oldKey);
+        if (!scope || oldKey === newKey) return old;
+        const next = new Map(old);
+        next.delete(oldKey);
+        return next.set(newKey, scope);
+      });
+    },
   };
 }

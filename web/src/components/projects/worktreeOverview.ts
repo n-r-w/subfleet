@@ -31,7 +31,7 @@ export function worktreeCountsQuery(key: string | undefined) {
 /** Scans Git on mount and on explicit refresh, independently of live count updates. */
 export function worktreeStatusQuery(key: string) {
   return queryOptions({
-    queryKey: ['worktrees', key, 'status'],
+    queryKey: ['worktreeInitialStatus', key],
     queryFn: ({ signal }) => observe(() => getProjectWorktrees(key, true, signal)),
     staleTime: Infinity,
     refetchOnMount: 'always',
@@ -89,7 +89,7 @@ export function useWorktreeOverview(
   const visible = useWorkspaceVisible();
   const ticks = useMonitorRows(
     exposed ? rows.map((row) => ({ project_key: projectKey, worktree_id: row.id })) : [],
-    selectedId,
+    selectedId ? `id:${selectedId}` : 'main',
   );
   const requests = rows.map(({ id, path }) =>
     queryOptions({

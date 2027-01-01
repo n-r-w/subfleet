@@ -6,7 +6,10 @@ import { workspaceCheckoutParams, workspaceUrl } from './workspace';
 /** Generated Git wire models. */
 export type GitSchemas = components['schemas'];
 /** Review selector arguments as sent by the drawer. */
-export type ReviewPair = Omit<GitSchemas['WebProjectGitReviewPair'], 'worktree_id'>;
+export type ReviewPair = Omit<
+  GitSchemas['WebProjectGitReviewPair'],
+  'worktree_id' | 'worktree_path' | 'session_id'
+>;
 
 /** Structured Git command failure retaining the original diagnostic. */
 export class GitApiError extends ApiError {
@@ -27,7 +30,11 @@ function gitError(status: number, { error, code }: ParsedError) {
 
 /** Sends one explicit Git command with the checkout selector owned by its target. */
 function post<Input, Output>(path: string) {
-  return (target: WorkspaceTarget, body: Omit<Input, 'worktree_id'>, signal?: AbortSignal) =>
+  return (
+    target: WorkspaceTarget,
+    body: Omit<Input, 'worktree_id' | 'worktree_path' | 'session_id'>,
+    signal?: AbortSignal,
+  ) =>
     requestJson<Output>(
       `${workspaceUrl(target)}/git/${path}`,
       {

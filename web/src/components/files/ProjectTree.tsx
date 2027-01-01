@@ -75,7 +75,7 @@ interface ProjectProps {
 
 /** Registered project requests can resolve their own root; chat browsing needs a registered base. */
 export function canBrowseProjectFiles(target: WorkspaceTarget, registeredBase?: string) {
-  return target.kind === 'project' || !!registeredBase;
+  return target.kind === 'project' || target.worktreePath !== undefined || !!registeredBase;
 }
 
 /** Caches each explicitly expanded directory until the operator refreshes. */

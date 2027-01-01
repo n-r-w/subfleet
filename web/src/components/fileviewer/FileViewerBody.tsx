@@ -67,6 +67,7 @@ const errorTitles: Record<WebFileErrorCode | 'conflict' | 'unreachable', string>
   payload_too_large: 'File exceeds size limit',
   internal_error: openFailureTitle,
   unknown_task: 'Chat not found',
+  unknown_session: 'Subagent not found',
   unknown_project: 'Project not found',
   unknown_worktree: 'Worktree not found',
   no_working_directory: 'No working directory',

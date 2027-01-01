@@ -7,6 +7,7 @@ import type { CodeLocation } from '../components/codenav/types';
 import { useNavigationHistory } from './NavigationHistoryContext';
 import {
   buildWorkbenchSearch,
+  parseCheckoutSelection,
   parseWorkbenchInspection,
   type WorkbenchInspection,
 } from './navigationHistory';
@@ -32,11 +33,16 @@ type InspectorTab = 'activity' | ProjectInspectorTab;
 /** Inspector tabs that can operate without a chat. */
 export type ProjectInspectorTab = 'changes' | 'files' | 'terminal';
 
-/** Reads the linked checkout selector independently of Git capabilities. */
-export function projectCheckout(query: URLSearchParams) {
-  return query.get('checkout') || undefined;
+/** An explicit task override, independent of the current transcript. */
+export type TaskSelection = Exclude<
+  ReturnType<typeof parseCheckoutSelection>,
+  undefined | { kind: 'id' }
+>;
+/** Project selection defaults to main. */
+export interface ProjectSelection {
+  /** Registered checkout. */ worktreeId?: string;
+  /** Linked physical checkout. */ worktreePath?: string;
 }
-
 /** Project routing context once its checkout capabilities are known. */
 interface ProjectRoute {
   /** Immutable project identity. */
@@ -49,12 +55,16 @@ interface ProjectRoute {
 export function projectDestination(
   project: ProjectRoute,
   search: string,
-  settings?: { /** Same-project checkout. */ checkout?: string },
+  settings?: {
+    /** Same-project checkout. */ checkout?: string;
+    /** Physical checkout. */ worktreePath?: string;
+  },
 ) {
   const panel = compatiblePanel(new URLSearchParams(search).get('panel'), project);
   const params = new URLSearchParams();
   if (panel) params.set('panel', panel);
   if (settings?.checkout) params.set('checkout', settings.checkout);
+  else if (settings?.worktreePath) params.set('worktree_path', settings.worktreePath);
   if (settings) params.set('tab', 'general');
   return `${projectPath(project.projectKey)}${params.size ? `?${params}` : ''}`;
 }
@@ -126,15 +136,21 @@ function createReviewRoute(
   const query = new URLSearchParams(location.search);
   const explicitPanel = compatiblePanel(query.get('panel'), project);
   const panel = explicitPanel ?? defaultPanel(project);
-  const worktree = project ? undefined : query.get('worktree') || undefined;
-  const checkout = project ? projectCheckout(query) : undefined;
+  const selected = parseCheckoutSelection(location.pathname, query);
+  const explicitSelection = !project && selected?.kind !== 'id' ? selected : undefined;
+  const worktree = explicitSelection?.kind === 'session' ? explicitSelection.sessionId : undefined;
+  const checkout = selected?.kind === 'id' ? selected.worktreeId : undefined;
+  const worktreePath = selected?.kind === 'path' ? selected.worktreePath : undefined;
   const base = project ? projectPath(project.projectKey) : task ? taskPath(task) : '/';
-  const inspector = (tab = explicitPanel) => {
+  const inspector = (includeSelection = true, detail = !!session) => {
     const params = new URLSearchParams();
-    if (tab && tab !== 'activity') params.set('panel', tab);
-    if (worktree) params.set('worktree', worktree);
+    if (explicitPanel && explicitPanel !== 'activity') params.set('panel', explicitPanel);
     const projectTab = project && query.get('tab');
     if (projectTab) params.set('tab', projectTab);
+    if (!includeSelection) return params;
+    if (worktree) params.set('worktree', worktree);
+    if (worktreePath) params.set('worktree_path', worktreePath);
+    if (detail && explicitSelection?.kind === 'root') params.set('checkout', 'root');
     if (checkout) params.set('checkout', checkout);
     return params;
   };
@@ -177,18 +193,19 @@ function createReviewRoute(
       },
     );
   }
-  function selectWorktree(target?: string) {
-    if (!session && !inspection && panel === 'changes' && worktree === target) return;
-    const params = new URLSearchParams({ panel: 'changes' });
-    if (target) params.set('worktree', target);
-    visit(base, params);
+  function selectTaskCheckout(next: TaskSelection, replace = false, run?: () => void) {
+    const params = inspector(false);
+    if (next.kind === 'session') params.set('worktree', next.sessionId);
+    else if (next.kind === 'path') params.set('worktree_path', next.worktreePath);
+    else if (session) params.set('checkout', 'root');
+    visit(pathname, params, replace, run);
   }
-  function selectCheckout(id?: string, replace = false) {
-    if (!project || id === checkout) return;
-    const params = inspector();
-    if (id) params.set('checkout', id);
-    else params.delete('checkout');
-    visit(base, params, replace);
+  function selectProjectCheckout(next: ProjectSelection, replace = false, run?: () => void) {
+    if (!project) return;
+    const params = inspector(false);
+    if (next.worktreeId) params.set('checkout', next.worktreeId);
+    else if (next.worktreePath) params.set('worktree_path', next.worktreePath);
+    visit(pathname, params, replace, run);
   }
   function diff(root: string, path: string, scope?: DiffOptions, run?: () => void) {
     visit(
@@ -284,7 +301,7 @@ function createReviewRoute(
     );
   }
   function replaceToBase() {
-    visit(base, inspector(), true);
+    visit(base, inspector(true, false), true);
   }
   function back() {
     if (anchors().canStepBack) void navigate(-1);
@@ -300,7 +317,7 @@ function createReviewRoute(
   function closeToRoot() {
     const { rootClosePopOffset, canStepBack } = anchors();
     if (rootClosePopOffset !== null) void navigate(-rootClosePopOffset);
-    else visit(base, inspector(), !canStepBack);
+    else visit(base, inspector(true, false), !canStepBack);
   }
   function closeInspection(run?: () => void) {
     const { basePopOffset, canStepBack } = anchors();
@@ -313,13 +330,14 @@ function createReviewRoute(
   return {
     inspection,
     panel,
-    worktree,
     checkout,
-    selectCheckout,
+    selectProjectCheckout,
+    projectSelection: { worktreeId: checkout, worktreePath: project ? worktreePath : undefined },
     diffSelection,
     diffBase: diffSelection?.base,
     select,
-    selectWorktree,
+    selectTaskCheckout,
+    explicitSelection,
     tab,
     diff,
     back,

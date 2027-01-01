@@ -52,6 +52,8 @@ const labels = {
 
 /** UI context provided by the shell, whose Inspector uses the same checkout. */
 interface ProjectWorkspaceProps {
+  /** Current branch from a fresh unpinned comparison. */
+  observation?: { /** Omitted for detached HEAD. */ branch?: string };
   /** Live project and checkout data. */
   workspace: ReturnType<typeof useProjectWorkspace>;
   /** Route-owned diff and checkout selection. */
@@ -86,6 +88,7 @@ export default function ProjectWorkspace({
   onManageGroups,
   onWorkspaceChanged,
   onSelectCheckout,
+  observation,
 }: ProjectWorkspaceProps) {
   const listHeight = useSearchListHeight();
   const closeOverflow = useRef<(() => void) | null>(null);
@@ -94,9 +97,11 @@ export default function ProjectWorkspace({
   const summaryRead = useManualRead(summary.refetch);
   const countsRead = useManualRead(counts.refetch);
 
-  const path = project
-    ? (selected?.path ?? (!review.checkout ? project.path : undefined))
-    : undefined;
+  const currentBranch = observation ? observation.branch : selected?.branch;
+  const path =
+    project && !review.projectSelection.worktreePath
+      ? (selected?.path ?? (!review.checkout ? project.path : undefined))
+      : undefined;
   const editorMenu = useHeaderEditorMenu({
     absPath: path,
     isDir: true,
@@ -159,7 +164,7 @@ export default function ProjectWorkspace({
       popupMatchSelectWidth={230}
       value={review.checkout ?? ''}
       options={checkouts.map((tree) => {
-        const branch = checkoutBranchLabel(tree.branch);
+        const branch = checkoutBranchLabel(tree === selected ? currentBranch : tree.branch);
         const role = checkoutRole(tree);
         return {
           value: tree.id ?? '',
@@ -208,9 +213,9 @@ export default function ProjectWorkspace({
                 ? labels.folder
                 : selected &&
                   (selected.id ? (
-                    <WorktreeLabel>{checkoutBranchLabel(selected.branch)}</WorktreeLabel>
+                    <WorktreeLabel>{checkoutBranchLabel(currentBranch)}</WorktreeLabel>
                   ) : (
-                    checkoutBranchLabel(selected.branch)
+                    checkoutBranchLabel(currentBranch)
                   ))}
               {path && <code title={path}> · {abbreviateHomePath(path, homePath)}</code>}
               {!!summary.data?.active_count && (

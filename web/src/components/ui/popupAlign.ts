@@ -14,6 +14,13 @@ export function useSearchListHeight() {
   );
 }
 
+/** Measure the roomier side of a checkout trigger, reserving popup chrome. */
+export function availablePopupHeight(trigger: HTMLElement | null) {
+  if (!trigger) return undefined;
+  const { top, bottom } = trigger.getBoundingClientRect();
+  return Math.max(0, Math.floor(Math.max(top, window.innerHeight - bottom)) - 16);
+}
+
 /** Flip to the roomier side, then shift into view if neither side fits. */
 export const pickerAlign = {
   // rc-trigger includes the placement offset even when shifting against an edge.

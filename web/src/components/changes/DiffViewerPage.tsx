@@ -25,7 +25,7 @@ import {
 } from '../../state/diffRoute';
 import { retireRemovedGrant } from '../../state/fileQueries';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
-import { navigationDocumentKey } from '../../state/navigationHistory';
+import { navigationDocumentKey, parseCheckoutSelection } from '../../state/navigationHistory';
 import type { EntryPosition } from '../../state/navigationPositions';
 import { ThemeModeContext } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
@@ -61,13 +61,25 @@ const changesLabels = {
 export function DiffViewerPage() {
   const { taskId, projectKey } = useParams();
   const [params] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, pathname } = useLocation();
+  const selector = parseCheckoutSelection(pathname, params);
+  const worktreePath = selector?.kind === 'path' ? selector.worktreePath : undefined;
   const grant = parseStandaloneDiffGrant(params, hash);
   const selection = parseDiffSelection(params);
   const target: WorkspaceTarget | undefined = taskId
-    ? { kind: 'task', taskId, sessionId: params.get('worktree') || undefined }
+    ? {
+        kind: 'task',
+        taskId,
+        worktreePath,
+        sessionId: selector?.kind === 'session' ? selector.sessionId : undefined,
+      }
     : projectKey
-      ? { kind: 'project', projectKey, worktreeId: params.get('checkout') || undefined }
+      ? {
+          kind: 'project',
+          projectKey,
+          worktreePath,
+          worktreeId: selector?.kind === 'id' ? selector.worktreeId : undefined,
+        }
       : undefined;
   if (!selection || !target)
     return (
@@ -151,7 +163,7 @@ function StandaloneDiff({
     void navigate(dest, { state });
   };
   const { base, commit, root, uncommitted, baseDir } = selection;
-  const checkout = useCheckout(target, undefined, true, 0, { base, commit });
+  const checkout = useCheckout(target, true, 0, { base, commit });
   const [search, setSearch] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
   const [collapsed, setCollapsed] = useState(narrow);
