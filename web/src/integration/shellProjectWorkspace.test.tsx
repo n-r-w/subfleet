@@ -4,7 +4,7 @@ import type { MonitorDemand } from '../api/types';
 import { checkoutState, reviewStatus } from '../components/changes/fixtures.testdata';
 import { inspect } from '../test/fileBrowser';
 import { emptyProjectPage } from '../test/fixtures';
-import { stubElementWidth } from '../test/layout';
+
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { browse, page, StubEventSource, task } from '../test/shell';
 import { chooseOption, connect } from '../test/workbench';
@@ -26,15 +26,29 @@ function daemon(
   override?: (url: URL, init?: RequestInit) => Response | Promise<Response> | undefined,
 ) {
   const page = emptyProjectPage(project);
-  const main = { path: project.root_path, branch: 'main', chat_count: 0, running_count: 0 };
+  const main = {
+    path: project.root_path,
+    branch: 'main',
+    chat_count: 0,
+    active_chat_count: 0,
+    running_count: 0,
+  };
   const worktrees = [
-    { ...linked, project_key: repo.key, lifecycle: 'ready', chat_count: 2, running_count: 1 },
+    {
+      ...linked,
+      project_key: repo.key,
+      lifecycle: 'ready',
+      chat_count: 141,
+      active_chat_count: 2,
+      running_count: 1,
+    },
     {
       ...missing,
       project_key: repo.key,
       lifecycle: 'ready',
       missing_on_disk: true,
       chat_count: 0,
+      active_chat_count: 0,
       running_count: 0,
     },
   ];
@@ -100,6 +114,10 @@ function daemon(
         sessions: [],
         launch_error: { code: 'missing_directory', error: 'Test shell unavailable' },
       });
+    if (url.pathname.endsWith('/git-refs'))
+      return Response.json({ local_branches: [], remote_branches: [] });
+    if (url.pathname.endsWith(`/projects/${project.key}`))
+      return Response.json({ ...project, explicit: true, group_ids: [] });
     if (url.pathname.endsWith('/projects')) return Response.json([project]);
     if (url.pathname.endsWith('/launch-options'))
       return Response.json({
@@ -150,6 +168,7 @@ describe('Project Workspace in the Workbench', () => {
       path: repo.root_path,
       branch: 'main',
       chat_count: 0,
+      active_chat_count: 0,
       running_count: 0,
     };
     const worktrees = Array.from({ length: 512 }, (_, index) => ({
@@ -169,8 +188,8 @@ describe('Project Workspace in the Workbench', () => {
       return undefined;
     });
     browse(`${route}?checkout=${last?.id}`, { browser: true });
-    await center().findByRole('heading', { name: 'Checkouts' });
-    expect(await center().findByRole('button', { name: /branch-511/ })).toHaveAttribute(
+    await center().findByRole('tab', { name: 'Worktrees' });
+    expect(await center().findByRole('button', { name: /^branch-511/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
@@ -200,9 +219,16 @@ describe('Project Workspace in the Workbench', () => {
       path: repo.root_path,
       branch: 'main',
       chat_count: 0,
+      active_chat_count: 0,
       running_count: 0,
     };
-    const original = { ...linked, project_key: repo.key, chat_count: 2, running_count: 1 };
+    const original = {
+      ...linked,
+      project_key: repo.key,
+      chat_count: 141,
+      active_chat_count: 2,
+      running_count: 1,
+    };
     const fetch = daemon(repo, (url, init) => {
       if (url.pathname.endsWith('/monitor/demand')) {
         demand = JSON.parse(String(init?.body)) as MonitorDemand;
@@ -217,7 +243,7 @@ describe('Project Workspace in the Workbench', () => {
       return undefined;
     });
     browse(route, { browser: true });
-    expect(await center().findByRole('button', { name: /topic.*2 chats/ })).toBeVisible();
+    expect(await center().findByRole('button', { name: /topic.*2 active chats/ })).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
     await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'checkout-rows' }));
     const row = () =>
@@ -232,17 +258,20 @@ describe('Project Workspace in the Workbench', () => {
         /\/worktrees(?:\?include_status=false)?$/.test(String(input)),
       ).length;
     const before = rosterReads();
+    expect(before).toBe(1);
     await act(async () =>
       stream?.emitEvent('monitor_update', {
         revision: demand?.revision,
         items: [{ key: row()?.key, state: 'ready', dirty: true }],
       }),
     );
-    expect(await center().findByRole('button', { name: /after-switch.*2 chats/ })).toBeVisible();
+    expect(
+      await center().findByRole('button', { name: /after-switch.*2 active chats/ }),
+    ).toBeVisible();
     await act(async () => finish(Response.json({ main_checkout: main, worktrees: [original] })));
 
     // Assert the late full scan does not replace the scoped branch or roster counts.
-    expect(center().getByRole('button', { name: /after-switch.*2 chats/ })).toBeVisible();
+    expect(center().getByRole('button', { name: /after-switch.*2 active chats/ })).toBeVisible();
     expect(rosterReads()).toBe(before);
     expect(
       fetch.mock.calls.filter(([url]) =>
@@ -268,13 +297,13 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(name);
     // Assert the project route, independent disclosure, and Git Inspector tabs.
     expect(await center().findByRole('heading', { name: repo.name })).toBeVisible();
-    expect(await center().findByRole('button', { name: /topic.*2 chats/ })).toBeVisible();
+    expect(await center().findByRole('button', { name: /topic.*2 active chats/ })).toBeVisible();
     fireEvent.click(await center().findByRole('button', { name: 'Open in VS Code' }));
     expect(launchEditor.mock.contexts.at(-1)).toHaveAttribute(
       'href',
       'vscode://file/work/repo/?windowId=_blank',
     );
-    expect(center().queryAllByText('0 chats')).toHaveLength(0);
+    expect(center().getByRole('button', { name: /main.*0 active chats/ })).toBeVisible();
     expect(location.pathname).toBe(route);
     expect(name).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Expand Repository' })).toHaveAttribute(
@@ -286,7 +315,7 @@ describe('Project Workspace in the Workbench', () => {
     const inspector = screen.getByRole('button', { name: 'Changes, Files, and Terminal' });
     // Act by manually closing the Inspector and selecting a linked checkout.
     fireEvent.click(inspector);
-    const linkedRow = await center().findByRole('button', { name: /Linked worktree.*topic/i });
+    const linkedRow = await center().findByRole('button', { name: /topic.*2 active chats/i });
     expect(within(linkedRow).queryByText('Linked')).toBeNull();
     fireEvent.click(linkedRow);
     // Assert the checkout URL updates without reopening, even on a fresh mount.
@@ -307,10 +336,12 @@ describe('Project Workspace in the Workbench', () => {
     );
     // Act by choosing the missing checkout, which remains in the list.
     await connect();
-    await waitFor(() => expect(center().getByRole('button', { name: 'New chat' })).toBeEnabled());
+    await waitFor(() =>
+      expect(center().getAllByRole('button', { name: /^New chat in / })[0]).toBeEnabled(),
+    );
     fireEvent.click(await center().findByRole('button', { name: /missing.*External/i }));
     // Assert neither a chat nor an editor can be launched there.
-    expect(center().getByRole('button', { name: 'New chat' })).toBeDisabled();
+    expect(center().getAllByRole('button', { name: /^New chat in / })[0]).toBeDisabled();
     expect(center().getByRole('button', { name: 'Open in VS Code' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -333,7 +364,7 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(label);
     // Assert a folder workspace with Files active, no Checkouts table, and one launch action.
     expect(await center().findByRole('heading', { name: folder.name })).toBeVisible();
-    expect(center().queryByRole('heading', { name: 'Checkouts' })).not.toBeInTheDocument();
+    expect(center().queryByRole('tab', { name: 'Worktrees' })).not.toBeInTheDocument();
     expect(center().getAllByRole('button', { name: 'New chat' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Files and Terminal' })).toHaveAttribute(
       'aria-expanded',
@@ -413,7 +444,7 @@ describe('Project Workspace in the Workbench', () => {
     await connect();
     // Arrange a reading offset in a multi-checkout overview before opening the diff.
     const overview = center()
-      .getByRole('heading', { name: 'Checkouts' })
+      .getByRole('tab', { name: 'Worktrees' })
       .closest<HTMLElement>('.sf-project-overview');
     if (!overview) throw Error('Checkout overview is missing');
     overview.scrollTop = 90;
@@ -439,16 +470,16 @@ describe('Project Workspace in the Workbench', () => {
     expect(await inspector().findByTitle(repo.root_path)).toBeVisible();
     fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
     fireEvent.click(within(openDiff).getByRole('button', { name: 'Back' }));
-    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(overview).toBeVisible();
     expect(overview.scrollTop).toBe(90);
-    expect(center().queryByRole('combobox', { name: 'Checkout' })).not.toBeInTheDocument();
+    expect(center().getByRole('combobox', { name: 'Checkout' })).toBeVisible();
     // Act on the row in the restored Changes tab, not the previously mounted tab.
     fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
     await center().findByRole('combobox', { name: 'Checkout' });
     await chooseOption('Checkout', 'topic');
     // Assert a fresh target and no stale preview, then exercise the other scoped tabs.
-    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(location.search).toContain(`checkout=${linked.id}`);
     await inspector().findByTitle(linked.path);
     fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
@@ -472,7 +503,11 @@ describe('Project Workspace in the Workbench', () => {
       }
     });
     // Act in Launch without changing the preset.
-    fireEvent.click(center().getByRole('button', { name: 'New chat' }));
+    fireEvent.click(
+      within(
+        center().getByRole('heading', { name: repo.name }).closest('header') as HTMLElement,
+      ).getByRole('button', { name: 'New chat in topic' }),
+    );
     const launch = within(await screen.findByRole('dialog'));
     expect(await launch.findByRole('button', { name: /Existing worktree/i })).toHaveAttribute(
       'aria-pressed',
@@ -549,8 +584,8 @@ describe('Project Workspace in the Workbench', () => {
     // Act by closing the restored diff.
     fireEvent.click(diff.getByRole('button', { name: 'Back' }));
     // Assert no preview remains and the original checkout is still selected.
-    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
-    expect(center().getByRole('button', { name: /Linked worktree.*topic/i })).toHaveAttribute(
+    expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
+    expect(center().getByRole('button', { name: /topic.*2 active chats/i })).toHaveAttribute(
       'aria-current',
       'true',
     );
@@ -573,7 +608,13 @@ describe('Project Workspace in the Workbench', () => {
       }
       if (url.pathname.endsWith('/worktrees'))
         return Response.json({
-          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          main_checkout: {
+            branch: 'main',
+            path: repo.root_path,
+            chat_count: 0,
+            active_chat_count: 0,
+            running_count: 0,
+          },
           worktrees: [],
         });
     });
@@ -581,6 +622,8 @@ describe('Project Workspace in the Workbench', () => {
     await connect();
     fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
     expect(await center().findByRole('link', { name: 'Details' })).toBeVisible();
+    // A main-only project has no linked branch tips to compare.
+    expect(requests.mock.calls.some(([url]) => String(url).endsWith('/git-refs'))).toBe(false);
     // Act by confirming the zero-chat removal from the project menu.
     fireEvent.click(await screen.findByRole('button', { name: 'Actions for Repository' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove project' }));
@@ -628,13 +671,15 @@ describe('Project Workspace in the Workbench', () => {
             branch: 'main',
             path: repo.root_path,
             chat_count: mainChatCount,
+            active_chat_count: mainChatCount,
             running_count: 0,
           },
           worktrees: [
             {
               ...linked,
               lifecycle: 'ready',
-              chat_count: 2,
+              chat_count: 141,
+              active_chat_count: 2,
               running_count: 0,
               missing_on_disk: missingOnDisk,
             },
@@ -669,7 +714,7 @@ describe('Project Workspace in the Workbench', () => {
     mainChatCount = 1;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     // Assert the new count reaches the overview without another Files read.
-    expect(await center().findByText('1 chat')).toBeVisible();
+    expect(await center().findByText('1 active chat')).toBeVisible();
     expect(filesRequests() - beforeCountUpdate).toBe(0);
     // Act by returning the selected checkout to disk without manually refreshing Files.
     missingOnDisk = false;
@@ -698,13 +743,15 @@ describe('Project Workspace in the Workbench', () => {
             branch: 'main',
             path: repo.root_path,
             chat_count: mainChatCount,
+            active_chat_count: mainChatCount,
             running_count: 0,
           },
           worktrees: [
             {
               ...linked,
               lifecycle: 'ready',
-              chat_count: 2,
+              chat_count: 141,
+              active_chat_count: 2,
               running_count: 0,
               missing_on_disk: missingOnDisk,
             },
@@ -752,7 +799,7 @@ describe('Project Workspace in the Workbench', () => {
     // Act by reporting the checkout missing before the first listing settles, then releasing it.
     missingOnDisk = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
-    await waitFor(() => expect(center().getByText('Missing on disk')).toBeVisible());
+    await waitFor(() => expect(center().getByText(/Missing on disk/)).toBeVisible());
     act(() => releaseFirstTree?.());
     // Assert the replacement read reports unavailability and an unrelated count update stays quiet.
     expect(await inspector().findByRole('alert')).toHaveTextContent(
@@ -764,7 +811,7 @@ describe('Project Workspace in the Workbench', () => {
     const afterLoss = filesRequests();
     mainChatCount = 1;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
-    expect(await center().findByText('1 chat')).toBeVisible();
+    expect(await center().findByText('1 active chat')).toBeVisible();
     expect(filesRequests()).toBe(afterLoss);
   });
 
@@ -795,7 +842,7 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(back);
     await center().findByRole('link', { name: 'Details' });
     fireEvent.click(center().getByRole('button', { name: 'Back' }));
-    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     // Act by opening Changes from the top bar and selecting a file row.
     fireEvent.click(gitInspector());
     fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
@@ -804,7 +851,7 @@ describe('Project Workspace in the Workbench', () => {
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
     const diff = within(await center().findByRole('region', { name: 'Diff' }));
     fireEvent.click(diff.getByRole('button', { name: 'Back' }));
-    expect(await center().findByRole('heading', { name: 'Checkouts' })).toBeVisible();
+    expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -819,21 +866,27 @@ describe('Project Workspace in the Workbench', () => {
         if (inventory === 'unavailable')
           return Response.json({ error: 'Inventory unavailable' }, { status: 503 });
         return Response.json({
-          main_checkout: { branch: 'main', path: repo.root_path, chat_count: 0, running_count: 0 },
+          main_checkout: {
+            branch: 'main',
+            path: repo.root_path,
+            chat_count: 0,
+            active_chat_count: 0,
+            running_count: 0,
+          },
           worktrees: [],
         });
       }
     });
     browse(`${route}?checkout=${linked.id}`, { browser: true });
     await connect();
-    await center().findByRole('button', { name: /Linked worktree.*topic/i });
+    await center().findByRole('button', { name: /topic.*2 active chats/i });
     // Act and assert that automatic refresh retains the checkout without a diagnostic.
     inventory = 'unavailable';
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     expect(await center().findByText('Data out of date')).toBeVisible();
     expect(center().queryByText('Inventory unavailable')).toBeNull();
     // Act by explicitly refreshing the same inventory.
-    fireEvent.click(center().getByRole('button', { name: 'Refresh checkouts' }));
+    fireEvent.click(center().getByRole('button', { name: 'Refresh worktrees' }));
     // Assert the error is surfaced and the URL does not change.
     expect(await center().findByText('Inventory unavailable')).toBeVisible();
     expect(location.search).toContain(`checkout=${linked.id}`);
@@ -853,52 +906,69 @@ describe('Project Workspace in the Workbench', () => {
     await waitFor(() => expect(location.pathname).toBe('/'));
   });
 
-  // Narrow project headers compact New chat first and only overflow Editor and Project settings when space runs out.
-  it('compacts New chat before overflowing secondary project controls into More actions', async () => {
-    // Arrange a project workspace header with controllable resize width starting at 350px.
-    const observers = new Map<Element, ResizeObserverCallback>();
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private callback: ResizeObserverCallback) {}
-        observe(target: Element) {
-          observers.set(target, this.callback);
-        }
-        unobserve(target: Element) {
-          observers.delete(target);
-        }
-        disconnect() {
-          observers.clear();
-        }
-      },
+  // A failed summary refresh does not invalidate healthy Git observations.
+  it('retries the project summary without rescanning Git', async () => {
+    // Arrange
+    let failed = false;
+    const requests = daemon(repo, (url) =>
+      failed && url.pathname.endsWith('/summary')
+        ? Response.json({ error: 'Unavailable' }, { status: 500 })
+        : undefined,
     );
-    stubElementWidth('sf-project-workspace-header', 350, 44);
+    browse(route, { browser: true });
+    await connect();
+    await center().findByRole('tab', { name: 'General' });
+    failed = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('workspace_changed', {}));
+    const retry = await center().findByRole('button', { name: 'Retry' });
+    const scans = () =>
+      requests.mock.calls.filter(([url]) => String(url).includes('include_status=true')).length;
+    const before = scans();
+    // Act
+    failed = false;
+    fireEvent.click(retry);
+    // Assert
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(scans()).toBe(before);
+  });
+
+  // A slow failed request must not navigate back to the checkout where saving started.
+  it('retains the current checkout when an earlier project edit fails', async () => {
+    // Arrange
+    let finish!: (response: Response) => void;
+    const gate = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    daemon(repo, (_url, init) => (init?.method === 'PATCH' ? gate : undefined));
+    browse(`${route}?tab=general`, { browser: true });
+    await connect();
+    fireEvent.change(await center().findByLabelText('Project name'), {
+      target: { value: 'Pending' },
+    });
+    // Act
+    fireEvent.click(center().getByRole('button', { name: 'Save' }));
+    await chooseOption('Checkout', 'topic');
+    await waitFor(() => expect(location.search).toContain('checkout=w_topic'));
+    await act(async () => finish(Response.json({ error: 'Name rejected' }, { status: 400 })));
+    // Assert
+    await center().findByRole('alert');
+    expect(location.search).toContain('checkout=w_topic');
+  });
+
+  // Project tabs retain local drafts without prompting.
+  it('opens project preferences inline and preserves edits when changing tabs', async () => {
+    // Arrange
     daemon(repo);
     browse(route, { browser: true });
     await connect();
-    await center().findByRole('heading', { name: repo.name });
-
-    // Assert Tier 2 compacts New chat to an icon while Project settings still fits inline without More actions.
-    const newChat = center().getByRole('button', { name: 'New chat' });
-    expect(newChat).toHaveClass('sf-icon-btn');
-    expect(center().getByRole('button', { name: 'Project settings' })).toBeVisible();
-    expect(center().queryByRole('button', { name: 'More actions' })).toBeNull();
-
-    // Act by narrowing the header further to 290px so secondary controls fold into More actions.
-    const header = document.querySelector('.sf-project-workspace-header');
-    expect(header).not.toBeNull();
-    act(() => {
-      if (!header) return;
-      observers.get(header)?.(
-        [{ borderBoxSize: [{ inlineSize: 290, blockSize: 44 }] } as unknown as ResizeObserverEntry],
-        {} as ResizeObserver,
-      );
-    });
-
-    // Assert Project settings moved into More actions and still opens the settings dialog.
-    expect(center().queryByRole('button', { name: 'Project settings' })).toBeNull();
-    fireEvent.click(center().getByRole('button', { name: 'More actions' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
+    // Act
+    fireEvent.click(await center().findByRole('tab', { name: 'General' }));
+    fireEvent.change(center().getByLabelText('Project name'), { target: { value: 'Draft' } });
+    fireEvent.click(center().getByRole('tab', { name: /Worktrees/ }));
+    // Assert
+    expect(center().getByRole('button', { name: 'Discard' })).toBeVisible();
+    fireEvent.click(center().getByRole('tab', { name: 'General' }));
+    expect(center().getByLabelText('Project name')).toHaveValue('Draft');
+    expect(location.search).toContain('tab=general');
   });
 });

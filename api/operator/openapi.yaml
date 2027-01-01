@@ -15090,6 +15090,7 @@ components:
         - path
         - missing_on_disk
         - chat_count
+        - active_chat_count
         - running_count
       properties:
         id:
@@ -15109,6 +15110,9 @@ components:
         cleanup_diagnostic:
           type: string
         chat_count:
+          type: integer
+          format: int32
+        active_chat_count:
           type: integer
           format: int32
         running_count:

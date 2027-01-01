@@ -5625,6 +5625,7 @@ type WebWorkspaceError struct {
 
 // WebWorktree defines model for WebWorktree.
 type WebWorktree struct {
+	ActiveChatCount   int32   `json:"active_chat_count"`
 	BaseRef           *string `json:"base_ref,omitempty"`
 	Branch            *string `json:"branch,omitempty"`
 	ChatCount         int32   `json:"chat_count"`

@@ -1,18 +1,18 @@
-:is(.sf-settings-dialog, .sf-project-settings-dialog) .sf-project-tabs {
+:is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs {
   overflow-x: auto;
   scrollbar-width: thin;
 }
-:is(.sf-settings-dialog, .sf-project-settings-dialog) .sf-project-tabs button {
+:is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs button {
   flex: none;
   white-space: nowrap;
 }
-:is(.sf-settings-dialog, .sf-project-settings-dialog) .sf-project-tabs[data-overflow-left="true"] {
+:is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs[data-overflow-left="true"] {
   mask-image: linear-gradient(to right, transparent, #000 24px);
 }
-:is(.sf-settings-dialog, .sf-project-settings-dialog) .sf-project-tabs[data-overflow-right="true"] {
+:is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs[data-overflow-right="true"] {
   mask-image: linear-gradient(to left, transparent, #000 24px);
 }
-:is(.sf-settings-dialog, .sf-project-settings-dialog)
+:is(.sf-settings-dialog, .sf-project-settings)
   .sf-project-tabs[data-overflow-left="true"][data-overflow-right="true"] {
   mask-image: linear-gradient(
     to right,

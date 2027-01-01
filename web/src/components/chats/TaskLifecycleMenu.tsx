@@ -411,7 +411,7 @@ export function ProjectLifecycleMenu({
     onAction: () => setOpen(false),
   });
   if (openInEditor) items.push(openInEditor);
-  if (onOpenSettings)
+  if (onOpenSettings && !archived && project.registered)
     items.push({ key: 'settings', icon: <SettingOutlined aria-hidden />, label: PROJECT_SETTINGS });
   if (archived) {
     items.push(

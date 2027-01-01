@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Input } from 'antd';
+import { Input } from 'antd';
 import { useState } from 'react';
 import { getProject, updateProjectSetupScript } from '../../api/client';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { ReadIssue } from '../ui/ReadIssue';
+import { useProjectDraft } from './projectDrafts';
 
 /** Values supplied by Subfleet when it runs project setup. */
 const SETUP_ENV = [
@@ -21,12 +22,11 @@ interface ScriptDraft {
   text: string;
 }
 
-/** Setup editor and its footer are mounted together to retain drafts on tab changes. */
+/** Retains the script and its original saved value across tab changes. */
 export function ProjectSetupScript({
   projectKey,
   active,
   onSaved,
-  onClose,
 }: {
   /** Selected project identity. */
   projectKey: string;
@@ -34,8 +34,6 @@ export function ProjectSetupScript({
   active: boolean;
   /** Refreshes other workspace consumers after saving. */
   onSaved?: () => void;
-  /** Closes project settings. */
-  onClose: () => void;
 }) {
   const client = useQueryClient();
   const queryKey = ['project', projectKey];
@@ -56,6 +54,15 @@ export function ProjectSetupScript({
     },
   });
   const loading = useDelayedValue(project.isPending ? 'Loading setup script…' : undefined);
+  useProjectDraft(
+    'setup',
+    isDirty,
+    () => save.mutateAsync(draft?.text ?? saved),
+    () => {
+      setDraft(undefined);
+      save.reset();
+    },
+  );
   const error = save.error;
   return (
     <div
@@ -100,29 +107,10 @@ export function ProjectSetupScript({
             <small role="status">
               The saved script changed elsewhere. Your draft is unchanged.
             </small>
-          ) : save.isSuccess ? (
-            <small role="status">Setup script saved.</small>
           ) : loading ? (
             <small role="status">{loading}</small>
           ) : null}
         </div>
-      </div>
-      <div className="sf-project-footer">
-        <Button size="small" onClick={onClose}>
-          Close
-        </Button>
-        <Button
-          size="small"
-          type="primary"
-          disabled={!isDirty || !project.data}
-          className="sf-stable-loading"
-          loading={save.isPending}
-          onClick={() => {
-            if (draft && isDirty) save.mutate(draft.text);
-          }}
-        >
-          Save
-        </Button>
       </div>
     </div>
   );

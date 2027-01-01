@@ -30,6 +30,26 @@ interface ProjectWorkspaceOptions {
   clearHostedReview: () => void;
 }
 
+/** A single authoritative roster for header selection, Inspector and worktree management. */
+export function useProjectRoster(
+  key: string,
+  enabled: boolean,
+  isGit: boolean,
+  exposed: boolean,
+  selected?: string,
+) {
+  const counts = useQuery({ ...worktreeCountsQuery(key), enabled });
+  const status = useQuery({ ...worktreeStatusQuery(key), enabled: enabled && isGit });
+  const inventory = useWorktreeOverview(
+    key,
+    exposed && isGit,
+    isGit && !status.isError ? status.data : undefined,
+    counts.data,
+    selected,
+  );
+  return { counts, status, inventory };
+}
+
 /** Observes project registration and checkout membership for the active workspace. */
 export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const { projectKey, worktreeId } = options;
@@ -43,21 +63,14 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   });
   const registered = summary.data?.registered === true;
   const project = registered ? summary.data?.project : undefined;
-  const counts = useQuery({
-    ...worktreeCountsQuery(key),
-    enabled: visible && !!projectKey && registered,
-  });
-  const status = useQuery({
-    ...worktreeStatusQuery(key),
-    enabled: visible && !!projectKey && project?.is_git === true,
-  });
-  const inventory = useWorktreeOverview(
+  const roster = useProjectRoster(
     key,
-    options.exposed && project?.is_git === true,
-    project?.is_git ? status.data : undefined,
-    counts.data,
+    visible && !!project,
+    !!project?.is_git,
+    options.exposed,
     worktreeId,
   );
+  const { counts, status, inventory } = roster;
   const worktrees = inventory?.worktrees.filter(isSelectableWorktree) ?? [];
   const main = inventory?.main_checkout;
   const selected = worktreeId ? worktrees.find(({ id }) => id === worktreeId) : main;
@@ -155,6 +168,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
 
   return {
     summary,
+    roster,
     counts,
     status,
     project,

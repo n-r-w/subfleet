@@ -181,11 +181,12 @@ func (s *Service) observeCheckoutStatus(ctx context.Context, p workspace.Project
 // checkoutView builds the light view without status or navigation counts.
 func checkoutView(w workspace.Worktree, checkout workspace.CheckoutInfo) WorktreeView {
 	return WorktreeView{
-		Worktree:     w,
-		Checkout:     checkout,
-		GitStatus:    mo.None[workspace.WorktreeGitStatus](),
-		ChatCount:    0,
-		RunningCount: 0,
+		Worktree:        w,
+		Checkout:        checkout,
+		GitStatus:       mo.None[workspace.WorktreeGitStatus](),
+		ChatCount:       0,
+		ActiveChatCount: 0,
+		RunningCount:    0,
 	}
 }
 
@@ -222,6 +223,9 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 			continue
 		}
 		view.ChatCount++
+		if !chat.Archived {
+			view.ActiveChatCount++
+		}
 		if chat.Running {
 			view.RunningCount++
 		}

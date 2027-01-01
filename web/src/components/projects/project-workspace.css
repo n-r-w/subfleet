@@ -45,104 +45,10 @@
 .sf-project-checkout-switcher-compact {
   max-width: 120px;
 }
-.sf-project-overview {
+.sf-project-overview:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 10px 12px;
-}
-.sf-project-overview-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 5px;
-}
-.sf-project-overview-heading h2 {
-  margin: 0;
-  font-size: 13px;
-}
-.sf-project-checkout-list {
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  list-style: none;
-  border: 1px solid var(--sf-border);
-  border-radius: 6px;
-}
-.sf-project-checkout-list > li + li {
-  border-top: 1px solid var(--sf-border);
-}
-.sf-project-checkout {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding: 5px 9px;
-  border: 0;
-  background: var(--sf-surface);
-  color: var(--sf-text);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.sf-project-checkout:hover {
-  background: var(--sf-surface-hover);
-}
-.sf-project-checkout[aria-current="true"] {
-  background: var(--sf-surface-active);
-  box-shadow: inset 3px 0 var(--sf-accent);
-}
-.sf-project-checkout:focus-visible {
-  outline: 2px solid var(--sf-accent);
-  outline-offset: -2px;
-}
-.sf-project-checkout-main {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.sf-project-checkout-name {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-.sf-project-checkout-name small {
-  flex: none;
-  white-space: nowrap;
-}
-.sf-project-checkout-name strong,
-.sf-project-checkout-main code {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Keep the distinguishing directory at the visible end of a clipped path. */
-.sf-project-checkout-main code {
-  direction: rtl;
-  text-align: left;
-}
-.sf-project-checkout-main code,
-.sf-project-checkout small {
-  font-size: 11px;
-  color: var(--sf-text-muted);
-}
-.sf-project-checkout-signals {
-  display: grid;
-  justify-items: end;
-  flex: 0 1 auto;
-  min-width: 64px;
-  max-width: 45%;
-  font-size: 12px;
-  color: var(--sf-text-muted);
-  text-align: end;
-}
-.sf-project-checkout-signals [data-state="stopped"] {
-  color: var(--sf-hl-warning);
-}
-.sf-project-folder-actions {
-  display: flex;
-  gap: 4px;
 }

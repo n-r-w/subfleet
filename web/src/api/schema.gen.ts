@@ -5190,6 +5190,8 @@ export interface components {
             /** Format: int32 */
             chat_count: number;
             /** Format: int32 */
+            active_chat_count: number;
+            /** Format: int32 */
             running_count: number;
             status?: components["schemas"]["WebWorktreeGitStatus"];
         };

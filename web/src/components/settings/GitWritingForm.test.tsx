@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
+import { projectPreferences } from '../../test/projectSettings';
 import { GitWritingForm } from './GitWritingForm';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -54,13 +55,13 @@ it.each([undefined, 'project/key'])(
           };
           return Response.json(current);
         }
-        return Response.json({ namespaces: [current] });
+        return Response.json({ namespaces: [current, { ...namespace, namespace: 'git.review' }] });
       }),
     );
-    const close = vi.fn();
+
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <GitWritingForm project={project} onClose={project ? close : undefined} />
+        {project ? projectPreferences(project, 'git') : <GitWritingForm />}
       </QueryClientProvider>,
     );
     // Act
@@ -68,9 +69,10 @@ it.each([undefined, 'project/key'])(
     const save = screen.getByRole('button', { name: 'Save' });
     if (project) {
       expect(input).toHaveValue('Inherited instructions\nSecond line');
+      fireEvent.change(input, { target: { value: 'Temporary' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited: Instructions' }));
+      expect(save).toBeDisabled();
       expect(screen.queryByText(/Inherited: Inherited instructions/)).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(close).toHaveBeenCalledOnce();
     }
     fireEvent.change(input, { target: { value: '' } });
     expect(save).toBeEnabled();
@@ -92,6 +94,7 @@ it.each([undefined, 'project/key'])(
         name: `${project ? 'Reset to inherited' : 'Reset'}: Instructions`,
       }),
     );
+    if (project) fireEvent.click(screen.getByRole('radio', { name: 'MR / PR' }));
     fireEvent.click(save);
     // Assert
     expect(await screen.findByText('Rejected instructions')).toBeVisible();

@@ -1618,9 +1618,7 @@ body .ant-message .ant-message-notice-title {
   height: clamp(190px, calc(100dvh - 220px), 350px);
   min-height: 0;
 }
-.sf-project-worktrees {
-  grid-template-rows: var(--sf-project-control) minmax(0, 1fr);
-}
+
 .sf-folder-filter > small {
   flex: none;
   color: var(--sf-text-muted);
@@ -1697,22 +1695,14 @@ body .ant-message .ant-message-notice-title {
   gap: 6px;
   min-width: 0;
 }
-.sf-checkout-row {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.15fr) minmax(0, 1fr) 56px;
-  align-items: center;
-  gap: 8px;
-}
 .sf-checkout-row > details {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
 }
 .sf-checkout-actions {
   display: flex;
   gap: 4px;
 }
-.sf-project-worktree-row.sf-checkout-row > strong {
-  font-family: var(--sf-font-mono);
-}
+
 .sf-project-pick {
   flex: 1;
   min-height: var(--sf-project-control);
@@ -1739,10 +1729,6 @@ body .ant-message .ant-message-notice-title {
   text-align: start;
 }
 @media (max-width: 680px) {
-  .sf-checkout-row {
-    grid-template-columns: 16px repeat(3, minmax(0, 1fr)) 56px;
-    gap: 4px;
-  }
   .sf-checkout-path {
     display: none;
   }

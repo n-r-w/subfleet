@@ -75,6 +75,7 @@ function worktree(index: number): Worktree {
     branch: index === 0 ? 'registered' : `topic/${index}`,
     ownership: index === 25 ? 'external' : 'managed',
     chat_count: 2,
+    active_chat_count: 2,
     running_count: 1,
     missing_on_disk: false,
   };

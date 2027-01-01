@@ -169,6 +169,7 @@ func mapWorktree(w WorktreeView) webapi.WebWorktree {
 		result.Branch = w.LastKnownBranch.ToPointer()
 	}
 	result.MissingOnDisk = w.Checkout.MissingOnDisk
+	result.ActiveChatCount = apiCount(w.ActiveChatCount)
 	result.ChatCount, result.RunningCount = apiCount(w.ChatCount), apiCount(w.RunningCount)
 	if status, ok := w.GitStatus.Get(); ok {
 		result.Status = new(mapWorktreeStatus(status))
@@ -189,6 +190,7 @@ func mapRegisteredWorktree(w workspace.Worktree) webapi.WebWorktree {
 		MissingOnDisk:     false,
 		Status:            nil,
 		ChatCount:         0,
+		ActiveChatCount:   0,
 		RunningCount:      0,
 	}
 }

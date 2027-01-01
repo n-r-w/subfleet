@@ -486,6 +486,54 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
     expect(within(stage).getByRole('button', { name: 'Save' })).toBeVisible();
   });
 
+  it('keeps the active registration and draft when removal is cancelled at the settings guard', async () => {
+    // Arrange
+    const remove = vi.fn();
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input), location.origin);
+      if (init?.method === 'DELETE') remove();
+      if (url.pathname.endsWith('/changes'))
+        return Response.json({ files: [], workspaces: [], root: workProject.path });
+      if (url.pathname.endsWith('/summary'))
+        return Response.json({
+          project: workProject,
+          registered: true,
+          active_count: 0,
+          archived_count: 0,
+          managed_worktrees_count: 0,
+          running_chats: 0,
+          active_subagents: 0,
+          external_active_sessions: 0,
+        });
+      if (url.pathname.endsWith('/tasks'))
+        return Response.json({
+          ...page,
+          projects: [workProject],
+          tasks: [],
+          groups: [{ key: workProject.key, count: 0 }],
+          total: 0,
+          matching: 0,
+        });
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({ main_checkout: { path: workProject.path }, worktrees: [] });
+      return defaultProjectGroupsShellResponse(url) ?? Response.json({});
+    });
+    mountGuardedShell(`/projects/${workProject.key}?tab=general`);
+    const input = await screen.findByLabelText('Project name');
+    fireEvent.change(input, { target: { value: 'Unsaved' } });
+    // Act
+    fireEvent.click(await screen.findByRole('button', { name: `Actions for ${workProject.name}` }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove project' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove project' }),
+    );
+    const guard = await findUnsavedDialog();
+    fireEvent.click(within(guard).getByRole('button', { name: 'Cancel' }));
+    // Assert
+    expect(remove).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Unsaved');
+  });
+
   // Edits made while a project deletion summary lookup is pending are caught by the dirty guard at final confirmation.
   it('guards edits typed during project summary lookup at final confirmation and blocks DELETE on Cancel', async () => {
     // Arrange an archived chat with a clean open file and a deferred project summary response.
@@ -900,6 +948,8 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
           managed_worktrees_count: 2 - removedWorktrees.size,
         });
       }
+      if (url.pathname.endsWith('/git-refs'))
+        return Response.json({ local_branches: [], remote_branches: [] });
       if (url.pathname.endsWith(`/projects/${workProject.key}/worktrees`)) {
         const trees = [
           {
@@ -1079,6 +1129,8 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
           managed_worktrees_count: 1,
         });
       }
+      if (url.pathname.endsWith('/git-refs'))
+        return Response.json({ local_branches: [], remote_branches: [] });
       if (url.pathname.endsWith(`/projects/${workProject.key}/worktrees`)) {
         return Response.json({
           main_checkout: {

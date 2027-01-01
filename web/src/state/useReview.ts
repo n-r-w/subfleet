@@ -43,9 +43,17 @@ interface ProjectRoute {
 }
 
 /** Carries compatible Inspector state onto a different project. */
-export function projectDestination(project: ProjectRoute, search: string) {
+export function projectDestination(
+  project: ProjectRoute,
+  search: string,
+  settings?: { /** Same-project checkout. */ checkout?: string },
+) {
   const panel = compatiblePanel(new URLSearchParams(search).get('panel'), project);
-  return `${projectPath(project.projectKey)}${panel ? `?panel=${panel}` : ''}`;
+  const params = new URLSearchParams();
+  if (panel) params.set('panel', panel);
+  if (settings?.checkout) params.set('checkout', settings.checkout);
+  if (settings) params.set('tab', 'general');
+  return `${projectPath(project.projectKey)}${params.size ? `?${params}` : ''}`;
 }
 
 /** Builds a project route without an open preview. */
@@ -120,6 +128,8 @@ function createReviewRoute(
     const params = new URLSearchParams();
     if (tab && tab !== 'activity') params.set('panel', tab);
     if (worktree) params.set('worktree', worktree);
+    const projectTab = project && query.get('tab');
+    if (projectTab) params.set('tab', projectTab);
     if (checkout) params.set('checkout', checkout);
     return params;
   };

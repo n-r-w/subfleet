@@ -103,12 +103,3 @@ export function readStringListSetting(
     ? [...field.value.string_list_value]
     : undefined;
 }
-
-/** Removes all explicit values in a namespace at the specified scope. */
-export function resetSettings(namespace: string, project?: string) {
-  return requestJson<SettingsSchemas['WebResolvedSettingsNamespace']>(
-    settingsUrl(project, namespace),
-    { method: 'DELETE' },
-    settingsError,
-  );
-}

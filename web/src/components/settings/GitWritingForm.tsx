@@ -6,10 +6,10 @@ import { fetchWritingBackends } from '../../api/git';
 import {
   fetchSettings,
   patchSettings,
-  resetSettings,
   type SettingsSchemas,
   SettingsValidationError,
 } from '../../api/settings';
+import { editOverride, useProjectDraft } from '../projects/projectDrafts';
 import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 
@@ -94,6 +94,7 @@ export function GitWritingForm({
           <div key={current.namespace} hidden={current !== namespace}>
             <NamespaceForm
               header={header}
+              reveal={() => setSection(current.namespace as keyof typeof sections)}
               namespace={current}
               project={project}
               onClose={onClose}
@@ -145,6 +146,7 @@ function fieldBadge(
 /** Saves a sparse patch and retains edits on validation failure. */
 function NamespaceForm({
   header,
+  reveal,
   namespace,
   project,
   onClose,
@@ -152,6 +154,7 @@ function NamespaceForm({
 }: {
   /** Namespace switch and query diagnostics rendered inside the scrollable body. */
   header: ReactNode;
+  /** Makes this namespace's validation errors visible. */ reveal: () => void;
   /** Namespace being edited. */ namespace: Namespace;
   /** Project identity when editing overrides. */ project?: string;
   /** Dismisses the containing settings dialog. */ onClose?: () => void;
@@ -161,7 +164,7 @@ function NamespaceForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const client = useQueryClient();
-  const persist = async (all = false) => {
+  const persist = async () => {
     setBusy(true);
     setError(undefined);
     try {
@@ -171,9 +174,7 @@ function NamespaceForm({
         if (value === null) reset.push(field);
         else values[field] = { kind: 'string', string_value: value };
       }
-      const result = all
-        ? await resetSettings(namespace.namespace, project)
-        : await patchSettings(namespace.namespace, { values, reset }, project);
+      const result = await patchSettings(namespace.namespace, { values, reset }, project);
       client.setQueryData<SettingsSchemas['WebSettingsListResponse']>(
         ['settings', project],
         (current) =>
@@ -187,10 +188,23 @@ function NamespaceForm({
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
       setError(reason instanceof Error ? reason : Error(String(reason)));
+      if (project) {
+        reveal();
+        throw reason;
+      }
     } finally {
       setBusy(false);
     }
   };
+  useProjectDraft(
+    'git',
+    !!project && !!Object.keys(edits).length,
+    () => persist(),
+    () => {
+      setEdits({});
+      setError(undefined);
+    },
+  );
   const fieldState = (field: Field) => {
     const edited = edits[field.key];
     const inherited = field.inherited_value.string_value ?? '';
@@ -216,8 +230,20 @@ function NamespaceForm({
   );
   const renderField = (field: Field) => {
     const { edited, value, explicit, disabled, label, badge } = fieldState(field);
-    const change = (next: string) => setEdits((previous) => ({ ...previous, [field.key]: next }));
-    const resetField = () => setEdits((previous) => ({ ...previous, [field.key]: null }));
+    const change = (next: string | null) => {
+      if (project) setError(undefined);
+      setEdits((previous) =>
+        project
+          ? editOverride(
+              previous,
+              field.key,
+              next,
+              field.explicit ? (field.value.string_value ?? '') : null,
+            )
+          : { ...previous, [field.key]: next },
+      );
+    };
+    const resetField = () => change(null);
     return (
       <div key={field.key} className="sf-git-settings-field">
         <div className="sf-git-settings-label">
@@ -232,7 +258,7 @@ function NamespaceForm({
               aria-label={`${project ? 'Reset to inherited' : 'Reset'}: ${label}`}
               onClick={resetField}
             >
-              Reset
+              {project ? 'Reset to inherited' : 'Reset'}
             </Button>
           ) : (
             field.key === 'instructions' &&
@@ -342,7 +368,7 @@ function NamespaceForm({
       className="sf-git-settings-form"
       onSubmit={(event) => {
         event.preventDefault();
-        void persist();
+        if (!project) void persist();
       }}
     >
       <div className={onClose ? 'sf-settings-slot sf-git-settings-slot' : 'sf-git-settings-slot'}>
@@ -381,26 +407,39 @@ function NamespaceForm({
             className="sf-git-settings-reset"
             size="small"
             disabled={busy}
-            onClick={() => persist(true)}
+            onClick={() =>
+              setEdits(
+                Object.fromEntries(
+                  namespace.fields
+                    .filter((field) => field.explicit && field.allow_project_override)
+                    .map((field) => [field.key, null]),
+                ),
+              )
+            }
           >
             Reset all overrides
           </Button>
         )}
-        {onClose && (
-          <Button size="small" onClick={onClose}>
-            Close
-          </Button>
+        {!project && (
+          <>
+            {' '}
+            {onClose && (
+              <Button size="small" onClick={onClose}>
+                Close
+              </Button>
+            )}
+            <Button
+              type="primary"
+              htmlType="submit"
+              size="small"
+              className="sf-stable-loading"
+              loading={busy}
+              disabled={!Object.keys(edits).length}
+            >
+              Save
+            </Button>
+          </>
         )}
-        <Button
-          type="primary"
-          htmlType="submit"
-          size="small"
-          className="sf-stable-loading"
-          loading={busy}
-          disabled={!Object.keys(edits).length}
-        >
-          Save
-        </Button>
       </div>
     </form>
   );

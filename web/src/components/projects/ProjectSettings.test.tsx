@@ -1,9 +1,80 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ConfigProvider } from 'antd';
+import { App, ConfigProvider } from 'antd';
+import { createMemoryRouter, MemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WorktreeGitStatus } from '../../api/types';
-import ProjectSettingsModal from './ProjectSettingsModal';
+import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import { ProjectSettingsView as ProjectSettings } from '../../test/projectSettings';
+
+// A same-project panel switch retains drafts; browser Back offers to save them.
+it('saves project drafts on departure but not during panel navigation', async () => {
+  // Arrange
+  const client = new QueryClient();
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => Response.json({ key: 'p', name: 'Updated', group_ids: [] }));
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <DirtyGuardProvider>
+            <Outlet />
+          </DirtyGuardProvider>
+        ),
+        children: [
+          {
+            path: '/projects/p',
+            element: (
+              <ProjectSettings
+                project={{
+                  key: 'p',
+                  name: 'Project',
+                  registered: true,
+                  is_git: false,
+                  memory_excluded: false,
+                  path: '/folder',
+                }}
+                count={1}
+                onSelectCheckout={vi.fn()}
+              />
+            ),
+          },
+          { path: '/other', element: <div>Destination</div> },
+        ],
+      },
+    ],
+    { initialEntries: ['/other', '/projects/p'] },
+  );
+  const view = render(
+    <App>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </App>,
+  );
+  try {
+    // Act
+    fireEvent.change(await screen.findByLabelText('Project name'), {
+      target: { value: 'Updated' },
+    });
+    await act(() => router.navigate('/projects/p?tab=general&panel=files', { replace: true }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(() => router.navigate(-1));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save' }),
+    );
+    // Assert
+    expect(await screen.findByText('Destination')).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/general$/),
+      expect.objectContaining({ method: 'PATCH' }),
+    );
+  } finally {
+    view.unmount();
+    fetch.mockRestore();
+  }
+});
 
 /** A verified merged checkout reported by Git status. */
 const clean: WorktreeGitStatus = {
@@ -25,9 +96,8 @@ function mount(
   mainOid = 'def',
   isGit = true,
   options?: {
-    onClose?: () => void;
     onManageGroups?: () => void;
-    registered?: boolean;
+
     projectDetail?: { explicit: boolean; group_ids: string[] };
     groupsCatalog?: {
       groups: Array<{ id: string; name: string; project_count: number; project_names?: string[] }>;
@@ -37,7 +107,7 @@ function mount(
   },
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const onClose = options?.onClose ?? vi.fn();
+
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), location.origin);
     if (url.pathname.endsWith('/git-refs'))
@@ -79,27 +149,32 @@ function mount(
   const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <ProjectSettingsModal
-          projectKey="p"
-          name="My repo"
-          path="/dev/demo"
-          isGit={isGit}
-          registered={options?.registered ?? true}
-          memoryExcluded={false}
-          onClose={onClose}
-          onManageGroups={options?.onManageGroups}
-          onWorkspaceChanged={() => {
-            void client.invalidateQueries({ queryKey: ['worktrees'] });
-            void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
-          }}
-        />
+        <MemoryRouter initialEntries={[isGit ? '/projects/p?tab=general' : '/projects/p']}>
+          <ProjectSettings
+            project={{
+              key: 'p',
+              name: 'My repo',
+              path: '/dev/demo',
+              is_git: isGit,
+              registered: true,
+              memory_excluded: false,
+            }}
+            count={1}
+            onSelectCheckout={vi.fn()}
+            onManageGroups={options?.onManageGroups}
+            onWorkspaceChanged={() => {
+              void client.invalidateQueries({ queryKey: ['worktrees'] });
+              void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
+            }}
+          />
+        </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>,
   );
   return {
     client,
     fetch,
-    onClose,
+
     close: () => {
       view.unmount();
       fetch.mockRestore();
@@ -113,6 +188,38 @@ function mountWorktrees(...args: Parameters<typeof mount>) {
   fireEvent.click(screen.getByRole('tab', { name: 'Worktrees' }));
   return view;
 }
+
+it('saves dirty tabs together and keeps failed edits available for discard', async () => {
+  // Arrange
+  const view = mount((_url, init) =>
+    init?.method === 'PUT'
+      ? Response.json({ error: 'Script rejected' }, { status: 400 })
+      : Response.json({
+          key: 'p',
+          name: 'My repo',
+          group_ids: [],
+          explicit: true,
+          setup_script: 'original',
+        }),
+  );
+  try {
+    // Act
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Rename' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
+    const input = await screen.findByDisplayValue('original');
+    fireEvent.change(input, { target: { value: 'pending' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save (2)' }));
+    // Assert
+    await screen.findByRole('alert');
+    expect(input).toHaveValue('pending');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(input).toHaveValue('original');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  } finally {
+    view.close();
+  }
+});
 
 // General settings allow a label to be restored to the folder name via atomic PATCH /general.
 it('clears the project display name without sending a path change', async () => {
@@ -176,8 +283,7 @@ it('edits project groups atomically with display name and links to Settings > Pr
     await waitFor(() =>
       expect(within(panel).getByRole('button', { name: 'Remove Infra' })).toBeVisible(),
     );
-    expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible();
-    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     // Act by adding Work via the picker and renaming the project.
     fireEvent.click(picker);
@@ -186,8 +292,8 @@ it('edits project groups atomically with display name and links to Settings > Pr
       target: { value: 'Platform' },
     });
 
-    // Assert footer switches to Cancel and Save submits both fields in one PATCH /general request.
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    // Assert Discard is available and Save submits both fields in one PATCH /general request.
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(view.fetch).toHaveBeenCalledWith(
@@ -202,11 +308,10 @@ it('edits project groups atomically with display name and links to Settings > Pr
     view.close();
   }
 
-  // Arrange a second open to verify Manage groups in Settings… closes ProjectSettingsModal and delegates.
-  const onClose2 = vi.fn();
+  // Arrange a second view to verify delegation to global group management.
+
   const onManageGroups2 = vi.fn();
   const view2 = mount(() => Response.json({}), 'def', true, {
-    onClose: onClose2,
     onManageGroups: onManageGroups2,
     projectDetail: { explicit: true, group_ids: [] },
   });
@@ -214,31 +319,10 @@ it('edits project groups atomically with display name and links to Settings > Pr
     const picker2 = await screen.findByRole('button', { name: 'Project groups' });
     fireEvent.click(picker2);
     fireEvent.click(await screen.findByRole('button', { name: 'Manage groups in Settings…' }));
-    expect(onClose2).toHaveBeenCalledOnce();
+
     expect(onManageGroups2).toHaveBeenCalledOnce();
   } finally {
     view2.close();
-  }
-});
-
-// Observed (non-explicit) directories omit the editable group picker and Chat titles tab.
-it('shows an inline note instead of the group picker for unregistered observed directories', async () => {
-  // Arrange an observed project detail where explicit and registered are false.
-  const view = mount(() => Response.json({}), 'def', false, {
-    registered: false,
-    projectDetail: { explicit: false, group_ids: [] },
-  });
-  try {
-    // Assert the muted explanation renders, no group picker mounts, and Chat titles tab is omitted.
-    await waitFor(() =>
-      expect(
-        screen.getByText('Register via Add project to assign it to project groups.'),
-      ).toBeVisible(),
-    );
-    expect(screen.queryByRole('button', { name: 'Project groups' })).toBeNull();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Memory']);
-  } finally {
-    view.close();
   }
 });
 
@@ -262,7 +346,6 @@ it('opens General first and exposes Chat titles for a registered non-Git directo
           : Response.json({ enabled: false }),
     'def',
     false,
-    { registered: true },
   );
   try {
     // Assert Git-only tabs remain absent while Chat titles is available and opens its lazy tab.
@@ -307,7 +390,7 @@ it('moves among project settings tabs with the keyboard', async () => {
   try {
     const generalTab = screen.getByRole('tab', { name: 'General', selected: true });
     // Act by wrapping left to prompt suggestions.
-    fireEvent.keyDown(generalTab, { key: 'ArrowLeft' });
+    fireEvent.keyDown(generalTab, { key: 'End' });
     const suggestions = screen.getByRole('tab', { name: 'Prompt suggestions', selected: true });
     // Assert the project preferences mount before moving on to Chat titles.
     await waitFor(() =>
@@ -334,8 +417,7 @@ it('moves among project settings tabs with the keyboard', async () => {
     await waitFor(() => expect(screen.getByText('Disabled in config')).toBeVisible());
     // Act with Home and assert General is selected.
     fireEvent.keyDown(memory, { key: 'Home' });
-    expect(generalTab).toHaveFocus();
-    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Worktrees', selected: true })).toHaveFocus();
   } finally {
     view.close();
   }
@@ -402,7 +484,6 @@ it('preserves project Chat titles draft and error across tab switches without re
     },
     'def',
     false,
-    { registered: true },
   );
 
   try {
@@ -429,8 +510,7 @@ it('preserves project Chat titles draft and error across tab switches without re
       );
     });
 
-    // Act by returning to Chat titles after the delayed rejection settled.
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat titles' }));
+    expect(screen.getByRole('tab', { name: 'Chat titles', selected: true })).toBeVisible();
 
     // Assert the draft, validation alert, and retry button survived while reusing the initial status read.
     expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
@@ -587,13 +667,20 @@ async function removalDialog(title = 'Remove worktree?') {
 /** The fixture covers enough checkouts to exercise use at real scale. */
 function worktrees(status?: WorktreeGitStatus, running = 0) {
   return {
-    main_checkout: { branch: 'main', path: '/repo', chat_count: 1, running_count: 0 },
+    main_checkout: {
+      branch: 'main',
+      path: '/repo',
+      chat_count: 1,
+      active_chat_count: 1,
+      running_count: 0,
+    },
     worktrees: Array.from({ length: 28 }, (_, i) => ({
       id: `w${i}`,
       branch: `feat/${i}`,
       path: `/trees/${i}`,
       ownership: i === 27 ? 'external' : 'managed',
       chat_count: i === 26 ? running + 2 : 0,
+      active_chat_count: i === 26 ? running + 2 : 0,
       running_count: i === 26 ? running : 0,
       status: i === 26 ? status : undefined,
     })),
@@ -608,15 +695,18 @@ it('shows matching branch tips and copies full checkout paths', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const settings = mountWorktrees(() => Response.json(worktrees(clean)), 'abc');
   try {
-    // Act: narrow the list while keeping the main checkout pinned.
+    // Act: match the main checkout alone, then a linked branch.
+    const search = await screen.findByRole('textbox', { name: 'Search worktrees' });
+    fireEvent.change(search, { target: { value: '/repo' } });
+    expect(screen.queryByText('No matching worktrees')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy path for main' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Search worktrees' }), {
       target: { value: 'feat/26' },
     });
     // Assert the matching tip is identified by branch.
     await waitFor(() => expect(screen.getByText('Same as main')).toBeVisible());
     // Act: copy each path from its own row.
-    for (const branch of ['main', 'feat/26'])
-      fireEvent.click(screen.getByRole('button', { name: `Copy path for ${branch}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy path for feat/26' }));
     // Assert both operations use the absolute path.
     expect(writeText.mock.calls).toEqual([['/repo'], ['/trees/26']]);
   } finally {
@@ -645,8 +735,8 @@ it('keeps the lightweight list on status failure and retries without losing the 
     return Response.json(worktrees(undefined, running));
   });
   try {
-    // Assert the main checkout is first and remains pinned when searching.
-    const main = await screen.findByText('Main checkout');
+    // Assert the main checkout is first before filtering.
+    const main = await screen.findByText('Main');
     expect(await screen.findByText('Git status unavailable')).toBeVisible();
     expect(screen.queryByText('Status restricted by policy')).toBeNull();
     expect(
@@ -655,7 +745,7 @@ it('keeps the lightweight list on status failure and retries without losing the 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search worktrees' }), {
       target: { value: '/trees/26' },
     });
-    expect(screen.getByText('Main checkout')).toBeVisible();
+    expect(screen.queryByText('Main')).toBeNull();
     expect(screen.queryByText('feat/25')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove feat/26' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Import external worktree' })).toBeVisible();
@@ -796,7 +886,7 @@ it('retries removal after an active-work conflict without reopening the dialog',
     await dialog.findByText('Checkout in use');
     running = 1;
     await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
-    expect(await screen.findByText('1 running')).toBeInTheDocument();
+    expect(await dialog.findByText(/1 running chat/)).toBeVisible();
     expect(remove).toBeDisabled();
 
     // Act once the live count reaches zero: reset and confirm against the server again.
@@ -903,6 +993,7 @@ it('imports and forgets an external worktree while Git status is unavailable', a
     branch: 'external-feature',
     ownership: 'external',
     chat_count: 0,
+    active_chat_count: 0,
     running_count: 0,
   };
   const settings = mountWorktrees((url, init) => {
@@ -931,7 +1022,7 @@ it('imports and forgets an external worktree while Git status is unavailable', a
   });
   try {
     // Act by entering inline discovery only after the Worktrees tab is populated.
-    await screen.findByText('Main checkout');
+    await screen.findByText('Main');
     expect(calls.some((call) => call.endsWith('/discover'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Import external worktree' }));
     expect(await screen.findByText(candidate.branch)).toHaveAttribute('title', candidate.branch);
@@ -988,7 +1079,7 @@ it('preserves unsaved setup text after a project refresh and saves explicitly', 
     await waitFor(() => expect(screen.getByText(/saved script changed/i)).toBeVisible());
     // Act and assert: explicit save persists the draft, clearing the dirty state.
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Setup script saved.')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
     expect(script).toBe('echo local\necho draft');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   } finally {

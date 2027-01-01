@@ -870,10 +870,14 @@ export function useTaskLifecycle({
     };
     if (
       isPermanentDelete(confirmation) &&
-      affectsActiveOwner(confirmation, currentOwner(), worktreeOptions) &&
-      hasDirty()
+      affectsActiveOwner(confirmation, currentOwner(), worktreeOptions)
     ) {
-      confirmNavigation(dispatch);
+      // Removing the current registration also unmounts project settings.
+      confirmNavigation(
+        dispatch,
+        undefined,
+        confirmation.kind === PERMANENT_DELETE_KIND.deleteProject,
+      );
       return;
     }
     dispatch();

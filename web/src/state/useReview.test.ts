@@ -33,6 +33,15 @@ it.each([
   );
 });
 
+// The sidebar settings shortcut keeps the current checkout but clears the preview.
+it('opens General for a linked checkout without carrying diff state', () => {
+  expect(
+    projectDestination({ projectKey: 'a/b', isGit: true }, '?diff=path&panel=files', {
+      checkout: 'w1',
+    }),
+  ).toBe('/projects/a%2Fb?panel=files&checkout=w1&tab=general');
+});
+
 // Inspector tabs and diff navigation retain the selected project checkout independently of chat state.
 it('preserves a project checkout across tabs and diff navigation', () => {
   // Arrange a project URL with both kinds of selectors.

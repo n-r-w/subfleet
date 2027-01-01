@@ -746,6 +746,7 @@ model WebWorktree {
   missing_on_disk: boolean;
   cleanup_diagnostic?: string;
   chat_count: int32;
+  active_chat_count: int32;
   running_count: int32;
   status?: WebWorktreeGitStatus;
 }

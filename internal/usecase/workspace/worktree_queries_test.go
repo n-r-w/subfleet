@@ -102,6 +102,8 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 	require.Equal(t, 1, results.Main.ChatCount)
 	require.Len(t, results.Worktrees, 1)
 	require.Equal(t, 3, results.Worktrees[0].ChatCount)
+	require.Equal(t, 2, results.Worktrees[0].ActiveChatCount)
+	require.Zero(t, results.Main.ActiveChatCount)
 	require.Equal(t, 1, results.Worktrees[0].RunningCount)
 }
 

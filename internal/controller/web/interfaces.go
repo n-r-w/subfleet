@@ -246,6 +246,8 @@ type WorktreeView struct {
 	GitStatus mo.Option[workspace.WorktreeGitStatus]
 	// ChatCount counts active and archived chats associated with the checkout.
 	ChatCount int
+	// ActiveChatCount excludes archived chats from the workspace row.
+	ActiveChatCount int
 	// RunningCount counts managed chats with active work.
 	RunningCount int
 }

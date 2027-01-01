@@ -5,7 +5,7 @@ import { forgetExternalWorktree, removeManagedWorktree, WorkspaceApiError } from
 import type { Worktree, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { WorktreeLabel } from '../ui/EntityIcon';
-import { ProjectDialog } from './ProjectDialog';
+
 import {
   type BranchConsent,
   branchCleanupWarning,
@@ -100,31 +100,11 @@ export function RemoveWorktreeDialog({
   }
 
   return (
-    <ProjectDialog
-      title={`${action}?`}
-      onClose={onClose}
-      busy={busy}
-      footer={
-        <div className="sf-project-footer">
-          <Button size="small" onClick={onClose} disabled={busy}>
-            {branchWarning ? 'Close' : 'Cancel'}
-          </Button>
-          {!branchWarning && (
-            <Button
-              size="small"
-              type="primary"
-              danger={!external}
-              className="sf-stable-loading"
-              loading={busy}
-              disabled={active || waitingForStatus || (needsDiscard && !discard)}
-              onClick={confirm}
-            >
-              {action}
-            </Button>
-          )}
-        </div>
-      }
-    >
+    <section role="dialog" aria-label={`${action}?`} className="sf-project-confirm">
+      <strong>{action}?</strong>
+      <small>
+        {tree.chat_count} total chats · {tree.active_chat_count} active
+      </small>
       <div className="sf-project-removal-details">
         <strong className="sf-project-ellipsis" title={plan.branch}>
           <WorktreeLabel>{plan.branch}</WorktreeLabel>
@@ -176,6 +156,24 @@ export function RemoveWorktreeDialog({
           </div>
         )}
       </div>
-    </ProjectDialog>
+      <div className="sf-project-footer">
+        <Button size="small" onClick={onClose} disabled={busy}>
+          {branchWarning ? 'Close' : 'Cancel'}
+        </Button>
+        {!branchWarning && (
+          <Button
+            size="small"
+            type="primary"
+            danger={!external}
+            className="sf-stable-loading"
+            loading={busy}
+            disabled={active || waitingForStatus || (needsDiscard && !discard)}
+            onClick={confirm}
+          >
+            {action}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }

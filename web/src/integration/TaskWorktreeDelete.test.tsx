@@ -54,6 +54,7 @@ function liveWorktree(overrides: Partial<Worktree> = {}): Worktree {
     branch: 'compaction',
     ownership: 'managed',
     chat_count: 1,
+    active_chat_count: 1,
     running_count: 0,
     missing_on_disk: false,
     status: cleanMergedStatus,

@@ -13,6 +13,7 @@ import {
   stringSettingValue,
 } from '../../api/settings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
+import { editOverride, useProjectDraft } from '../projects/projectDrafts';
 import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 import './chat-title-settings.css';
@@ -134,7 +135,7 @@ export function ChatTitlesForm({
   /** Refetches global status diagnostics when a kept-mounted global tab becomes active again. */
   active?: boolean;
   /** Dismisses the containing settings dialog. */
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const settings = useQuery({
     queryKey: ['settings', project],
@@ -188,14 +189,16 @@ export function ChatTitlesForm({
             {issues}
             {settings.isPending && <Spin />}
           </div>
-          <div className="sf-project-footer">
-            <Button size="small" onClick={onClose}>
-              {COPY.close}
-            </Button>
-            <Button size="small" type="primary" disabled>
-              {COPY.save}
-            </Button>
-          </div>
+          {!project && (
+            <div className="sf-project-footer">
+              <Button size="small" onClick={onClose}>
+                {COPY.close}
+              </Button>
+              <Button size="small" type="primary" disabled>
+                {COPY.save}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </section>
@@ -351,7 +354,7 @@ function ChatTitlesNamespaceForm({
   /** Visible project display name for prompt preview substitution. */
   projectName?: string;
   /** Dismisses the containing settings dialog. */
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const suggestions = namespace.namespace === suggestionNamespace;
   const copy = suggestions ? suggestionCopy : COPY;
@@ -389,10 +392,20 @@ function ChatTitlesNamespaceForm({
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
       setError(reason instanceof Error ? reason : Error(String(reason)));
+      if (project) throw reason;
     } finally {
       setBusy(false);
     }
   };
+  useProjectDraft(
+    suggestions ? 'suggestions' : 'titles',
+    !!project && !!Object.keys(edits).length,
+    () => persist(),
+    () => {
+      setEdits({});
+      setError(undefined);
+    },
+  );
 
   const fieldByKey = new Map(namespace.fields.map((item) => [item.key, item]));
   const enabledField = fieldByKey.get(FIELD_KEYS.enabled);
@@ -461,8 +474,20 @@ function ChatTitlesNamespaceForm({
 
   const renderStringField = (field: Field) => {
     const { value, explicit, disabled, label, badge } = stringFieldState(field);
-    const change = (next: string) => setEdits((previous) => ({ ...previous, [field.key]: next }));
-    const resetField = () => setEdits((previous) => ({ ...previous, [field.key]: null }));
+    const change = (next: string | null) => {
+      if (project) setError(undefined);
+      setEdits((previous) =>
+        project
+          ? editOverride<EditValue>(
+              previous,
+              field.key,
+              next,
+              field.explicit ? (field.value.string_value ?? '') : null,
+            )
+          : { ...previous, [field.key]: next },
+      );
+    };
+    const resetField = () => change(null);
     return (
       <div key={field.key} className="sf-chat-title-field">
         <div className="sf-chat-title-label">
@@ -477,7 +502,7 @@ function ChatTitlesNamespaceForm({
               aria-label={`${project ? COPY.resetToInherited : COPY.reset}: ${label}`}
               onClick={resetField}
             >
-              {COPY.reset}
+              {project ? COPY.resetToInherited : COPY.reset}
             </Button>
           ) : (
             field.key === FIELD_KEYS.instructions &&
@@ -606,7 +631,7 @@ function ChatTitlesNamespaceForm({
       className="sf-chat-title-settings-form"
       onSubmit={(event) => {
         event.preventDefault();
-        void persist();
+        if (!project) void persist();
       }}
     >
       <div className="sf-settings-slot sf-chat-title-settings-slot">
@@ -659,21 +684,23 @@ function ChatTitlesNamespaceForm({
         ))}
         {showGenericError && error && <div role="alert">{error.message}</div>}
       </div>
-      <div className="sf-project-footer">
-        <Button size="small" onClick={onClose}>
-          {COPY.close}
-        </Button>
-        <Button
-          type="primary"
-          htmlType="submit"
-          size="small"
-          className="sf-stable-loading"
-          loading={busy}
-          disabled={!Object.keys(edits).length}
-        >
-          {COPY.save}
-        </Button>
-      </div>
+      {!project && (
+        <div className="sf-project-footer">
+          <Button size="small" onClick={onClose}>
+            {COPY.close}
+          </Button>
+          <Button
+            type="primary"
+            htmlType="submit"
+            size="small"
+            className="sf-stable-loading"
+            loading={busy}
+            disabled={!Object.keys(edits).length}
+          >
+            {COPY.save}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

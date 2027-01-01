@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input } from 'antd';
+import { Input } from 'antd';
 import { useMemo, useState } from 'react';
 import { getProject } from '../../api/client';
 import type { UpdateProjectGeneralRequest } from '../../api/types';
 import { normalizeProjectGroupTokens, useUpdateProjectGeneral } from '../../state/useProjectGroups';
 import { abbreviateHomePath } from '../../utils/format';
 import { ProjectGroupPicker } from '../projectgroups/ProjectGroupPicker';
+import { CopyButton } from '../ui/CopyButton';
 import { ReadIssue } from '../ui/ReadIssue';
+import { useProjectDraft } from './projectDrafts';
 
 /** Stable UI labels and help copy for Project settings > General. */
 const PROJECT_FOLDER_LABEL = 'Project folder';
@@ -15,9 +17,6 @@ const PROJECT_NAME_HELP = 'Leave blank to use the folder name. The folder won’
 const PROJECT_GROUPS_LABEL = 'Project groups';
 const PROJECT_GROUPS_HELP = 'Optional. Include this project in one or more groups.';
 const OBSERVED_GROUPS_NOTE = 'Register via Add project to assign it to project groups.';
-const CANCEL_LABEL = 'Cancel';
-const CLOSE_LABEL = 'Close';
-const SAVE_LABEL = 'Save';
 
 /** Compares two normalized sorted ID lists by value. */
 function sameGroupIds(a: readonly string[], b: readonly string[]) {
@@ -33,7 +32,6 @@ export function ProjectGeneral({
   active,
   onManageGroups,
   onSaved,
-  onClose,
 }: {
   /** Stable registry key. */
   projectKey: string;
@@ -49,10 +47,9 @@ export function ProjectGeneral({
   onManageGroups?: () => void;
   /** Refresh workspace consumers after saving. */
   onSaved?: () => void;
-  /** Dismiss settings. */
-  onClose: () => void;
 }) {
-  const [draft, setDraft] = useState(name);
+  const [editedName, setDraft] = useState<string>();
+  const draft = editedName ?? name;
   const [draftGroupIds, setDraftGroupIds] = useState<string[]>();
   const projectQuery = useQuery({
     queryKey: ['project', projectKey],
@@ -73,21 +70,21 @@ export function ProjectGeneral({
 
   const save = useUpdateProjectGeneral();
 
-  function submit() {
+  function discard() {
+    setDraft(undefined);
+    setDraftGroupIds(undefined);
+    save.reset();
+  }
+  useProjectDraft('general', dirty, submit, discard);
+  async function submit() {
     if (!dirty || save.isPending) return;
     // Send only modified fields in one atomic PATCH /general request.
     const patch: UpdateProjectGeneralRequest = {};
     if (nameDirty) patch.display_name = draft.trim();
     if (groupsDirty) patch.group_ids = currentGroupIds;
-    save.mutate(
-      { projectKey, patch },
-      {
-        onSuccess: () => {
-          onSaved?.();
-          onClose();
-        },
-      },
-    );
+    await save.mutateAsync({ projectKey, patch });
+    discard();
+    onSaved?.();
   }
 
   if (!active) return null;
@@ -98,7 +95,6 @@ export function ProjectGeneral({
       aria-labelledby="sf-project-general-tab"
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
       }}
     >
       <div className="sf-project-slot sf-project-general">
@@ -107,6 +103,7 @@ export function ProjectGeneral({
             <span>{PROJECT_FOLDER_LABEL}</span>
             <span className="sf-project-root" title={path}>
               {abbreviateHomePath(path, homePath)}
+              <CopyButton text={path} payload actionLabel="Copy project path" />
             </span>
           </div>
         )}
@@ -156,20 +153,6 @@ export function ProjectGeneral({
             <div role="alert">{save.error.message}</div>
           </div>
         )}
-      </div>
-      <div className="sf-project-footer">
-        <Button size="small" onClick={onClose} disabled={save.isPending}>
-          {dirty ? CANCEL_LABEL : CLOSE_LABEL}
-        </Button>
-        <Button
-          size="small"
-          type="primary"
-          htmlType="submit"
-          disabled={!dirty}
-          loading={save.isPending}
-        >
-          {SAVE_LABEL}
-        </Button>
       </div>
     </form>
   );

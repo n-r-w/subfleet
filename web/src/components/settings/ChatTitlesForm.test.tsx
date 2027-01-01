@@ -4,6 +4,7 @@ import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ChatTitleSchemas } from '../../api/chatTitles';
 import type { SettingsSchemas } from '../../api/settings';
+import { projectPreferences } from '../../test/projectSettings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
 import { ChatTitlesForm } from './ChatTitlesForm';
 
@@ -33,7 +34,13 @@ it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (pr
     if (String(input).endsWith('/chat-titles/status')) return catalog();
     return Response.json({ namespaces: [namespace] });
   });
-  renderForm(<ChatTitlesForm suggestions project={project} onClose={vi.fn()} />);
+  renderForm(
+    project ? (
+      projectPreferences(project, 'suggestions')
+    ) : (
+      <ChatTitlesForm suggestions onClose={vi.fn()} />
+    ),
+  );
 
   // Act
   const field = await screen.findByRole('textbox', { name: 'System prompt' });
@@ -604,10 +611,9 @@ it('renders project mode with resolved source badges, inline reset, and conditio
     }),
   );
 
-  const onClose = vi.fn();
   render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm project="proj/alpha" projectName="Alpha" onClose={onClose} />
+      {projectPreferences('proj/alpha', 'titles')}
     </QueryClientProvider>,
   );
 
@@ -624,6 +630,10 @@ it('renders project mode with resolved source badges, inline reset, and conditio
   ).toBeVisible();
   expect(screen.getByText('Project')).toBeVisible();
 
+  // Restoring an explicit saved value clears the draft.
+  fireEvent.change(fieldRegion, { target: { value: 'Temporary' } });
+  fireEvent.change(fieldRegion, { target: { value: defaultInstructions } });
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   // Act by clicking inline Reset, inspecting pending Inherited badge, and saving.
   fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited: Instructions' }));
   expect(fieldRegion).toHaveValue('Global custom guidance');
@@ -638,8 +648,6 @@ it('renders project mode with resolved source badges, inline reset, and conditio
     }),
   );
   await waitFor(() => expect(screen.getByText('Global')).toBeVisible());
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(onClose).toHaveBeenCalledOnce();
 });
 
 // Reactivating a kept-mounted tab refetches status diagnostics without discarding unsaved form edits.
@@ -738,7 +746,7 @@ it('renders unrendered backend validation errors once at form level in project m
     }),
   );
 
-  renderForm(<ChatTitlesForm project="proj/alpha" projectName="Alpha" onClose={vi.fn()} />);
+  renderForm(projectPreferences('proj/alpha', 'titles'));
 
   // Act by editing project instructions and clicking Save.
   const textarea = await screen.findByRole('textbox', { name: 'Instructions' });

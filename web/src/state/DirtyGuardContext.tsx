@@ -14,6 +14,7 @@ import {
   type NavigationType,
   UNSAFE_DataRouterContext,
   useBlocker,
+  useLocation,
 } from 'react-router';
 
 /** Dialog copy and action labels for navigating away from unsaved edits. */
@@ -28,6 +29,8 @@ const guardLabels = {
 
 /** Active editor contract registered with the host dirty-navigation guard. */
 export interface DirtyGuardHandler {
+  /** Keep drafts during all transitions within the same pathname. */
+  routeOnly?: boolean;
   /** Reports whether the active buffer currently differs from its saved snapshot. */
   isDirty: () => boolean;
   /** Saves the active draft and resolves true only when the save succeeds cleanly. */
@@ -41,9 +44,9 @@ export interface DirtyGuardHandler {
 /** Host-level navigation confirmation and active-editor registration contract. */
 interface DirtyGuardContextValue {
   /** Runs proceed immediately when clean, or prompts Save / Discard / Cancel when dirty. */
-  confirmNavigation: (proceed: () => void, onCancel?: () => void) => void;
+  confirmNavigation: (proceed: () => void, onCancel?: () => void, leavingRoute?: boolean) => void;
   /** Reports whether any registered editor currently holds unsaved edits. */
-  hasDirty: () => boolean;
+  hasDirty: (leavingRoute?: boolean) => boolean;
   /** Registers an active editor handler and returns its unregister callback. */
   register: (handler: DirtyGuardHandler) => () => void;
 }
@@ -90,12 +93,13 @@ function RouterBlockerBridge({
   confirmNavigation,
 }: {
   /** Checks whether any active editor holds unsaved changes. */
-  hasDirty: () => boolean;
+  hasDirty: (leavingRoute?: boolean) => boolean;
   /** Prompts Save / Discard / Cancel and calls proceed or cancel accordingly. */
-  confirmNavigation: (proceed: () => void, onCancel?: () => void) => void;
+  confirmNavigation: (proceed: () => void, onCancel?: () => void, leavingRoute?: boolean) => void;
 }) {
+  const { pathname } = useLocation();
   const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
-    if (!hasDirty()) return false;
+    if (!hasDirty(currentLocation.pathname !== nextLocation.pathname)) return false;
     return !isNonDestructiveTransition(currentLocation, nextLocation, historyAction);
   });
 
@@ -104,8 +108,9 @@ function RouterBlockerBridge({
     confirmNavigation(
       () => blocker.proceed(),
       () => blocker.reset(),
+      pathname !== blocker.location.pathname,
     );
-  }, [blocker, confirmNavigation]);
+  }, [blocker, confirmNavigation, pathname]);
 
   return null;
 }
@@ -179,49 +184,60 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  const hasDirty = useCallback(() => handlersRef.current.some((item) => item.isDirty()), []);
-
+  const dirtyHandlers = useCallback(
+    (leavingRoute = false) =>
+      handlersRef.current.filter((item) => (leavingRoute || !item.routeOnly) && item.isDirty()),
+    [],
+  );
+  const hasDirty = useCallback(
+    (leavingRoute = false) => dirtyHandlers(leavingRoute).length > 0,
+    [dirtyHandlers],
+  );
   const confirmNavigation = useCallback(
-    (proceed: () => void, onCancel?: () => void) => {
-      const active = [...handlersRef.current].reverse().find((item) => item.isDirty());
-      if (!active) {
-        proceed();
-        return;
-      }
-      if (promptingRef.current) {
-        onCancel?.();
-        return;
-      }
-      promptingRef.current = true;
-      let settled = false;
-      const instance = modal.confirm({
-        title: guardLabels.title,
-        content: active.label ? guardLabels.bodyNamed(active.label) : guardLabels.bodyDefault,
-        closable: true,
-        mask: { closable: false },
-        keyboard: true,
-        onCancel: () => {
-          if (settled) return;
-          settled = true;
-          promptingRef.current = false;
+    (proceed: () => void, onCancel?: () => void, leavingRoute = false) => {
+      const remaining = dirtyHandlers(leavingRoute);
+      function next() {
+        const active = remaining.pop();
+        if (!active) {
+          proceed();
+          return;
+        }
+        if (promptingRef.current) {
           onCancel?.();
-        },
-        footer: (
-          <DirtyGuardFooter
-            handler={active}
-            onDone={(shouldProceed) => {
-              if (settled) return;
-              settled = true;
-              promptingRef.current = false;
-              instance.destroy();
-              if (shouldProceed) proceed();
-              else onCancel?.();
-            }}
-          />
-        ),
-      });
+          return;
+        }
+        promptingRef.current = true;
+        let settled = false;
+        const instance = modal.confirm({
+          title: guardLabels.title,
+          content: active.label ? guardLabels.bodyNamed(active.label) : guardLabels.bodyDefault,
+          closable: true,
+          mask: { closable: false },
+          keyboard: true,
+          onCancel: () => {
+            if (settled) return;
+            settled = true;
+            promptingRef.current = false;
+            onCancel?.();
+          },
+          footer: (
+            <DirtyGuardFooter
+              handler={active}
+              onDone={(shouldProceed) => {
+                if (settled) return;
+                settled = true;
+                promptingRef.current = false;
+                instance.destroy();
+                if (shouldProceed) next();
+                else onCancel?.();
+              }}
+            />
+          ),
+        });
+      }
+      next();
     },
-    [modal],
+    [modal, dirtyHandlers],
   );
 
   const value = useMemo(
@@ -254,6 +270,9 @@ export function useDirtyGuardRegistration(handler: DirtyGuardHandler | null, dir
   useEffect(() => {
     if (!hasHandler) return;
     return register({
+      get routeOnly() {
+        return handlerRef.current?.routeOnly;
+      },
       isDirty: () => Boolean(handlerRef.current?.isDirty()),
       save: () => handlerRef.current?.save() ?? Promise.resolve(false),
       discard: () => handlerRef.current?.discard(),

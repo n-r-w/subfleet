@@ -53,7 +53,6 @@ import { useProjectGroupsScope } from '../../state/useProjectGroups';
 import { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import { useQuota } from '../../state/useQuota';
 import {
-  type ProjectInspectorTab,
   projectCheckout,
   projectDestination,
   taskDestination,
@@ -78,7 +77,7 @@ import { SymbolBack } from '../codenav/host';
 import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
 import { useTryCloseForegroundFind } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton } from '../find/FindTrigger';
-import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
+import { ProjectDialogs } from '../projects/ProjectDialogs';
 import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
@@ -250,7 +249,7 @@ function WorkbenchShell({
   useEffect(() => {
     if (visible && leavingDeleted && leavingDeleted !== locationKey) setLeavingDeleted(undefined);
   }, [leavingDeleted, locationKey, visible]);
-  const [projectDialog, setProjectDialog] = useState<OpenProjectDialog>();
+  const [addingProject, setAddingProject] = useState(false);
   const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
   const panels = usePanels();
   const [focusMode, setFocusMode] = useState<FocusMode>('none');
@@ -450,7 +449,7 @@ function WorkbenchShell({
         : undefined
     : undefined;
   const activeTranscriptCovered =
-    !timelineVisible || !!projectDialog || !!launchPreset || !!lifecycle.confirmation;
+    !timelineVisible || addingProject || !!launchPreset || !!lifecycle.confirmation;
   const memory = useWorkbenchMemory({
     conversationKey,
     ready: managedView && (sessionId ? !!sessionDetail : mounted),
@@ -892,12 +891,6 @@ function WorkbenchShell({
     checkoutRevision,
   );
 
-  /** Opens a folder shortcut directly in the floating Inspector. */
-  function openProjectInspector(tab: ProjectInspectorTab) {
-    route.tab(tab);
-    activity.open();
-  }
-
   const browserPreview =
     filesTarget && fileBrowser.previewStack.length > 0
       ? {
@@ -1272,10 +1265,27 @@ function WorkbenchShell({
   }, [clearLocalInspection, dismiss]);
   const openSettings = memory.settings[1];
   const handleOpenGroupSettings = useCallback(() => openSettings('groups'), [openSettings]);
-  const handleOpenAddProject = useCallback(() => setProjectDialog({ kind: 'add' }), []);
+  const handleOpenAddProject = useCallback(() => setAddingProject(true), []);
   const handleOpenProjectSettings = useCallback(
-    (project: TaskCard['project']) => setProjectDialog({ kind: 'settings', project }),
-    [],
+    (project: TaskCard['project']) =>
+      confirmNavigation(() => {
+        clearLocalInspection();
+        dismiss();
+        void navigate(
+          projectDestination({ projectKey: project.key, isGit: project.is_git }, location.search, {
+            checkout: project.key === projectKey ? worktreeId : undefined,
+          }),
+        );
+      }),
+    [
+      confirmNavigation,
+      clearLocalInspection,
+      dismiss,
+      location.search,
+      projectKey,
+      worktreeId,
+      navigate,
+    ],
   );
   const openGlobalSearch = memory.openSearch;
   const handleSearchProject = useMemo(
@@ -1310,17 +1320,15 @@ function WorkbenchShell({
     <div className="sf-app-shell">
       <LifecycleModal lifecycle={lifecycle} homePath={homePath} />
       <ProjectDialogs
-        dialog={projectDialog}
-        homePath={homePath}
+        open={addingProject}
         activeGroupIds={projectGroups.realGroupIds}
         onManageGroups={handleOpenGroupSettings}
-        onClose={() => setProjectDialog(undefined)}
+        onClose={() => setAddingProject(false)}
         onAdded={(project) => {
           chatList.revealProject(project.key);
           refreshWorkspace();
-          setProjectDialog(undefined);
+          setAddingProject(false);
         }}
-        onWorkspaceChanged={refreshWorkspace}
       />
       <TopBar
         connectionState={connectionState}
@@ -1445,7 +1453,8 @@ function WorkbenchShell({
                     headerCovered={focusMode === 'center'}
                     homePath={homePath}
                     onLaunch={work.live ? work.setLaunchPreset : undefined}
-                    onSettings={(project) => setProjectDialog({ kind: 'settings', project })}
+                    onManageGroups={handleOpenGroupSettings}
+                    onWorkspaceChanged={refreshWorkspace}
                     onSelectCheckout={(next) => {
                       if (next === route.checkout) return;
                       confirmNavigation(() => {
@@ -1453,7 +1462,6 @@ function WorkbenchShell({
                         route.selectCheckout(next);
                       });
                     }}
-                    onOpenInspector={activity.fixed ? undefined : openProjectInspector}
                   />
                 </Suspense>
               </ChunkErrorBoundary>

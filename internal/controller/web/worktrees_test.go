@@ -61,8 +61,9 @@ func worktreeExample() WorktreeView {
 			Merged:                      true,
 			CanDeleteBranch:             true,
 		}),
-		ChatCount:    3,
-		RunningCount: 1,
+		ChatCount:       3,
+		ActiveChatCount: 2,
+		RunningCount:    1,
 	}
 }
 
@@ -116,7 +117,9 @@ func TestWorktreeRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/web/worktrees", "", 200, []string{`"branch":"after-rename"`, `"ownership":"managed"`}},
 		{
 			http.MethodGet, base + "?include_status=true", "", 200,
-			[]string{`"chat_count":3`, `"running_count":1`, `"ignored_present":true`, `"unpushed_count":0`},
+			[]string{
+				`"chat_count":3`, `"active_chat_count":2`, `"running_count":1`, `"ignored_present":true`, `"unpushed_count":0`,
+			},
 		},
 		{http.MethodGet, base + "/discover", "", 200, []string{`"path":"/external"`, `"branch":"fix"`}},
 		{http.MethodPost, base + "/import", `{"path":"/external"}`, 201, []string{`"id":"wt_demo"`, `"chat_count":3`}},

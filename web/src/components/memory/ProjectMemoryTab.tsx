@@ -9,8 +9,6 @@ import './memory-settings.css';
 
 /** Accessible switch name used across included and excluded states. */
 const includeLabel = 'Include this project in session memory';
-/** Secondary footer action, matching the other project tabs. */
-const closeLabel = 'Close';
 
 /** Returns the configured models that must be disclosed before re-inclusion. */
 function configuredModels(status?: WebMemoryStatusResponse) {
@@ -24,7 +22,6 @@ export function ProjectMemoryTab({
   projectKey,
   memoryExcluded,
   onChanged,
-  onClose,
 }: {
   /** Canonical project identity. */
   projectKey: string;
@@ -32,8 +29,6 @@ export function ProjectMemoryTab({
   memoryExcluded: boolean;
   /** Refreshes other workspace consumers after committing the policy. */
   onChanged?: () => void;
-  /** Dismisses project settings. */
-  onClose: () => void;
 }) {
   const options = memoryStatusOptions(projectKey);
   const status = useQuery(options);
@@ -185,11 +180,6 @@ export function ProjectMemoryTab({
             )}
           </>
         )}
-      </div>
-      <div className="sf-project-footer">
-        <Button size="small" onClick={onClose}>
-          {closeLabel}
-        </Button>
       </div>
     </section>
   );

@@ -114,7 +114,16 @@ it('refreshes the No memory badge over SSE and opens a non-Git project at its Me
       if (url.pathname.endsWith('/outcomes'))
         return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
       if (url.pathname.endsWith('/work-stages')) return Response.json({ stages: [] });
-      const project = { ...task.project, is_git: false, memory_excluded: excluded };
+      const project = {
+        ...task.project,
+        registered: true,
+        path: '/repo',
+        is_git: false,
+        memory_excluded: excluded,
+      };
+      if (url.pathname.endsWith('/summary')) return Response.json({ project, registered: true });
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({ main_checkout: { path: project.path }, worktrees: [] });
       return Response.json({
         ...page,
         projects: [project],

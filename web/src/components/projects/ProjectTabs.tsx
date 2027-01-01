@@ -12,6 +12,8 @@ export function ProjectTabs<Key extends string>({
   active,
   onSelect,
   disabled,
+  dirty,
+  checkoutCount,
   idPrefix = 'sf-project',
 }: {
   /** Accessible name of the tab group. */
@@ -24,6 +26,8 @@ export function ProjectTabs<Key extends string>({
   onSelect: (key: Key) => void;
   /** Prevents leaving the form during submission. */
   disabled?: boolean;
+  /** Tabs holding unsaved edits. */ dirty?: ReadonlySet<string>;
+  /** Available checkout choices. */ checkoutCount?: number;
   /** Prefix for tab and tabpanel IDs so peer dialogs remain distinct. */
   idPrefix?: string;
 }) {
@@ -89,6 +93,8 @@ export function ProjectTabs<Key extends string>({
           type="button"
           role="tab"
           id={`${idPrefix}-${key}-tab`}
+          aria-label={text}
+          aria-description={dirty?.has(key) ? 'Unsaved changes' : undefined}
           aria-controls={`${idPrefix}-${key}-panel`}
           aria-selected={active === key}
           tabIndex={active === key ? 0 : -1}
@@ -110,6 +116,12 @@ export function ProjectTabs<Key extends string>({
           }}
         >
           {text}
+          {key === 'worktrees' && checkoutCount && checkoutCount > 1 ? (
+            <span aria-hidden className="sf-pill">
+              {checkoutCount}
+            </span>
+          ) : null}
+          {dirty?.has(key) && <span className="sf-project-dot" aria-hidden="true" />}
         </button>
       ))}
     </div>
