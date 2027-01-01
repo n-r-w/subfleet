@@ -30,6 +30,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { DiffEntryPosition } from '../../state/navigationPositions';
 import { selectSymbol } from '../codenav/navigationExtension';
 import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { useCodeNavigation } from '../codenav/useCodeNavigation';
@@ -108,6 +109,15 @@ function findCoveringFold(view: EditorView, pos: number): BlockInfo | null {
   return null;
 }
 
+/** Open matching context in both editors using the merge chunk coordinate map. */
+function reopen(view: EditorView, pos: number, sibling?: EditorView, isA = false) {
+  view.dispatch({ effects: uncollapseUnchanged.of(pos) });
+  if (sibling) {
+    const mapped = mapPosAcrossChunks(pos, getChunks(view.state)?.chunks ?? [], isA);
+    sibling.dispatch({ effects: uncollapseUnchanged.of(mapped) });
+  }
+}
+
 /** Shared vertical scrollport for all sections of the comparison. */
 const diffScrollportSelector = '.sf-diff-sections';
 
@@ -181,6 +191,14 @@ export interface CodeDiffRevealRequest {
 
 /** Live imperative handle exposed by CodeDiffSurface for find, navigation, and focus control. */
 export interface CodeDiffHandle {
+  /** Snapshot live working-side viewport and reopened offsets before teardown. */
+  capturePosition: () =>
+    | (Pick<DiffEntryPosition, 'selection' | 'editorScrollLeft'> & {
+        /** Reopened blocks in this section. */ uncollapsedBlocks: number[];
+      })
+    | undefined;
+  /** Restore unchanged context and optionally the working editor's position. */
+  restorePosition: (blocks: number[], position?: DiffEntryPosition) => void;
   /** Focuses the working-tree editor (or unified/left view when read-only). */
   focus: () => void;
   /** Returns live underlying CodeMirror EditorView instances for the active layout. */
@@ -208,6 +226,8 @@ export interface CodeDiffSurfaceProps {
   navigation?: CodeNavigation;
   /** New identity requests a one-time range reveal. */
   navigationReveal?: CodePosition;
+  /** Navigation lifetime independent of editor identity. */ visitId?: string;
+  /** Acknowledge a successful symbol reveal. */ onRevealApplied?: (visitId: string) => void;
   /** File actions available for this comparison. */
   menuOptions?: EditorMenuOptions;
   /** Clears current-file targeting when a historical pane becomes active. */
@@ -259,6 +279,8 @@ export interface CodeDiffSurfaceProps {
 export function CodeDiffSurface({
   navigation,
   navigationReveal,
+  visitId,
+  onRevealApplied,
   menuOptions,
   onLineTarget,
   oldDoc,
@@ -284,6 +306,7 @@ export function CodeDiffSurface({
   const { extension, findReferences, popover } = useCodeNavigation(
     deletedFile ? undefined : navigation,
     navigationReveal,
+    visitId,
   );
   const { openMenu, menu } = useEditorContextMenu(menuOptions, findReferences);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -327,6 +350,7 @@ export function CodeDiffSurface({
   onExpandUnchangedRef.current = onExpandUnchanged;
   const lineWrapRef = useRef(lineWrap);
   lineWrapRef.current = lineWrap;
+  const reopened = useRef(new Set<number>());
   const expandUnchangedRef = useRef(expandUnchanged);
   expandUnchangedRef.current = expandUnchanged;
   const editableRef = useRef(editable);
@@ -374,6 +398,18 @@ export function CodeDiffSurface({
     });
   }, []);
 
+  const configureContext = useCallback(() => {
+    reopened.current.clear();
+    if (mergeViewRef.current) {
+      mergeViewRef.current.reconfigure({
+        collapseUnchanged: expandUnchangedRef.current ? undefined : COLLAPSE_UNCHANGED,
+      });
+    } else if (unifiedViewRef.current && !deletedFile) {
+      reconfigureUnifiedMerge(unifiedViewRef.current);
+    }
+    onLayoutChangeRef.current?.();
+  }, [deletedFile, reconfigureUnifiedMerge]);
+
   const clearJumpHighlight = useCallback(() => {
     if (jumpTimerRef.current !== null) {
       window.clearTimeout(jumpTimerRef.current);
@@ -392,6 +428,47 @@ export function CodeDiffSurface({
 
   const handle = useMemo<CodeDiffHandle>(
     () => ({
+      capturePosition: () => {
+        const view = mergeViewRef.current?.b ?? unifiedViewRef.current;
+        if (!view) return;
+        const { anchor, head } = view.state.selection.main;
+        return {
+          editorScrollLeft: view.scrollDOM.scrollLeft,
+          selection: { anchor, head },
+          uncollapsedBlocks: [...reopened.current],
+        };
+      },
+      restorePosition: (blocks, position) => {
+        const view = mergeViewRef.current?.b ?? unifiedViewRef.current;
+        if (!view) return;
+        const doc = view.state.doc;
+        // Rebuild folds against the settled buffer, not the outgoing visit's open regions.
+        if (!expandUnchangedRef.current) configureContext();
+        const open = (pos: number) => reopen(view, pos, mergeViewRef.current?.a);
+        for (const pos of blocks) if (pos <= doc.length) open(pos);
+        if (!position) return;
+        const offset = (line: number, column: number) => {
+          const row = doc.line(Math.min(doc.lines, line + 1));
+          return Math.min(row.to, row.from + column);
+        };
+        const range = position.originRange;
+        const selection = range
+          ? {
+              anchor: offset(range.line, range.character),
+              head: offset(range.end_line, range.end_character),
+            }
+          : position.selection;
+        if (selection) {
+          const anchor = Math.min(selection.anchor, doc.length);
+          const head = Math.min(selection.head, doc.length);
+          for (const pos of [anchor, head]) {
+            const fold = findCoveringFold(view, pos);
+            if (fold) open(fold.from);
+          }
+          view.dispatch({ selection: { anchor, head } });
+        }
+        view.scrollDOM.scrollLeft = position.editorScrollLeft;
+      },
       focus: () => {
         const target = mergeViewRef.current?.b ?? unifiedViewRef.current;
         target?.focus();
@@ -511,18 +588,8 @@ export function CodeDiffSurface({
         // Expand only a genuine collapsed unchanged replacement block, never composite WidgetBefore+Text lines.
         const fold = findCoveringFold(view, start);
         if (fold) {
-          view.dispatch({ effects: uncollapseUnchanged.of(fold.from) });
-          const sibling =
-            request.side === 'a'
-              ? mergeViewRef.current?.b
-              : request.side === 'b'
-                ? mergeViewRef.current?.a
-                : undefined;
-          if (sibling) {
-            const chunks = getChunks(view.state)?.chunks ?? [];
-            const siblingPos = mapPosAcrossChunks(fold.from, chunks, request.side === 'a');
-            sibling.dispatch({ effects: uncollapseUnchanged.of(siblingPos) });
-          }
+          const sibling = request.side === 'a' ? mergeViewRef.current?.b : mergeViewRef.current?.a;
+          reopen(view, fold.from, sibling, request.side === 'a');
           if (findCoveringFold(view, start)) {
             suppressNextFirstChangeRef.current = true;
             onExpandUnchangedRef.current?.();
@@ -625,7 +692,7 @@ export function CodeDiffSurface({
       },
       clearHighlight: clearJumpHighlight,
     }),
-    [clearJumpHighlight],
+    [clearJumpHighlight, configureContext],
   );
 
   useImperativeHandle(handleRef, () => handle, [handle]);
@@ -686,6 +753,14 @@ export function CodeDiffSurface({
     });
 
     const workingUpdateListener = EditorView.updateListener.of((update) => {
+      if (!expandUnchangedRef.current) {
+        for (const tr of update.transactions) {
+          if (tr.docChanged)
+            reopened.current = new Set([...reopened.current].map((pos) => tr.changes.mapPos(pos)));
+          for (const effect of tr.effects)
+            if (effect.is(uncollapseUnchanged)) reopened.current.add(effect.value);
+        }
+      }
       if (editableRef.current && (update.selectionSet || update.docChanged)) {
         reportTargetRef.current(update.view, false, !update.view.hasFocus);
       }
@@ -944,14 +1019,9 @@ export function CodeDiffSurface({
 
   // Reconfigure expand/collapse unchanged context in place without remounting or losing undo history.
   useEffect(() => {
-    const collapseOption = expandUnchanged ? undefined : COLLAPSE_UNCHANGED;
-    if (mergeViewRef.current) {
-      mergeViewRef.current.reconfigure({ collapseUnchanged: collapseOption });
-    } else if (unifiedViewRef.current && !deletedFile) {
-      reconfigureUnifiedMerge(unifiedViewRef.current);
-    }
-    onLayoutChangeRef.current?.();
-  }, [expandUnchanged, deletedFile, reconfigureUnifiedMerge]);
+    void expandUnchanged;
+    configureContext();
+  }, [expandUnchanged, configureContext]);
 
   // Reconfigure composable extensions in place.
   useEffect(() => {
@@ -1020,15 +1090,20 @@ export function CodeDiffSurface({
   // Reveal after merge configuration and the initial buffer have settled.
   const revealed = useRef<CodePosition | undefined>(undefined);
   useEffect(() => {
-    if (!navigationReveal || deletedFile || revealed.current === navigationReveal) return;
+    if (!navigationReveal) {
+      revealed.current = undefined;
+      return;
+    }
+    if (deletedFile || revealed.current === navigationReveal) return;
     const { b, unified } = handle.getViews();
     const view = b ?? unified;
     if (!view?.state.doc.length || !newDoc.length) return;
     revealed.current = navigationReveal;
-    selectSymbol(view, navigationReveal, (from, to) =>
-      handle.revealMatch({ side: b ? 'b' : 'unified', from, to }),
-    );
-  }, [navigationReveal, deletedFile, handle, newDoc.length]);
+    selectSymbol(view, navigationReveal, (from, to) => {
+      handle.revealMatch({ side: b ? 'b' : 'unified', from, to });
+      if (visitId) onRevealApplied?.(visitId);
+    });
+  }, [navigationReveal, deletedFile, handle, newDoc.length, visitId, onRevealApplied]);
 
   const surfaceClass =
     layout === 'unified' && deletedFile ? 'sf-diff-surface sf-cm-deleted-file' : 'sf-diff-surface';

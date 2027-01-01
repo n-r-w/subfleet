@@ -26,10 +26,14 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useLocation } from 'react-router';
 import { ApiError, fetchDiff, saveDiffFile, WebFileApiError } from '../../api/client';
 import type { Changes, Diff, WebDiffSection, WorkspaceTarget } from '../../api/types';
 import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { type NavigationReveal, navigationDocumentKey } from '../../state/navigationHistory';
+import type { DiffEntryPosition } from '../../state/navigationPositions';
 import type { ThemeMode } from '../../state/theme';
 import { monitorOwner } from '../../state/useLiveWorkspace';
 import { usePreference } from '../../state/usePreference';
@@ -47,8 +51,8 @@ import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { parseDiskText } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
-import { codeRevision, useCodeHistory } from '../codenav/host';
-import type { CodeNavigation, CodePosition } from '../codenav/types';
+import { codeRevision, toCodePosition } from '../codenav/host';
+import type { CodeLocation, CodePosition } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
@@ -58,7 +62,7 @@ import { PathCopyMenu } from '../files/PathCopyMenu';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton, useFindFocus } from '../find/FindTrigger';
 import '../find/FindViewport.css';
-import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { ReadStatus } from '../ui/ReadIssue';
@@ -126,7 +130,8 @@ const diffHeaderDisplayDividerWidth = 13;
 const diffHeaderChangeNavWidth = 73;
 const diffHeaderSteppersCountedWidth = 96;
 const diffHeaderSteppersBareWidth = 58;
-const diffHeaderChangesToggleWidth = 44;
+const diffHeaderChangesToggleWidth = 32;
+const diffHeaderCloseWidth = 39;
 const diffHeaderSaveFullMinWidth = 540;
 /** Failure and recovery labels for the diff surface. */
 const unavailable = 'Checkout or file changed. Return to Changes and select again.';
@@ -208,6 +213,12 @@ function contextIcon(expanded: boolean) {
 
 /** Displays a selected comparison and optional working-tree editor without coupling to Workbench routing. */
 interface DiffViewProps extends DiffHostNavigation {
+  /** Visit lifetime independent of comparison identity. */ visitId?: string;
+  /** Document identity for stored positions. */ documentKey?: string;
+  /** Initial symbol locator on a new visit. */ navigationReveal?: NavigationReveal | CodePosition;
+  /** Acknowledge one-shot locators. */ onRevealConsumed?: (visitId: string) => void;
+  /** Delegate symbol navigation with the departing viewport. */
+  onJump?: (destination: CodeLocation, origin: CodePosition, snapshot: DiffEntryPosition) => void;
   /** Checkout owner against which reads are authorized. */ target: WorkspaceTarget;
   /** Live checkout verification and list. */ checkout: ReturnType<typeof useCheckout>;
   /** Color scheme used by the diff surface. */ theme: ThemeMode;
@@ -309,77 +320,35 @@ function ReadOnlyTextSection({
   );
 }
 
+/** Generic label until a comparison is selected. */
+const diffTitle = 'Diff';
+
 /** Resets all presentation and request state on a new selection or checkout. */
 export function DiffView(props: DiffViewProps) {
   const { selection, target } = props;
   return selection ? (
-    <DiffInspection key={diffViewKey(target, selection)} {...props} selection={selection} />
+    <SelectedDiff key={diffViewKey(target, selection)} {...props} selection={selection} />
   ) : (
-    <Problem error={Error(unavailable)} />
-  );
-}
-
-/** Load the source viewer only after leaving the diff for a granted result. */
-const LazyInspection = lazy(() =>
-  import('../fileviewer/FileViewer').then(({ FileInspection }) => ({ default: FileInspection })),
-);
-
-/** Heading before file inspection finishes loading. */
-const navigationFileTitle = 'File viewer';
-
-/** A selected comparison is the root of its own symbol return stack. */
-function DiffInspection(
-  props: DiffViewProps & { /** Current comparison. */ selection: DiffSelection },
-) {
-  const { token, navigationReveal, onJump, back } = useCodeHistory();
-  const [positions] = useState(() => new Map<string, number>());
-  if (!token)
-    return (
-      <SelectedDiff
-        {...props}
-        navigationReveal={navigationReveal}
-        onJump={onJump}
-        onBack={back ?? props.onBack}
+    <>
+      <ViewHeader
+        heading={<strong>{diffTitle}</strong>}
+        onBack={props.onBack}
+        onClose={props.onClose}
+        lifecycle={props.changesToggle || undefined}
       />
-    );
-
-  const navigation = (
-    <ViewHeader
-      heading={<strong>{navigationFileTitle}</strong>}
-      onBack={back}
-      onClose={props.onBack}
-      lifecycle={props.changesToggle}
-    />
-  );
-  return (
-    <div className="sf-diff-source" inert={props.exposed === false || undefined}>
-      <ChunkErrorBoundary key={token} navigation={navigation}>
-        <Suspense fallback={<ChunkLoading navigation={navigation} />}>
-          <LazyInspection
-            changesToggle={props.changesToggle}
-            token={token}
-            positions={positions}
-            registeredBase={props.selection.baseDir}
-            presentation={props.onOpenStandalone ? 'embedded' : 'standalone'}
-            exposed={props.exposed}
-            focusExpanded={props.focusExpanded}
-            canToggleFocus={props.canToggleFocus}
-            onToggleFocus={props.onToggleFocus}
-            onBack={back}
-            onClose={props.onBack}
-            navigationReveal={navigationReveal}
-            onJump={onJump}
-          />
-        </Suspense>
-      </ChunkErrorBoundary>
-    </div>
+      <Problem error={Error(unavailable)} />
+    </>
   );
 }
 
 /** Manages one authorized comparison, working-tree editing lifecycle, and live refresh reconciliation. */
 function SelectedDiff({
   onJump,
-  navigationReveal,
+  onClose,
+  visitId: requestedVisit,
+  documentKey: requestedKey,
+  onRevealConsumed,
+  navigationReveal: requestedReveal,
   selection,
   checkout,
   target,
@@ -396,11 +365,27 @@ function SelectedDiff({
   changesToggle,
 }: DiffViewProps & {
   /** Stable selected comparison. */ selection: DiffSelection;
-  /** Transition owned by the comparison host. */
-  onJump: CodeNavigation['onJump'];
-  /** Live selection restored by the comparison host. */
-  navigationReveal?: CodePosition;
 }) {
+  const history = useNavigationHistory();
+  const location = useLocation();
+  const visitId = requestedVisit ?? history.visitId;
+  const documentKey = requestedKey ?? navigationDocumentKey(location);
+  const { positions, registerActiveCapture } = history;
+  // Freeze each arrival so pagehide snapshots cannot become new restore requests.
+  function arrive() {
+    const entry = positions.get(visitId, documentKey);
+    const saved = entry?.kind === 'diff' ? entry : undefined;
+    const reveal =
+      saved || history.consumedReveals.has(visitId)
+        ? undefined
+        : (requestedReveal ?? history.reveal);
+    return { visitId, documentKey, saved, reveal };
+  }
+  const [arrival, setArrival] = useState(arrive);
+  const { saved, reveal } = arrival;
+  const navigationReveal =
+    reveal && 'kind' in reveal ? (reveal.kind === 'symbol' ? reveal.position : undefined) : reveal;
+  const revealFirst = !saved && !reveal;
   const { modal } = AntApp.useApp();
   const { root, path, layer, commit, baseDir, uncommitted } = selection;
   // The standalone URL also carries the list base, which is not an input to local patches.
@@ -436,7 +421,12 @@ function SelectedDiff({
   const [reloadError, setReloadError] = useState<string>();
   const [reloadingDiff, setReloadingDiff] = useState(false);
   const reloadingDiffRef = useRef(false);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(saved?.expanded ?? true);
+  if (arrival.visitId !== visitId || arrival.documentKey !== documentKey) {
+    const next = arrive();
+    setArrival(next);
+    if (next.saved) setExpanded(next.saved.expanded);
+  }
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
@@ -1111,6 +1101,72 @@ function SelectedDiff({
     enabled: hasDisplayControls,
   });
 
+  const restored = useRef<typeof arrival | undefined>(undefined);
+  const { scrollerRef } = overview;
+  const snapshot = useCallback((): DiffEntryPosition | undefined => {
+    const pane = scrollerRef.current;
+    if (!pane || !displayedSections.length || (saved && restored.current !== arrival)) return;
+    const position: DiffEntryPosition = {
+      kind: 'diff',
+      documentKey,
+      scrollTop: pane.scrollTop,
+      expanded,
+      editorScrollLeft: 0,
+    };
+    for (const { section, key, isWorking } of displayedSections) {
+      if (section.kind !== 'text') continue;
+      const state = sectionHandlesRef.current.get(key)?.capturePosition();
+      if (!state) return;
+      if (state.uncollapsedBlocks.length) {
+        position.uncollapsedBlocks ??= {};
+        position.uncollapsedBlocks[key] = state.uncollapsedBlocks;
+      }
+      if (isWorking) {
+        position.editorScrollLeft = state.editorScrollLeft;
+        position.selection = state.selection;
+      }
+    }
+    return position;
+  }, [arrival, displayedSections, documentKey, expanded, saved, scrollerRef]);
+  // Layout cleanup precedes child editor destruction and the provider's staged-origin commit.
+  const currentSnapshot = useRef(snapshot);
+  useLayoutEffect(() => {
+    currentSnapshot.current = snapshot;
+  }, [snapshot]);
+  useLayoutEffect(() => {
+    const capture = () => {
+      const position = currentSnapshot.current();
+      if (position?.documentKey === documentKey) positions.set(visitId, position);
+    };
+    const unregister = registerActiveCapture(capture);
+    return () => {
+      capture();
+      unregister();
+    };
+  }, [positions, registerActiveCapture, visitId, documentKey]);
+
+  // Child effects configure folding before restoration. Plain patches settle without a ready signal.
+  useEffect(() => {
+    void surfaceVersion;
+    const pane = scrollerRef.current;
+    if (!saved || restored.current === arrival || !pane || !displayedSections.length) return;
+    const editors = displayedSections.filter(({ section }) => section.kind === 'text');
+    if (
+      editors.some(
+        ({ key, isWorking }) =>
+          !sectionHandlesRef.current.has(key) || (isWorking && !buffer.state.savedHash),
+      )
+    )
+      return;
+    restored.current = arrival;
+    for (const { key, isWorking } of editors) {
+      sectionHandlesRef.current
+        .get(key)
+        ?.restorePosition(saved.uncollapsedBlocks?.[key] ?? [], isWorking ? saved : undefined);
+    }
+    pane.scrollTop = saved.scrollTop;
+  }, [arrival, saved, displayedSections, scrollerRef, surfaceVersion, buffer.state.savedHash]);
+
   // Alt+F5 / Alt+Shift+F5 steps between diff changes even while focus stays inside CodeMirror.
   useEffect(() => {
     if (!exposed || !hasDisplayControls || !overview.hasChanges) return;
@@ -1179,6 +1235,7 @@ function SelectedDiff({
     (showLayoutToggle ? diffHeaderLayoutToggleWidth : 0) +
     (hasDisplayControls ? diffHeaderDisplayDividerWidth + diffHeaderChangeNavWidth : 0) +
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
+    (onClose ? diffHeaderCloseWidth : 0) +
     (changesToggle ? diffHeaderChangesToggleWidth : 0);
   const overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
   const effectiveCompactSave = compactSave || (dirty && overflowKeys.size > 0);
@@ -1299,7 +1356,7 @@ function SelectedDiff({
   return (
     <section
       className="sf-diff"
-      aria-label="Diff"
+      aria-label={diffTitle}
       tabIndex={-1}
       ref={paneRef}
       inert={!exposed || undefined}
@@ -1307,6 +1364,7 @@ function SelectedDiff({
       <ViewHeader
         className="sf-diff-head"
         onBack={onBack}
+        onClose={onClose}
         lifecycle={changesToggle || undefined}
         heading={
           <>
@@ -1582,19 +1640,29 @@ function SelectedDiff({
                                   menuOptions={menuOptions}
                                   onLineTarget={updateLineTarget}
                                   navigation={
-                                    exposed && !deleted && buffer.state.savedHash
+                                    onJump && exposed && !deleted && buffer.state.savedHash
                                       ? {
                                           source: { target, root, path },
                                           path,
                                           revision: codeRevision(buffer),
-                                          onJump,
+                                          onJump: (destination, origin) => {
+                                            const position = snapshot();
+                                            const originRange = toCodePosition(origin);
+                                            if (position)
+                                              onJump(destination, originRange, {
+                                                ...position,
+                                                originRange,
+                                              });
+                                          },
                                         }
                                       : undefined
                                   }
+                                  visitId={visitId}
+                                  onRevealApplied={onRevealConsumed ?? history.acknowledgeReveal}
                                   navigationReveal={
                                     buffer.state.savedHash ? navigationReveal : undefined
                                   }
-                                  revealFirstChange={!navigationReveal && sectionIndex === 0}
+                                  revealFirstChange={revealFirst && sectionIndex === 0}
                                   oldDoc={editableOldDoc}
                                   newDoc={buffer.state.currentDoc}
                                   externalSyncVersion={buffer.state.externalSyncVersion}
@@ -1616,7 +1684,7 @@ function SelectedDiff({
                                 <ReadOnlyTextSection
                                   menuOptions={menuOptions}
                                   onLineTarget={updateLineTarget}
-                                  revealFirstChange={sectionIndex === 0}
+                                  revealFirstChange={revealFirst && sectionIndex === 0}
                                   section={section}
                                   layout={activeLayout}
                                   lineWrap={overflow === 'wrap'}

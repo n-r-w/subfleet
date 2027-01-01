@@ -2,12 +2,40 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { checkoutState, reviewStatus } from './fixtures.testdata';
+import { checkoutState, mixedChanges, reviewStatus } from './fixtures.testdata';
 import HostedReviewView from './HostedReviewView';
-import type { ReviewContext, ReviewDraft } from './reviewPair';
+import { buildReviewContext, type ReviewContext, type ReviewDraft } from './reviewPair';
+
+// Explicit branch locators override the verified checkout defaults.
+it('resolves hosted comparison branches and review URL overrides', () => {
+  // Arrange
+  const target = { kind: 'task' as const, taskId: 'task' };
+  const base = 'refs/remotes/origin/release';
+  const data = { ...mixedChanges, git_state: { ...checkoutState, compare_refs: [base] } };
+  const scope = { base, baseBranch: 'feat' };
+  // Act
+  const initial = buildReviewContext(target, data, scope);
+  const explicit = buildReviewContext(target, data, scope, {
+    source_branch: 'fix',
+    target_branch: 'main',
+  });
+  // Assert
+  expect(initial?.pair).toEqual({
+    root: '/repo',
+    remote: 'origin',
+    source_branch: 'feat',
+    target_branch: 'release',
+  });
+  expect(explicit?.pair).toMatchObject({ source_branch: 'fix', target_branch: 'main' });
+});
 
 /** Mounts the review form with the real HTTP client and a fresh cache. */
-function openReview(status = reviewStatus, client = new QueryClient(), close = vi.fn()) {
+function openReview(
+  status = reviewStatus,
+  client = new QueryClient(),
+  close = vi.fn(),
+  actions = {},
+) {
   const context: ReviewContext = {
     target: { kind: 'task', taskId: 'task' },
     pair: { root: '/repo', remote: 'origin', source_branch: 'feat', target_branch: undefined },
@@ -16,7 +44,7 @@ function openReview(status = reviewStatus, client = new QueryClient(), close = v
   };
   const host = (open: boolean) => (
     <QueryClientProvider client={client}>
-      <Harness context={context} open={open} close={close} />
+      <Harness context={context} open={open} close={close} {...actions} />
     </QueryClientProvider>
   );
   const view = render(host(true));
@@ -28,7 +56,11 @@ function Harness({
   context,
   open,
   close,
+  onClose,
+  onPairChange,
 }: {
+  onClose?: () => void;
+  onPairChange?: (pair: ReviewContext['pair']) => void;
   context: ReviewContext;
   open: boolean;
   close: () => void;
@@ -40,6 +72,8 @@ function Harness({
         context={context}
         drafts={drafts}
         close={close}
+        onClose={onClose}
+        onPairChange={onPairChange}
         updateDraft={(key, update) =>
           setDrafts((previous) => new Map(previous).set(key, update(previous.get(key))))
         }
@@ -58,11 +92,14 @@ it('returns to its host via Back', () => {
     'fetch',
     vi.fn(async () => Response.json(reviewStatus)),
   );
-  openReview(reviewStatus, new QueryClient(), back);
+  const onClose = vi.fn();
+  openReview(reviewStatus, new QueryClient(), back, { onClose });
   // Act by using the leading navigation command.
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert navigation is delegated to the owning surface.
   expect(back).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 // Retargeting the remote to another host does not reuse an old draft or retry gate.
@@ -382,7 +419,8 @@ it('keeps canonical pair drafts when selecting another target and returning', as
       });
     }),
   );
-  openReview();
+  const onPairChange = vi.fn();
+  openReview(reviewStatus, new QueryClient(), vi.fn(), { onPairChange });
   fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
     target: { value: 'For main' },
   });
@@ -393,6 +431,7 @@ it('keeps canonical pair drafts when selecting another target and returning', as
   await pickTargetBranch('main');
 
   // Assert explicit and inferred selection address the same draft.
+  expect(onPairChange.mock.calls.map(([pair]) => pair.target_branch)).toEqual(['release', 'main']);
   expect(await screen.findByDisplayValue('For main')).toBeVisible();
 });
 

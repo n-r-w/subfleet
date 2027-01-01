@@ -23,6 +23,8 @@ export interface DiffHostNavigation {
   selectDiff(root: string, path: string, scope: DiffOptions): void;
   /** Returns to the preceding inspection surface. */
   onBack?: () => void;
+  /** Return directly to the owning surface. */
+  onClose?: () => void;
   /** Opens this comparison outside the Workbench. */
   onOpenStandalone?: () => void;
   /** Locates the file in the Files panel. */
@@ -79,7 +81,11 @@ export function parseDiffSelection(params: URLSearchParams): DiffSelection | und
 }
 
 /** Builds a link that can revalidate the exact comparison in a new tab. */
-export function buildDiffRoute(target: WorkspaceTarget, selection: DiffSelection) {
+export function buildDiffRoute(
+  target: WorkspaceTarget,
+  selection: DiffSelection,
+  grant?: StandaloneDiffGrant,
+) {
   const { root, path, layer, base, commit, uncommitted, baseDir } = selection;
   const query = new URLSearchParams({ root, diff: path, layer });
   if (base) query.set('base', base);
@@ -92,5 +98,35 @@ export function buildDiffRoute(target: WorkspaceTarget, selection: DiffSelection
     target.kind === 'task'
       ? `/tasks/${encodeURIComponent(target.taskId)}`
       : `/projects/${encodeURIComponent(target.projectKey)}`;
-  return `${owner}/diff?${query}`;
+  if (grant) query.set(grantParameter, grant.token);
+  return `${owner}/diff?${query}${grant ? diffGrantHash(grant) : ''}`;
+}
+
+/** A file drill retains the comparison as its route. */
+interface StandaloneDiffGrant {
+  /** Granted file. */ token: string;
+  /** One-based first line. */ lineStart?: number;
+  /** Inclusive final line. */ lineEnd?: number;
+}
+/** Standalone drill locator. */
+const grantParameter = 'grant';
+
+/** A line fragment can change without changing the granted document. */
+export function diffGrantHash({ lineStart, lineEnd }: StandaloneDiffGrant) {
+  return lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
+}
+
+/** Malformed line fragments do not invalidate an otherwise usable grant. */
+export function parseStandaloneDiffGrant(
+  params: URLSearchParams,
+  hash: string,
+): StandaloneDiffGrant | undefined {
+  const token = params.get(grantParameter);
+  if (!token) return;
+  const lines = /^#L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(hash);
+  return {
+    token,
+    lineStart: lines ? Number(lines[1]) : undefined,
+    lineEnd: lines?.[2] ? Number(lines[2]) : undefined,
+  };
 }
