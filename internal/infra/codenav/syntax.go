@@ -45,6 +45,7 @@ type declaration struct {
 	owner    string            // Declaring receiver type for methods and fields.
 	hint     string            // Explicit or constructed type of a variable.
 	exported []string          // Direct public names, empty for private bindings.
+	mapType  bool              // Direct Go map declaration, whose keys are ordinary expressions.
 	excluded region            // Outer-scope input inside a comprehension.
 }
 
@@ -54,7 +55,7 @@ type document struct {
 	path    string                   // Admitted identity.
 	lang    string                   // Grammar family.
 	pkg     string                   // Go package name.
-	imports map[string]binding       // Local name to imported symbol.
+	imports map[string][]binding     // Imports by local spelling and lexical region.
 	words   []occurrence             // In source order, including declarations.
 	defs    map[string][]declaration // Bindings by local spelling.
 	partial bool                     // Syntax processing hit a work limit.
@@ -70,47 +71,45 @@ func (d *document) at(line, col int) *occurrence {
 	return nil
 }
 
-// bind translates language facts into local aliases without retaining any syntax nodes.
-func (d *document) bind(imports []facts.ImportRef) {
-	for _, ref := range imports {
-		if ref.Kind == factPackage {
-			d.pkg = ref.Name
+// importAt chooses the innermost visible alias, falling back to module imports.
+func (d *document) importAt(name string, offset uint32) (binding, bool) {
+	var best binding
+	found := false
+	for _, b := range d.imports[name] {
+		if b.scope.end != 0 && (offset < b.scope.start || offset >= b.scope.end) {
 			continue
 		}
-		if ref.Kind == factMod {
-			d.imports[ref.Name] = binding{
-				module: ref.Name,
-				member: "",
-			}
-			continue
-		}
-		switch ref.Kind {
-		case factImport, factFromImport, factUse:
-		default:
-			continue
-		}
-		local, b := importedBinding(d.lang, ref)
-		if local != "" && local != blankIdentifier {
-			d.imports[local] = b
+		if !found || b.scope.start >= best.scope.start {
+			best, found = b, true
 		}
 	}
+	return best, found
 }
 
 // explicitPaths requests only direct import candidates, including outside a verified workspace.
 func (d *document) explicitPaths() []string {
 	var paths []string
 	seen := make(map[string]bool)
-	for _, b := range d.imports {
-		if !strings.HasPrefix(b.module, ".") || seen[b.module] {
-			continue
-		}
-		seen[b.module] = true
-		if language(b.module) != "" {
-			paths = append(paths, filepath.Join(filepath.Dir(d.path), b.module))
-		} else if d.lang == javascript {
-			for _, base := range b.scriptBases(d) {
-				for ext := range scriptGrammars() {
-					paths = append(paths, base+ext)
+	for _, bindings := range d.imports {
+		for _, b := range bindings {
+			if !strings.HasPrefix(b.module, ".") {
+				continue
+			}
+			if d.lang == python {
+				paths = append(paths, b.pythonPaths(d)...)
+				continue
+			}
+			if seen[b.module] {
+				continue
+			}
+			seen[b.module] = true
+			if language(b.module) != "" {
+				paths = append(paths, filepath.Join(filepath.Dir(d.path), b.module))
+			} else if d.lang == javascript {
+				for _, base := range b.scriptBases(d) {
+					for ext := range scriptGrammars() {
+						paths = append(paths, base+ext)
+					}
 				}
 			}
 		}
@@ -184,12 +183,12 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 		path:    path,
 		lang:    family(lang),
 		pkg:     "",
-		imports: make(map[string]binding),
+		imports: make(map[string][]binding),
 		words:   nil,
 		defs:    make(map[string][]declaration),
 		partial: tree.ParseRuntime().Truncated,
 	}
-	doc.bind(facts.ExtractImports(tree))
+
 	scan := scanner{
 		exports:     make(map[string][]string),
 		bound:       make(map[scopeName]bool),
@@ -203,6 +202,7 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 	for _, def := range facts.ExtractDefinitionSpans(tree) {
 		scan.definitions[def.NameStartByte] = true
 	}
+	scan.bind(tree.RootNode(), facts.ExtractImports(tree))
 	scan.walk(tree.RootNode(), 0)
 	for local, public := range scan.exports {
 		for i, decl := range doc.defs[local] {
@@ -269,6 +269,43 @@ func (s *scanner) walk(n *ts.Node, depth int) {
 		if child := n.Child(i); child.IsNamed() {
 			s.walk(child, depth+1)
 		}
+	}
+}
+
+// bind translates language facts into local aliases without retaining any syntax nodes.
+func (s *scanner) bind(root *ts.Node, imports []facts.ImportRef) {
+	d := s.doc
+	for _, ref := range imports {
+		if ref.Kind == factPackage {
+			d.pkg = ref.Name
+			continue
+		}
+		if ref.Kind == factMod {
+			d.imports[ref.Name] = []binding{{
+				scope:  region{},
+				module: ref.Name,
+				member: "",
+			}}
+			continue
+		}
+		switch ref.Kind {
+		case factImport, factFromImport, factUse:
+		default:
+			continue
+		}
+		local, b := importedBinding(d.lang, ref)
+		if local == "" || local == blankIdentifier {
+			continue
+		}
+		if d.lang == python {
+			for p := root.NamedDescendantForByteRange(ref.StartByte, ref.StartByte); p != nil; p = p.Parent() {
+				if p.Type(s.lang) == nodeFunctionDefinition {
+					b.scope = s.functionScope(p)
+					break
+				}
+			}
+		}
+		d.imports[local] = append(d.imports[local], b)
 	}
 }
 
@@ -362,7 +399,7 @@ func (s *scanner) declare(n *ts.Node, name string, wordIndex int) {
 		}
 		// Subsequent assignments and reused short-declaration names are writes, not shadows.
 		short := parent.Type(s.lang) == nodeExpressionList && parent.Parent().Type(s.lang) == nodeShortVarDeclaration
-		if s.bound[key] && (parent.Type(s.lang) == nodeAssignment || short) {
+		if s.bound[key] && (parent.Type(s.lang) == nodeAssignment || parent.Type(s.lang) == nodeForStatement || short) {
 			return
 		}
 		if decl.owner == "" {
@@ -422,6 +459,8 @@ func (s *scanner) declares(n *ts.Node) bool {
 		return true
 	case nodeAssignmentPattern, nodeObjectAssignmentPattern, nodeForInClause:
 		return p.NamedChild(0) == n
+	case nodeForInStatement, nodeCatchClause, nodeForStatement:
+		return s.controlBinding(p, n)
 	case nodePairPattern:
 		return p.ChildByFieldName(fieldValue, s.lang) == n
 	case nodeMethodElem:
@@ -442,6 +481,28 @@ func (s *scanner) declares(n *ts.Node) bool {
 	return s.definitions[n.StartByte()]
 }
 
+// controlBinding distinguishes direct loop and catch declarations from assignment targets.
+func (s *scanner) controlBinding(p, n *ts.Node) bool {
+	switch p.Type(s.lang) {
+	case nodeForInStatement:
+		return p.ChildByFieldName(fieldLeft, s.lang) == n && p.ChildByFieldName(fieldKind, s.lang) != nil
+	case nodeCatchClause:
+		return p.ChildByFieldName(nodeParameter, s.lang) == n
+	case nodeForStatement:
+		return s.doc.lang == python && p.ChildByFieldName(fieldLeft, s.lang) == n
+	}
+	return false
+}
+
+// isMapType identifies a direct named Go map without chasing underlying types.
+func (s *scanner) isMapType(parent *ts.Node) bool {
+	if parent.Type(s.lang) != nodeTypeSpec {
+		return false
+	}
+	typ := parent.ChildByFieldName(fieldType, s.lang)
+	return typ != nil && typ.Type(s.lang) == nodeMapType
+}
+
 // binding walks outward from a name, keeping parameters inside the function but its name outside.
 func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 	parent := n.Parent()
@@ -451,6 +512,7 @@ func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 		owner:    "",
 		hint:     s.typeHint(parent),
 		exported: nil,
+		mapType:  s.isMapType(parent),
 		excluded: region{},
 	}
 	if s.doc.lang != javascript {
@@ -485,7 +547,8 @@ func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 				return d
 			}
 		case nodeBlock, nodeStatementBlock, nodeForStatement, nodeIfStatement,
-			nodeExpressionSwitchStatement, nodeTypeSwitchStatement:
+			nodeExpressionSwitchStatement, nodeTypeSwitchStatement, nodeExpressionCase, nodeTypeCase,
+			nodeDefaultCase, nodeForInStatement, nodeCatchClause:
 			if s.doc.lang == python {
 				continue
 			}

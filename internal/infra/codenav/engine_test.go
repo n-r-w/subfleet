@@ -83,6 +83,9 @@ func TestImports(t *testing.T) {
 		{"/w/main.ts", "import {Card} from '../shared'\nCard()", "/shared.ts", "export const Card = 1", 0, 13},
 		{"/w/main.js", "import {Card} from '../widgets'\nCard()", "/widgets/index.jsx", "export const Card = 1", 0, 13},
 		{"/w/main.ts", "import * as ui from '../shared.ts'\nui.Card", "/shared.ts", "export const Card = 1", 4, 13},
+		{"/main.py", "from .ui import Card as C\nC()", "/ui.py", "class Card: pass", 0, 6},
+		{"/w/main.py", "from pkg import ui\nui.Card()", "/w/pkg/ui.py", "class Card: pass", 3, 6},
+		{"/w/main.py", "import pkg.ui\npkg.ui.Card()", "/w/pkg/ui.py", "class Card: pass", 7, 6},
 		{"/w/main.py", "from ui import Card as Tile\nx = Tile", "/w/ui.py", "class Card: pass", 5, 6},
 		{"/w/main.rs", "use crate::ui::Card as Tile;\nfn main(){ Tile(); }", "/w/ui.rs", "pub fn Card() {}", 12, 7},
 		{
@@ -110,6 +113,40 @@ func TestImports(t *testing.T) {
 				line = 1
 			}
 			require.Equal(t, []nav.Location{hit(tc.target, line, tc.start, 4)}, got.Locations)
+		})
+	}
+}
+
+// Direct module qualifiers and function-local imports resolve in both directions.
+func TestScopedImports(t *testing.T) {
+	t.Parallel()
+	const local = "def f():\n from ui import Card as C\n return C()\ndef g():\n from other import Tile as C\n return C()"
+	for _, tc := range []struct {
+		path, source, target, definition string
+		line, col, start, width          int
+	}{
+		{"/w/pkg/a.py", "from . import ui as u\nu.Card()", "/w/pkg/ui.py", "class Card: pass", 1, 2, 6, 4},
+		{"/w/src/a.rs", "use crate::ui as u;\nfn f(){u::Card()}", "/w/src/ui.rs", "pub fn Card(){}", 1, 10, 7, 4},
+		{"/w/a.py", local, "/w/ui.py", "class Card: pass", 2, 8, 6, 1},
+		{"/w/a.py", local, "/w/other.py", "class Tile: pass", 5, 8, 6, 1},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			t.Parallel()
+			// Arrange both modules for the sibling functions.
+			files := map[string]string{"/w/ui.py": "class Card: pass", "/w/other.py": "class Tile: pass"}
+			files[tc.target] = tc.definition
+			q := query(t, tc.path, tc.source, tc.line, tc.col, false, files)
+			// Act on the call.
+			got, err := New().Navigate(t.Context(), q)
+			// Assert the selected module.
+			require.NoError(t, err)
+			require.Equal(t, []nav.Location{hit(tc.target, 0, tc.start, 4)}, got.Locations)
+			// Act on its declaration.
+			files[tc.path] = tc.source
+			got, err = New().Navigate(t.Context(), query(t, tc.target, tc.definition, 0, tc.start, true, files))
+			// Assert only this call uses the declaration.
+			require.NoError(t, err)
+			require.Equal(t, []nav.Location{hit(tc.path, tc.line, tc.col, tc.width)}, got.Locations)
 		})
 	}
 }
@@ -252,6 +289,13 @@ func TestLexicalIdentity(t *testing.T) {
 		refs            []int
 		use, definition int
 	}{
+		{"/w/loop.js", "const x=1; for(const x of xs){console.log(x)}; x", 6, []int{47}, 42, 21},
+		{"/w/assign.js", "let x; for(x of xs){print(x)}", 4, []int{11, 26}, 26, 4},
+		{"/w/catch.ts", "let x=1; try {} catch(x) { console.log(x) }; x", 4, []int{45}, 39, 22},
+		{"/w/loop.py", "for x in items: print(x)", 4, []int{22}, 22, 4},
+		{"/w/case.go", "package p; func f(x int){switch x {case 1: x:=3;_=x; case 2:_=x}}", 43, []int{50}, 62, 18},
+		{"/w/short.go", "package p; func f(x int){switch x {case 1: x:=3;_=x; case 2:x:=4;_=x}}", 43, []int{50}, 67, 60},
+		{"/w/map.go", "package p; type M map[int]int; const K=1; var a=M{K:1}", 37, []int{50}, 50, 37},
 		{"/w/write.go", "package p; func f(){x,e:=g();_=e;y,e:=g();_=e}", 22, []int{31, 35, 44}, 44, 22},
 		{"/w/write.py", "def f(x): print(x); x=x+1; return x", 6, []int{16, 20, 22, 34}, 34, 6},
 		{"/w/pattern.js", "const x=1; const f=({x})=>x; x", 6, []int{29}, 26, 21},
@@ -282,6 +326,19 @@ func TestLexicalIdentity(t *testing.T) {
 			require.Equal(t, []nav.Location{hit(tc.path, 0, tc.definition, 1)}, got.Locations)
 		})
 	}
+}
+
+// A Python loop assigns to an existing parameter in the same function.
+func TestLoopAssignment(t *testing.T) {
+	t.Parallel()
+	// Arrange.
+	const path = "/w/reuse.py"
+	q := query(t, path, "def f(x):\n for x in items: print(x)", 0, 6, true, nil)
+	// Act.
+	got, err := New().Navigate(t.Context(), q)
+	// Assert both the write and read use the parameter.
+	require.NoError(t, err)
+	require.Equal(t, []nav.Location{hit(path, 1, 5, 1), hit(path, 1, 23, 1)}, got.Locations)
 }
 
 // A trailing nested Python function can end at the same byte as its enclosing function.

@@ -80,7 +80,13 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 	}
 	for _, doc := range docs {
 		for _, w := range doc.words {
-			if wanted[w.loc] || (!names[w.name] && !names[doc.imports[w.name].member]) {
+			if !names[w.name] {
+				b, ok := doc.importAt(w.name, w.offset)
+				if !ok || !names[b.member] {
+					continue
+				}
+			}
+			if wanted[w.loc] {
 				continue
 			}
 			if ctx.Err() != nil || idx.remaining < 0 {
@@ -112,24 +118,37 @@ func (idx *index) lookup(doc *document, w occurrence) []symbol {
 	if idx.remaining < 0 {
 		return nil
 	}
+	if w.literalKey {
+		if typ, ok := doc.local(w.qualifier, w.offset); ok && typ.mapType {
+			w.qualifier = ""
+			w.literalKey = false
+		}
+	}
 	if w.qualifier == "" {
 		if d, ok := doc.local(w.name, w.offset); ok {
 			return []symbol{{doc: doc, decl: d}}
 		}
-		if b, ok := doc.imports[w.name]; ok {
+		if b, ok := doc.importAt(w.name, w.offset); ok {
 			return idx.imported(doc, b, b.member)
 		}
 		return idx.member(doc, w)
 	}
-	if b, ok := doc.imports[w.qualifier]; ok {
-		if _, shadow := doc.local(w.qualifier, w.offset); !shadow {
-			if b.member != "" {
-				return idx.importedMethods(doc, b, w.name)
-			}
-			return idx.imported(doc, b, w.name)
-		}
+	b, ok := doc.importAt(w.qualifier, w.offset)
+	if !ok {
+		return idx.member(doc, w)
 	}
-	return idx.member(doc, w)
+	if _, shadow := doc.local(w.qualifier, w.offset); shadow {
+		return idx.member(doc, w)
+	}
+	if b.member == "" {
+		return idx.imported(doc, b, w.name)
+	}
+	// A member import can name a class or a child module.
+	matches := idx.importedMethods(doc, b, w.name)
+	if doc.lang == python || doc.lang == rust {
+		matches = append(matches, idx.imported(doc, b.childModule(), w.name)...)
+	}
+	return matches
 }
 
 // member follows annotations through aliases before attempting a dynamic receiver.
@@ -146,12 +165,12 @@ func (idx *index) member(doc *document, w occurrence) []symbol {
 	if !known && d.hint != "" {
 		hint = d.hint
 		known = true
-		if b, found := doc.imports[hint]; found && b.member != "" {
+		if b, found := doc.importAt(hint, w.offset); found && b.member != "" {
 			return idx.importedMethods(doc, b, w.name)
 		}
 	}
 	if prefix, typ, qualified := strings.Cut(hint, "."); qualified {
-		if b, found := doc.imports[prefix]; found {
+		if b, found := doc.importAt(prefix, w.offset); found {
 			return idx.methods(doc, w.name, typ, b, true)
 		}
 	}

@@ -11,6 +11,12 @@ const (
 	nodeRestPattern                        = "rest_pattern"
 	nodeLambdaParameters                   = "lambda_parameters"
 	nodeClosureParameters                  = "closure_parameters"
+	nodeForInStatement                     = "for_in_statement"
+	nodeCatchClause                        = "catch_clause"
+	nodeExpressionCase                     = "expression_case"
+	nodeTypeCase                           = "type_case"
+	nodeDefaultCase                        = "default_case"
+	nodeMapType                            = "map_type"
 	nodeForInClause                        = "for_in_clause"
 	nodeListComprehension                  = "list_comprehension"
 	nodeSetComprehension                   = "set_comprehension"
@@ -96,6 +102,8 @@ const (
 
 // Tree-sitter child fields.
 const (
+	fieldLeft        = "left"
+	fieldKind        = "kind"
 	fieldAlias       = "alias"
 	fieldBody        = "body"
 	fieldConstructor = "constructor"
