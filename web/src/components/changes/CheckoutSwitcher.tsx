@@ -4,10 +4,12 @@ import { useId, useRef, useState } from 'react';
 import type { TaskCheckouts } from '../../api/types';
 import type { TaskSelection } from '../../state/useReview';
 import { abbreviateHomePath, detachedCheckoutLabel, formatCount } from '../../utils/format';
+import { checkoutPathLabel } from '../ui/checkoutPathLabel';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
 import { pickerAlign, usePopupHeight } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
+import { selectedWorkspace } from './useTaskCheckouts';
 
 /** Minimum active subagent checkout count that enables inline popover filtering. */
 const FILTER_THRESHOLD = 5;
@@ -31,7 +33,9 @@ function matchesQuery(query: string, ...fields: (string | undefined)[]) {
 /** Derives shared display fields for one subagent workspace row and its filter matcher. */
 function workspaceDisplay(space: ReviewWorkspace, homePath?: string) {
   const path = space.root ?? space.physical_cwd;
-  const abbreviatedPath = path ? abbreviateHomePath(path, homePath) : UNKNOWN_DIRECTORY_LABEL;
+  const abbreviatedPath = path
+    ? checkoutPathLabel(abbreviateHomePath(path, homePath))
+    : UNKNOWN_DIRECTORY_LABEL;
   const primaryBranch = space.branch ?? (space.problem ? undefined : detachedCheckoutLabel);
   return { path, abbreviatedPath, primaryBranch };
 }
@@ -76,14 +80,13 @@ export function RemovedCheckoutsDisclosure({
         {workspaces.length > 1 && <span className="sf-count">{workspaces.length}</span>}
       </DisclosureSummary>
       {workspaces.map((space, index) => {
-        const path = space.root ?? space.physical_cwd;
-        const abbreviatedPath = path ? abbreviateHomePath(path, homePath) : UNKNOWN_DIRECTORY_LABEL;
+        const { path, abbreviatedPath } = workspaceDisplay(space, homePath);
         const count = space.session_ids?.length ?? 0;
         return (
           <div key={space.session_ids?.[0] ?? path ?? index} className="sf-removed-worktrees-row">
             <EntityIcon kind="worktree" size={12} className="sf-removed-worktrees-icon" />
-            <code className="sf-removed-worktrees-path" title={path}>
-              {abbreviatedPath}
+            <code className="sf-removed-worktrees-path" dir="rtl" title={path}>
+              <bdi dir="ltr">{abbreviatedPath}</bdi>
             </code>
             {count > 1 && (
               <span
@@ -140,16 +143,16 @@ export function CheckoutSwitcher({
       workspaceDisplay(row, homePath).abbreviatedPath,
     );
   }
+  const current = selectedWorkspace(
+    { root, activeWorkspaces, removedWorkspaces },
+    session,
+    worktreePath,
+  );
   function row(space: ReviewWorkspace) {
     const { path, primaryBranch, abbreviatedPath } = workspaceDisplay(space, homePath);
     const ids = space.session_ids ?? [];
     const chat = space === root;
-    const selected = chat
-      ? !alternate
-      : !!(
-          (session && ids.includes(session)) ||
-          (worktreePath && space.worktree_path === worktreePath)
-        );
+    const selected = current === space;
     function choose() {
       closePopover(selected);
       if (selected) return;
@@ -176,14 +179,18 @@ export function CheckoutSwitcher({
               kind={(space.is_main ?? (chat && !linkedRoot)) ? 'project' : 'worktree'}
               size={14}
             />
-            <span className="sf-checkout-switcher-name" title={primaryBranch}>
-              {primaryBranch ?? abbreviatedPath}
+            <span
+              className="sf-checkout-switcher-name"
+              title={primaryBranch ?? path}
+              dir={primaryBranch ? undefined : 'rtl'}
+            >
+              {primaryBranch ?? <bdi dir="ltr">{abbreviatedPath}</bdi>}
             </span>
             {ids.length > 1 && <span className="sf-checkout-switcher-sessions">×{ids.length}</span>}
           </span>
           {primaryBranch && (
-            <span className="sf-checkout-switcher-sub" title={path}>
-              {abbreviatedPath}
+            <span className="sf-checkout-switcher-sub" dir="rtl" title={path}>
+              <bdi dir="ltr">{abbreviatedPath}</bdi>
             </span>
           )}
           {space.problem && <span className="sf-checkout-switcher-err">{space.problem.error}</span>}

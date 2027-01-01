@@ -5,7 +5,12 @@ import { CompressOutlined, ExpandOutlined, PlusOutlined } from '@ant-design/icon
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { closeWebTerminal, createWebTerminal, listWebTerminals } from '../../api/client';
+import {
+  closeWebTerminal,
+  createWebTerminal,
+  listWebTerminals,
+  TerminalApiError,
+} from '../../api/client';
 import {
   type WebTerminalListResponse,
   type WebTerminalSession,
@@ -14,6 +19,7 @@ import {
 } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
 import { abbreviateHomePath } from '../../utils/format';
+import { CheckoutDiagnostic, checkoutMessage } from '../ui/CheckoutDiagnostic';
 import { ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { focusWidthLabels, IconButton } from '../ui/ViewHeader';
 import { defaultGrid, type TerminalGrid, TerminalViewport } from './TerminalViewport';
@@ -202,7 +208,15 @@ function ScopedTerminalPane({
     await client.invalidateQueries(terminalLists);
   }
 
-  const diagnostics = new Set([data?.launch_error?.error, mutation.error?.message].filter(Boolean));
+  const code = query.error instanceof TerminalApiError ? query.error.code : undefined;
+  const launch = query.isError ? undefined : data?.launch_error;
+  const diagnostics = new Map<string, string | undefined>();
+  if (mutation.error)
+    diagnostics.set(
+      mutation.error.message,
+      mutation.error instanceof TerminalApiError ? mutation.error.code : undefined,
+    );
+  if (launch) diagnostics.set(launch.error, launch.code);
   return (
     <div className="sf-terminal-pane">
       {(sessions.length > 0 || focusExpanded) && (
@@ -239,16 +253,30 @@ function ScopedTerminalPane({
           {abbreviateHomePath(scope, homePath)}
         </code>
       )}
-      {query.isError && <strong>{labels.unavailable}</strong>}
-      <ReadIssue query={query} label={query.error?.message} />
+      {query.isError && (
+        <div className="sf-terminal-alert sf-terminal-unavailable">
+          <strong>{labels.unavailable}</strong>
+          <ReadIssue
+            query={query}
+            label={query.error.message}
+            diagnostic={
+              checkoutMessage(code) ? (
+                <div role="alert">
+                  <CheckoutDiagnostic code={code} message={query.error.message} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
       {diagnostics.size > 0 && (
         <div className={active ? 'sf-terminal-status' : 'sf-terminal-state sf-terminal-failure'}>
           <div className="sf-terminal-alert" role="alert">
             {!query.isError && (!active || data?.launch_error) && (
               <strong>{labels.unavailable}</strong>
             )}
-            {[...diagnostics].map((diagnostic) => (
-              <span key={diagnostic}>{diagnostic}</span>
+            {[...diagnostics].map(([message, code]) => (
+              <CheckoutDiagnostic key={message} code={code} message={message} />
             ))}
           </div>
 
@@ -281,7 +309,7 @@ function ScopedTerminalPane({
           </Button>
         </div>
       ) : (
-        !diagnostics.size && <ChunkLoading />
+        !query.isError && !diagnostics.size && <ChunkLoading />
       )}
     </div>
   );

@@ -143,6 +143,7 @@ function CheckoutRow({
               size="small"
               type="text"
               className="sf-inline-action"
+              aria-label={`${labels.import} ${branch}`}
               disabled={importing}
               onClick={onImport}
             >

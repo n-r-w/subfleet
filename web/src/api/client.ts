@@ -119,11 +119,27 @@ const tasksUrl = `${webUrl}/tasks`;
 /** Collection URL for the operator's work-stage catalog. */
 const workStagesUrl = `${webUrl}/work-stages`;
 
+/** Terminal list and creation failures include a checkout-specific reason. */
+export class TerminalApiError extends ApiError {
+  constructor(status: number, detail: ParsedError) {
+    super(status, detail.error);
+    this.code = detail.code;
+  }
+  /** Machine-readable terminal diagnostic. */
+  readonly code?: string;
+}
+
+/** Preserve structured errors for checkout recovery. */
+function terminalError(status: number, detail: ParsedError) {
+  return new TerminalApiError(status, detail);
+}
+
 /** Lists terminals at the checkout resolved by the daemon. */
 export function listWebTerminals(target: WorkspaceTarget, signal?: AbortSignal) {
   return requestJson<WebTerminalListResponse>(
     `${workspaceUrl(target)}/terminals${queryString(workspaceCheckoutParams(target))}`,
     { signal },
+    terminalError,
   );
 }
 
@@ -135,10 +151,14 @@ export function createWebTerminal(
 ) {
   const body: WebTerminalCreateRequest | components['schemas']['WebProjectTerminalCreateRequest'] =
     { ...grid, ...workspaceCheckoutParams(target) };
-  return requestJson<WebTerminalSession>(`${workspaceUrl(target)}/terminals`, {
-    ...jsonBody(body),
-    signal,
-  });
+  return requestJson<WebTerminalSession>(
+    `${workspaceUrl(target)}/terminals`,
+    {
+      ...jsonBody(body),
+      signal,
+    },
+    terminalError,
+  );
 }
 
 /** Removes a terminal and stops its shell, if still running. */

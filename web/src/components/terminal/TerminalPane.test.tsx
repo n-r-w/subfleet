@@ -271,13 +271,19 @@ it('closes the last shell while listing is unavailable', async () => {
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     init?.method === 'DELETE'
       ? normal(input, init)
-      : Promise.resolve(Response.json({ error: 'Directory disappeared' }, { status: 422 })),
+      : Promise.resolve(
+          Response.json(
+            { code: 'missing_directory', error: 'Directory disappeared' },
+            { status: 422 },
+          ),
+        ),
   );
   // Act
   await client.invalidateQueries({ queryKey: ['webTerminals'] });
   // Assert
   expect(await screen.findByText('Terminal unavailable')).toBeVisible();
-  expect(screen.getByText('Directory disappeared')).toBeVisible();
+  expect(screen.getByText('Working directory not found')).toBeVisible();
+  expect(screen.getByText('Directory disappeared')).not.toBeVisible();
   expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
   fireEvent.click(close);
   await waitFor(() => expect(close).not.toBeInTheDocument());
@@ -297,6 +303,8 @@ it.each([false, true])(
 
     // Assert the inline error and that a retained tab can still be closed.
     const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Working directory not found');
+    expect(screen.getByText(/Checkout was removed/)).not.toBeVisible();
     expect(alert).toHaveTextContent('Checkout was removed');
     expect(alert).toHaveTextContent('No such file or directory');
     expect(post).not.toHaveBeenCalled();

@@ -4,7 +4,7 @@ import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { ChangesRefresh } from './ChangesRefresh';
 import { RemovedCheckoutsDisclosure, type ReviewWorkspace } from './CheckoutSwitcher';
 import { restrictedPathsNotice } from './changeFiles';
-import { isNotRepository, notRepositoryLabel, Problem } from './checkoutView';
+import { isCheckoutUnavailable, Problem } from './checkoutView';
 import { GitErrorNotice } from './GitErrorNotice';
 import type { useReviewStatus } from './reviewPair';
 import type { CheckoutProps } from './useCheckout';
@@ -71,8 +71,7 @@ export function CheckoutIdentity({
           <ChangesRefresh checkout={checkout} hosted={hosted} onRefresh={onRefresh} />
         </div>
         {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
-        {isNotRepository(error) && <div className="sf-changes-empty">{notRepositoryLabel}</div>}
-        {checkout.removed && error && <Problem error={error} />}
+        {error && (checkout.removed || isCheckoutUnavailable(error)) && <Problem error={error} />}
         {initial && dismissedInitial !== initial && (
           <GitErrorNotice
             title={initialGitErrorTitle}

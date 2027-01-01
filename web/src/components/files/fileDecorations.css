@@ -59,6 +59,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A lazy folder can discover checkout loss before the root listing refreshes. */
+.sf-files:has(.sf-files-scroll .sf-files-checkout-error) > .sf-files-coverage {
+  display: none;
+}
+
 .sf-files-coverage-summary {
   display: flex;
   align-items: center;

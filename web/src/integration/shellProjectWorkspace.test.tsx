@@ -101,7 +101,7 @@ describe('Project Workspace in the Workbench', () => {
     const group = within(await center().findByRole('region', { name: 'Unregistered worktrees' }));
     expect(group.getAllByRole('button', { name: /Copy path/ })).toHaveLength(3);
     expect(group.queryByRole('button', { name: /Remove|Forget/ })).toBeNull();
-    fireEvent.click(group.getByRole('button', { name: 'Import' }));
+    fireEvent.click(group.getByRole('button', { name: 'Import outside' }));
     // Assert
     await waitFor(() => expect(location.search).toContain('checkout=ext'));
     expect(center().getByRole('button', { name: /outside.*External/ })).toHaveAttribute(
@@ -155,7 +155,7 @@ describe('Project Workspace in the Workbench', () => {
           });
       });
       browse(`${route}?worktree_path=${linked.path}`, { browser: true });
-      const button = await center().findByRole('button', { name: 'Import' });
+      const button = await center().findByRole('button', { name: `Import ${linked.branch}` });
       const header = within(
         center().getByRole('heading', { name: repo.name }).closest('header') as HTMLElement,
       );
@@ -307,7 +307,7 @@ describe('Project Workspace in the Workbench', () => {
         }
       });
       browse(`${route}?worktree_path=${path}`, { browser: true });
-      await center().findByRole('button', { name: 'Import' });
+      await center().findByRole('button', { name: 'Import outside' });
       const stream = StubEventSource.instances.at(-1);
       await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'paths' }));
       const row = () =>
@@ -337,7 +337,9 @@ describe('Project Workspace in the Workbench', () => {
       expect(
         calls.mock.calls.some(([url]) => String(url).includes('checkout-status?worktree_path=')),
       ).toBe(true);
-      await waitFor(() => expect(center().queryByRole('button', { name: 'Import' })).toBeNull());
+      await waitFor(() =>
+        expect(center().queryByRole('button', { name: 'Import outside' })).toBeNull(),
+      );
       expect(new URLSearchParams(location.search).get('worktree_path')).toBe(path);
     },
   );

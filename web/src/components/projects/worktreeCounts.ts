@@ -1,8 +1,8 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import type { ProjectWorktrees, Worktree } from '../../api/types';
 import { getProjectWorktrees } from '../../api/workspace';
 import { useMonitorInterest } from '../../state/useLiveWorkspace';
+import { useMonitorRead } from '../../state/useMonitorRead';
 
 /** Live linked checkout without a registration ID. */
 export type Unregistered = NonNullable<ProjectWorktrees['unregistered_worktrees']>[number];
@@ -46,9 +46,6 @@ export function useProjectCounts(key: string, enabled: boolean, isGit: boolean) 
   const { tick } = useMonitorInterest(
     enabled && isGit ? { kind: 'worktrees', project_key: key } : undefined,
   );
-  const { refetch } = counts;
-  useEffect(() => {
-    if (enabled && tick) void refetch({ cancelRefetch: false });
-  }, [enabled, tick, refetch]);
+  useMonitorRead(key, tick, counts.fetchStatus, counts.refetch, enabled && isGit);
   return counts;
 }

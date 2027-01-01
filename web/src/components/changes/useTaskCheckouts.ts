@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { fetchTaskCheckouts } from '../../api/client';
 import type { TaskCheckouts } from '../../api/types';
 import { useMonitorInterest } from '../../state/useLiveWorkspace';
+import { useMonitorRead } from '../../state/useMonitorRead';
 /** Find the exact selected member or path, including a removed delegated checkout. */
 export function selectedWorkspace(
   roster: {
@@ -17,7 +18,8 @@ export function selectedWorkspace(
     return [...roster.activeWorkspaces, ...roster.removedWorkspaces].find((row) =>
       row.session_ids?.includes(member),
     );
-  if (path) return roster.activeWorkspaces.find((row) => row.worktree_path === path);
+  if (path)
+    return roster.activeWorkspaces.find((row) => row.worktree_path === path || row.root === path);
   return roster.root;
 }
 
@@ -50,9 +52,7 @@ export function useTaskCheckouts(
   useEffect(() => {
     if (enabled && !settled && !isFetching && attempted.current !== signature) void refetch();
   }, [enabled, settled, isFetching, signature, refetch]);
-  useEffect(() => {
-    if (enabled && tick) void refetch({ cancelRefetch: false });
-  }, [enabled, tick, refetch]);
+  useMonitorRead(taskId ?? '', tick, query.fetchStatus, refetch, enabled && !!taskId);
   const [root, ...alternates] = data?.roster.workspaces ?? [];
   const activeWorkspaces = alternates.filter((row) => row.problem?.code !== 'missing_directory');
   const removedWorkspaces = alternates.filter((row) => row.problem?.code === 'missing_directory');

@@ -98,11 +98,18 @@ export function worktreeOverview(
       ? { ...tree, status: scan.status }
       : tree;
   }
+  const paths = roster.unregistered_worktrees?.map(merge);
+  // Membership and retained Git status can fail independently, but share one retry.
+  const errors = new Set<string>();
+  if (roster.unregistered_error) errors.add(roster.unregistered_error);
+  if (status?.unregistered_error && paths?.some((tree) => tree.status))
+    errors.add(status.unregistered_error);
   return {
     ...roster,
+    unregistered_error: [...errors].join(' · ') || undefined,
     main_checkout: merge(roster.main_checkout),
     worktrees: roster.worktrees.map(merge),
-    unregistered_worktrees: roster.unregistered_worktrees?.map(merge),
+    unregistered_worktrees: paths,
   };
 }
 

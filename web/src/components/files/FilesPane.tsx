@@ -167,6 +167,22 @@ export function FilesPane({
         ],
       };
   const owner = monitorOwner(target);
+  const coverage = (
+    <CoverageNotice
+      refresh={refreshVisible}
+      matches={(interest) =>
+        interest.task_id === owner.task_id &&
+        interest.project_key === owner.project_key &&
+        (project
+          ? interest.scope !== 'host' &&
+            interest.worktree_id === owner.worktree_id &&
+            interest.worktree_path === owner.worktree_path &&
+            interest.session_id === owner.session_id
+          : interest.scope === 'host') &&
+        (interest.kind === 'listing' || interest.kind === 'search' || interest.kind === 'git')
+      }
+    />
+  );
   return (
     <div className="sf-files">
       <div className="sf-files-toolbar">
@@ -205,22 +221,10 @@ export function FilesPane({
           </Dropdown>
         </div>
       </div>
-      <CoverageNotice
-        refresh={refreshVisible}
-        matches={(interest) =>
-          interest.task_id === owner.task_id &&
-          interest.project_key === owner.project_key &&
-          (project
-            ? interest.scope !== 'host' &&
-              interest.worktree_id === owner.worktree_id &&
-              interest.worktree_path === owner.worktree_path &&
-              interest.session_id === owner.session_id
-            : interest.scope === 'host') &&
-          (interest.kind === 'listing' || interest.kind === 'search' || interest.kind === 'git')
-        }
-      />
+      {!project && coverage}
       {project ? (
         <ProjectTree
+          coverage={coverage}
           target={target}
           exposed={exposed}
           git={git}

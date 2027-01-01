@@ -291,6 +291,82 @@ describe('Live Workbench Files', () => {
     },
   );
 
+  // Checkout recovery replaces a redundant coverage warning.
+  it('shows only checkout recovery when the watched directory is gone', async () => {
+    // Arrange
+    let demand: MonitorDemand | undefined;
+    openWorkbench({
+      missing: true,
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body));
+          return Response.json({ revision: demand?.revision }, { status: 202 });
+        }
+      },
+    });
+    await row('Switch to File system');
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'missing' }));
+    const key = () => demand?.interests.find((i) => i.kind === 'listing')?.key;
+    await waitFor(() => expect(key()).toBeTruthy());
+    // Act
+    await act(async () =>
+      stream?.emitEvent('monitor_update', {
+        revision: demand?.revision,
+        items: [{ key: key(), state: 'unavailable', reason: 'target_unavailable' }],
+      }),
+    );
+    // Assert
+    expect(inspector().queryByText('Live updates unavailable')).toBeNull();
+    expect(inspector().getByRole('alert')).toBeVisible();
+  });
+
+  // Inventory hints received before the first roster settles must reveal new checkouts.
+  it('coalesces worktree hints into one trailing roster read', async () => {
+    // Arrange
+    let demand: MonitorDemand | undefined;
+    let reads = 0;
+    let settle!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      settle = resolve;
+    });
+    const main = { physical_cwd: '/main', branch: 'main' };
+    openWorkbench({
+      override: (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body));
+          return Response.json({ revision: demand?.revision }, { status: 202 });
+        }
+        if (url.pathname.endsWith('/checkouts'))
+          return ++reads === 1
+            ? pending
+            : Response.json({
+                workspaces: [
+                  main,
+                  { worktree_path: '/linked', physical_cwd: '/linked', branch: 'topic' },
+                ],
+              });
+      },
+    });
+    await row('src');
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'inventory' }));
+    const key = () => demand?.interests.find((i) => i.kind === 'worktrees')?.key;
+    await waitFor(() => expect(key()).toBeTruthy());
+    // Act
+    for (let i = 0; i < 2; i++)
+      await act(async () =>
+        stream?.emitEvent('monitor_update', {
+          revision: demand?.revision,
+          items: [{ key: key(), state: 'ready', dirty: true }],
+        }),
+      );
+    settle(Response.json({ workspaces: [main] }));
+    // Assert
+    await inspector().findByRole('button', { name: 'Switch checkout (1)' });
+    expect(reads).toBe(2);
+  });
+
   // HEAD changes refresh only the roster, while directory loss and recovery revalidate Files.
   it('reconciles path checkout coverage independently of file content hints', async () => {
     // Arrange
@@ -308,7 +384,9 @@ describe('Live Workbench Files', () => {
           return Response.json({
             workspaces: [
               { physical_cwd: '/main', branch: 'main' },
-              { physical_cwd: '/linked', worktree_path: '/linked', branch },
+              branch === 'updated'
+                ? { physical_cwd: '/linked/sub', root: '/linked', session_ids: ['member'], branch }
+                : { physical_cwd: '/linked', worktree_path: '/linked', branch },
             ],
           });
         if (
@@ -343,6 +421,11 @@ describe('Live Workbench Files', () => {
     await emit('ready', true);
     // Assert
     await inspector().findByText('updated');
+    fireEvent.click(inspector().getByRole('button', { name: /Switch checkout/ }));
+    const picker = within(await screen.findByRole('dialog', { name: 'Switch checkout' }));
+    expect(picker.getByRole('button', { name: /updated/, current: true })).toHaveTextContent(
+      '/linked',
+    );
     expect(treeReads).toBe(before);
     await emit('unavailable');
     await waitFor(() => expect(treeReads).toBe(before + 1));

@@ -579,6 +579,8 @@ describe('Workbench Files', () => {
     // Act on the branch error's direct mode switch.
     fireEvent.click(await row('src'));
     const recovery = await row('Switch to File system');
+    expect(inspector().getByText('Working directory not found')).toBeVisible();
+    expect(inspector().getByText('Checkout removed')).not.toBeVisible();
     expect(inspector().queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(recovery);
     // Assert Host is available and the original chat draft is intact.

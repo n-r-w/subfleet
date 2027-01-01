@@ -724,7 +724,7 @@ it.each([true, false])(
     if (cached) settings.client.setQueryData(key, worktrees());
     try {
       // Act
-      fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Import outside' }));
       // Assert
       expect(await screen.findByRole('button', { name: 'Forget outside' })).toBeVisible();
       expect(settings.client.getQueryData(['worktreeCounts', 'p', 'all'])).toMatchObject({
@@ -761,17 +761,32 @@ it('retains the last scanned path status during partial failure and clears on em
     };
     return Response.json({
       ...worktrees(),
-      unregistered_worktrees: phase === 'ready' ? [tree] : [],
-      unregistered_error: phase === 'failed' ? 'Discovery failed' : undefined,
+      unregistered_worktrees: phase === 'ready' || (phase === 'partial' && !full) ? [tree] : [],
+      unregistered_error:
+        phase === 'failed' && !full
+          ? 'Counts failed'
+          : full && phase !== 'ready'
+            ? 'Discovery failed'
+            : undefined,
     });
   });
   try {
     await screen.findByText('4 modified');
     // Act
+    phase = 'partial';
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh worktrees' }));
+    // Assert the full scan alone can mark retained status stale.
+    await screen.findByText(/Discovery failed/);
+    expect(screen.getByText('4 modified')).toBeVisible();
+    // Act and assert recovery without membership changes.
+    phase = 'ready';
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Discovery failed/)).toBeNull());
     phase = 'failed';
     fireEvent.click(screen.getByRole('button', { name: 'Refresh worktrees' }));
     // Assert
     await screen.findByText(/Discovery failed/);
+    expect(screen.getByText(/Counts failed/)).toBeVisible();
     expect(screen.getByText(/Out of date/)).toBeVisible();
     expect(screen.getByText('4 modified')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy path for main' })).toBeVisible();

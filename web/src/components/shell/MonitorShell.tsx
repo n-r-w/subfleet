@@ -431,12 +431,11 @@ function WorkbenchShell({
     !!id &&
     (checkoutSurfaceVisible ||
       (!!sessionId && !route.explicitSelection && (!!route.inspection || terminalExpanded)));
-  const roster = useTaskCheckouts(
-    id,
-    snapshot?.sessions.map((s) => s.id) ?? [],
-    needsRoster,
-    needsRoster,
-  );
+  const members = snapshot?.sessions.map((s) => s.id) ?? [];
+  // A direct Detail visit can precede the task update announcing this member.
+  if (sessionId && !route.explicitSelection && !members.includes(sessionId))
+    members.push(sessionId);
+  const roster = useTaskCheckouts(id, members, needsRoster, needsRoster);
   const selection = useDetailCheckout(id, sessionId, route.explicitSelection, roster);
   const member = selection?.kind === 'session' ? selection.sessionId : undefined;
   const pathSelection = selection?.kind === 'path' ? selection.worktreePath : undefined;

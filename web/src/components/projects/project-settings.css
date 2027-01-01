@@ -151,7 +151,7 @@
   color: var(--sf-text-muted);
 }
 .sf-checkout-action-spacer {
-  width: 26px;
+  flex: 0 0 var(--sf-icon-btn-size, 26px);
 }
 .sf-checkout-row[data-selected="true"] {
   border-inline-start-color: var(--sf-accent);
@@ -244,10 +244,13 @@
     padding: 8px;
   }
   .sf-project-content .sf-project-toolbar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+  }
+  .sf-project-content .sf-project-toolbar > .sf-icon-btn {
+    flex: none;
   }
   .sf-project-content .sf-project-toolbar .ant-input-affix-wrapper {
     max-width: none;
-    flex-basis: 100%;
+    flex: 1 1 0;
   }
 }

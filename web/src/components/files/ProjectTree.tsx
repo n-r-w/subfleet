@@ -1,4 +1,5 @@
 import { Button } from 'antd';
+import type { ReactNode } from 'react';
 import {
   FileBrowserApiError,
   fetchWorkspaceFileTree,
@@ -9,6 +10,7 @@ import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import type { ProjectFilesState } from '../../state/useFileBrowser';
 import { monitorOwner, useMonitorInterest } from '../../state/useLiveWorkspace';
 import { treeDepthStyle } from '../ui/ActionRow';
+import { CheckoutDiagnostic, checkoutMessage, noWorkingDirectory } from '../ui/CheckoutDiagnostic';
 import { ReadIssue } from '../ui/ReadIssue';
 import { DecorationNotice } from './CoverageNotice';
 import {
@@ -33,29 +35,33 @@ const labels = {
   search: 'Search project files',
   region: 'Project files',
   switchMode: 'Switch to File system',
-  unavailable: 'This chat has no registered working directory.',
   truncated: 'Showing part of this folder',
 };
-const unavailableCodes = new Set(['no_working_directory', 'missing_directory', 'stale_checkout']);
 
 /** Identifies checkout-wide failures, distinct from a missing or unreadable child folder. */
 function checkoutUnavailable(error: unknown): error is FileBrowserApiError {
-  return error instanceof FileBrowserApiError && !!error.code && unavailableCodes.has(error.code);
+  return error instanceof FileBrowserApiError && !!checkoutMessage(error.code);
 }
 
 /** Offers the same recovery at the root and on lazy expansion. */
 function UnavailableCheckout({ error, onSwitch }: { error: Error; onSwitch: () => void }) {
   return (
-    <ListingError error={error}>
-      <Button size="small" type="primary" onClick={onSwitch}>
+    <div className="sf-files-notice sf-files-checkout-error" role="alert">
+      <CheckoutDiagnostic
+        code={error instanceof FileBrowserApiError ? error.code : undefined}
+        message={error.message}
+      />
+      <Button size="small" type="default" onClick={onSwitch}>
         {labels.switchMode}
       </Button>
-    </ListingError>
+    </div>
   );
 }
 
 /** Verified workspace context supplied to all Project rows. */
 interface ProjectProps {
+  /** Live recovery is redundant while the checkout itself is unavailable. */
+  coverage: ReactNode;
   /** Owner and checkout whose files are browsed. */
   target: WorkspaceTarget;
   /** Whether the verified Files owner has Git checkout controls. */
@@ -294,7 +300,7 @@ export function ProjectTree(project: ProjectProps) {
   const blocked = [root.error, input ? search.error : null].find(checkoutUnavailable);
   if (!canBrowseProjectFiles(target, registeredBase) || blocked)
     return (
-      <UnavailableCheckout error={blocked ?? new Error(labels.unavailable)} onSwitch={onSwitch} />
+      <UnavailableCheckout error={blocked ?? new Error(noWorkingDirectory)} onSwitch={onSwitch} />
     );
   const directory = root.data?.root_path ?? registeredBase;
   if (!directory)
@@ -309,6 +315,7 @@ export function ProjectTree(project: ProjectProps) {
   const folderName = directory.split('/').filter(Boolean).at(-1) ?? directory;
   return (
     <>
+      {project.coverage}
       <div className="sf-files-root">
         <FileRow
           entry={{ kind: 'dir', name: folderName, path: '', abs_path: directory }}

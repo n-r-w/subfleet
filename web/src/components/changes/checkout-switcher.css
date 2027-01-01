@@ -40,8 +40,8 @@
   height: 26px;
   padding: 0 7px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--sf-checkout-wt) 42%, var(--sf-border));
-  background: color-mix(in srgb, var(--sf-checkout-wt) 11%, transparent);
+  border: 1px solid var(--sf-border);
+  background: transparent;
   color: var(--sf-text);
   font-family: inherit;
   font-size: 12px;
@@ -55,8 +55,7 @@
 }
 
 .sf-checkout-switcher-trigger:hover {
-  background: color-mix(in srgb, var(--sf-checkout-wt) 19%, transparent);
-  border-color: color-mix(in srgb, var(--sf-checkout-wt) 65%, var(--sf-border));
+  background: var(--sf-surface-hover);
 }
 
 .sf-checkout-switcher-trigger[aria-expanded="true"],

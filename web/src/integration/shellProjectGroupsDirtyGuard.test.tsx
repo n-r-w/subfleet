@@ -940,7 +940,7 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
     const { router } = mountGuardedShell(
       `/projects/${workProject.key}?worktree_path=${path}&panel=files`,
     );
-    const button = await screen.findByRole('button', { name: 'Import' });
+    const button = await screen.findByRole('button', { name: 'Import outside' });
     // Act
     fireEvent.click(button);
     const { textbox } = await openDirtyBrowserFile('keep-this-edit');

@@ -76,18 +76,58 @@ function reviewComparisonFixture() {
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
 
+  // A disappeared path invalidates the previously usable Changes snapshot.
+  it('explains a missing checkout in Changes and retries in place', async () => {
+    // Arrange
+    let missing = false;
+    const normal = reviewComparisonFixture();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/checkouts'))
+        return Response.json({
+          workspaces: [
+            { physical_cwd: '/main', branch: 'main' },
+            ...(missing
+              ? []
+              : [{ physical_cwd: '/linked', worktree_path: '/linked', branch: 'feat' }]),
+          ],
+        });
+      if (url.pathname.endsWith('/changes') && missing)
+        return Response.json(
+          { code: 'missing_directory', error: 'lstat /linked' },
+          { status: 422 },
+        );
+      return normal(input);
+    });
+    browse('/tasks/orch-alpha?panel=changes&worktree_path=/linked');
+    const pane = within(await screen.findByRole('complementary', { name: 'Inspector' }));
+    await pane.findByRole('button', { name: /local.png/ });
+    // Act
+    await waitFor(() =>
+      expect(pane.getByLabelText('Refresh changes')).toHaveAttribute('aria-busy', 'false'),
+    );
+    missing = true;
+    fireEvent.click(pane.getByLabelText('Refresh changes'));
+    // Assert
+    expect(await pane.findByRole('alert')).toHaveTextContent('Directory not found');
+    expect(pane.queryByRole('button', { name: /local.png/ })).toBeNull();
+    missing = false;
+    fireEvent.click(pane.getByLabelText('Refresh changes'));
+    await pane.findByRole('button', { name: /local.png/ });
+  });
+
   // Reviews the selected checkout while retaining navigation back to the chat checkout.
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
     // Arrange server-deduplicated checkouts, including one unavailable checkout.
     localStorage.clear();
-    const root = '/other tree';
+    const root = '/tmp/worktrees/other tree';
     const writeText = stubClipboard();
     let joined = false;
     let branch: string | undefined = 'fix/tax';
     const workspaces = [
       { physical_cwd: '/main', root: '/main', branch: 'trunk', is_main: true },
       {
-        physical_cwd: '/gone',
+        physical_cwd: '/tmp/worktrees/gone',
         session_ids: ['sf-old'],
         problem: { code: 'missing_directory', error: 'Directory vanished' },
       },
@@ -184,13 +224,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(switcherDialog).getAllByRole('button', { name: /other tree/ })).toHaveLength(1);
     expect(within(switcherDialog).getByText('×2')).toBeVisible();
     expect(within(switcherDialog).getByText('Permission denied')).toBeVisible();
-    const removed = within(switcherDialog).getByText('/gone');
+    expect(within(switcherDialog).getByTitle(root)).toHaveTextContent('…/worktrees/other tree');
+    const removed = within(switcherDialog).getByTitle('/tmp/worktrees/gone');
     expect(removed).not.toBeVisible();
     const summary = within(switcherDialog).getByText('Removed subagent checkouts');
     expect(summary.querySelector('svg[aria-hidden="true"][width="12"][height="12"]')).toBeVisible();
     fireEvent.click(summary);
     expect(removed).toBeVisible();
-    expect(removed).toHaveTextContent(/^\/gone$/);
+    expect(removed).toHaveTextContent('…/worktrees/gone');
     expect(screen.queryByRole('alert')).toBeNull();
     // Act by entering the deduplicated subagent checkout from the popover.
     fireEvent.click(within(switcherDialog).getByRole('button', { name: /other tree/ }));
@@ -245,7 +286,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     revoked = true;
     fireEvent.click(binaryDiff.getByLabelText('Refresh diff'));
     await waitFor(() => expect(binaryDiff.queryByText('Preview unavailable: binary')).toBeNull());
-    expect(screen.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
+    expect(within(inspector).getByRole('alert')).toHaveTextContent('Checkout unavailable');
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
@@ -706,7 +747,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by selecting Terminal explicitly while viewing the branch.
     localStorage.setItem('subfleet:activity', 'open');
-    browse(entry, { browser: true });
+    const { client } = first;
+    // A previous Files visit settled before delegation, and Activity has no live roster.
+    client.setQueryData(['taskCheckouts', 'orch-alpha'], {
+      signature: '[]',
+      roster: { workspaces: [{ physical_cwd: '/main', branch: 'main' }] },
+    });
+    browse(entry, { browser: true, client });
     resize(1400);
     fireEvent.click(await screen.findByRole('button', { name: 'Terminal' }));
     const input = await screen.findByRole('textbox', { name: 'Shell input' });
@@ -716,7 +763,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Assert the branch pathname, terminal scope, and focus survive.
     expect(location.pathname).toBe(entry);
     expect(location.search).toBe('?panel=terminal');
-    expect(terminalReads).toHaveBeenCalledWith('sf-cached-1');
+    expect(terminalReads.mock.calls).toEqual([['sf-cached-1']]);
     expect(screen.getByLabelText('Session detail')).toBeVisible();
     expect(input).toHaveFocus();
 

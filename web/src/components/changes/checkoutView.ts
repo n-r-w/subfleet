@@ -71,25 +71,33 @@ export function Layers({
   );
 }
 
-/** Neutral status shown when the selected working directory is not inside a Git repository. */
-export const notRepositoryLabel = 'Not a Git repository';
-
 /** Distinguishes a plain non-Git directory from an unexpected Git or I/O failure. */
 export function isNotRepository(error: unknown): boolean {
   return error instanceof ApiError && error.review?.code === 'not_repository';
 }
 
+/** Scope failures need in-pane recovery even when the previous read succeeded. */
+const unavailableMessages = new Map([
+  ['missing_directory', 'Directory not found'],
+  ['unknown_directory', 'Unknown directory'],
+  ['not_repository', 'Not a Git repository'],
+  ['protected', 'Checkout unavailable'],
+  ['stale', 'Checkout changed. Refresh changes.'],
+]);
+/** Other review failures can also appear in the diff viewer. */
+const gitUnavailable = 'Git unavailable';
+const readFailure = 'Could not read changes';
+
+/** Distinguishes unavailable checkouts from transient Git failures. */
+export function isCheckoutUnavailable(error: Error) {
+  return error instanceof ApiError && !!error.review && unavailableMessages.has(error.review.code);
+}
+
 /** Maps daemon review codes to actionable summary labels. */
 function reviewMessage(code: string) {
-  const labels: Record<string, string> = {
-    missing_directory: 'Directory not found',
-    unknown_directory: 'Unknown directory',
-    not_repository: notRepositoryLabel,
-    git_unavailable: 'Git unavailable',
-    protected: 'Checkout unavailable',
-    stale: 'Checkout changed. Refresh changes.',
-  };
-  return labels[code] ?? 'Could not read changes';
+  return code === 'git_unavailable'
+    ? gitUnavailable
+    : (unavailableMessages.get(code) ?? readFailure);
 }
 
 /** Shows a review read failure and exposes its original diagnostic. */

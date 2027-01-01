@@ -1,4 +1,5 @@
 import { Button } from 'antd';
+import type { ReactNode } from 'react';
 import { useManualRead } from '../../state/readFeedback';
 
 /** Local freshness labels and recovery copy. */
@@ -35,9 +36,11 @@ interface ReadQuery {
 /** Show diagnostics only for an unsuccessful explicit retry. */
 export function ReadIssue({
   query,
+  diagnostic,
   disabled,
   label,
 }: {
+  /** Already formatted failure for a classified rejection, also on manual retry. */ diagnostic?: ReactNode;
   /** Read affected by the failure. */ query: ReadQuery;
   /** Recovery is currently unavailable. */ disabled?: boolean;
   /** Scope-specific freshness label. */ label?: string;
@@ -46,11 +49,12 @@ export function ReadIssue({
   if (!query.error) return null;
   return (
     <div>
-      {query.error === failure ? (
-        <span role="alert">{failure.message}</span>
-      ) : (
-        <ReadStatus stale={query.data !== undefined} label={label} />
-      )}{' '}
+      {diagnostic ??
+        (query.error === failure ? (
+          <span role="alert">{failure.message}</span>
+        ) : (
+          <ReadStatus stale={query.data !== undefined} label={label} />
+        ))}{' '}
       <Button
         size="small"
         loading={query.isFetching}

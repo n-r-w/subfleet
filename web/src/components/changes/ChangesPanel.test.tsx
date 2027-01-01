@@ -960,8 +960,8 @@ it('waits for the remote lookup before allowing another refresh', async () => {
   );
 });
 
-// Plain directories without Git are a normal state, not an alert with technical error details.
-it('shows non-Git directories as a neutral state without alert chrome or duplicate refresh', async () => {
+// A non-Git folder has contextual recovery even before a successful scan.
+it('explains non-Git directories alongside the Changes refresh control', async () => {
   // Arrange a task checkout response reporting not_repository for a plain folder.
   globalThis.fetch = vi.fn(async (input) => {
     const url = new URL(String(input), location.origin);
@@ -983,10 +983,9 @@ it('shows non-Git directories as a neutral state without alert chrome or duplica
   // Act by opening the Changes panel for the non-Git task.
   browse('/tasks/orch-alpha?panel=changes');
 
-  // Assert neutral messaging without role=alert, technical details, or a second Refresh button.
-  expect(await screen.findByText('Not a Git repository')).toBeVisible();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByText('Technical details')).toBeNull();
+  // Assert the cause is visible while the Git diagnostic stays collapsed.
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not a Git repository');
+  expect(screen.getByText(/git rev-parse:/)).not.toBeVisible();
   expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Refresh changes' })).toBeVisible();
 });

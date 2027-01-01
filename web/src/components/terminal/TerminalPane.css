@@ -147,6 +147,11 @@
   justify-content: flex-start;
 }
 
+.sf-terminal-unavailable {
+  padding: 12px;
+  overflow: auto;
+}
+
 .sf-terminal-alert {
   min-width: 0;
   overflow-wrap: anywhere;

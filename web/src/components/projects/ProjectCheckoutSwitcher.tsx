@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import type { Worktree } from '../../api/types';
 import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { ProjectSelection } from '../../state/useReview';
+import { checkoutPathLabel } from '../ui/checkoutPathLabel';
 import { EntityIcon } from '../ui/EntityIcon';
 import { pickerAlign, usePopupHeight } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
@@ -87,8 +88,7 @@ export function ProjectCheckoutSwitcher({
                 : undefined;
           const target =
             'importable' in tree ? { worktreePath: tree.path } : { worktreeId: tree.id };
-          const parts = tree.path.split('/');
-          const path = parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : tree.path;
+          const path = checkoutPathLabel(tree.path);
           return (
             <button
               type="button"
@@ -175,6 +175,7 @@ export function ProjectCheckoutSwitcher({
         type="button"
         className="sf-project-checkout-switcher sf-checkout-switcher-trigger"
         data-compact={compact}
+        data-active-worktree={alternate}
         aria-label={labels.checkout}
         title={current}
         aria-expanded={open}
