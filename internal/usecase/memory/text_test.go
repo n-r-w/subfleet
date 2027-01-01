@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -18,6 +19,21 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
+
+// TestFoldRune checks canonical ASCII representatives including cycles extending beyond ASCII.
+func TestFoldRune(t *testing.T) {
+	t.Parallel()
+	for r := range rune(utf8.RuneSelf) {
+		// Arrange the reference minimum over the entire simple fold cycle.
+		want := r
+		for n := unicode.SimpleFold(r); n != r; n = unicode.SimpleFold(n) {
+			want = min(want, n)
+		}
+		// Act and assert equivalence for each ASCII input.
+		require.Equal(t, want, foldRune(r))
+	}
+	require.Equal(t, "KKKSSS", foldText("KkKSsſ"))
+}
 
 // TestLiteralSnippet checks exact case-folded matching and UTF-16 ranges for supplementary characters.
 func TestLiteralSnippet(t *testing.T) {

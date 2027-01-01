@@ -93,18 +93,25 @@ type managedMemoryPosition struct {
 	cursor  int64                 // Highest activity cursor of the attempt in this snapshot.
 }
 
+// managedAttemptPositions drives activity lookups from owner indexes. A late call result
+// invalidates the whole replacement suffix, even when later attempts have not changed.
+const managedAttemptPositions = `WITH changes AS (
+  SELECT m.attempt_id,a.cursor FROM managed_events m CROSS JOIN session_activity a ON a.managed_event=m.id
+  WHERE m.owner=?1
+  UNION ALL SELECT c.attempt_id,a.cursor FROM managed_calls c CROSS JOIN session_activity a ON a.call_id=c.id
+  WHERE c.owner=?1 AND c.attempt_id IS NOT NULL AND c.caller_session IS NULL
+ ), per_attempt(id,outcome,max_cursor) AS MATERIALIZED (
+ SELECT t.id,t.outcome,max(c.cursor) FROM changes c JOIN managed_attempts t ON t.owner=?1 AND t.id=c.attempt_id
+ WHERE NOT ?3 OR t.outcome IS NOT NULL GROUP BY t.id
+ ) SELECT id,outcome,max_cursor FROM per_attempt
+ WHERE id >= (SELECT min(id) FROM per_attempt WHERE max_cursor > ?2) ORDER BY id`
+
 // affectedManagedAttempts selects using all journal phases, not just the call invocation cursor.
 func (s *readSnapshot) affectedManagedAttempts(
 	ctx context.Context,
 	read memory.ConversationRead,
 ) ([]managedMemoryPosition, error) {
-	const query = `WITH changes AS (
-  SELECT m.attempt_id,a.cursor FROM managed_events m JOIN session_activity a ON a.managed_event=m.id WHERE m.owner=?1
-  UNION ALL SELECT c.attempt_id,a.cursor FROM managed_calls c JOIN session_activity a ON a.call_id=c.id
-  WHERE c.owner=?1 AND c.caller_session IS NULL
- ) SELECT t.id,t.outcome,max(c.cursor) FROM changes c JOIN managed_attempts t ON t.owner=?1 AND t.id=c.attempt_id
- WHERE c.cursor>?2 AND (NOT ?3 OR t.outcome IS NOT NULL) GROUP BY t.id ORDER BY t.id`
-	return readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (managedMemoryPosition, error) {
+	return readCheckoutRows(ctx, s.tx, managedAttemptPositions, func(row *sql.Rows) (managedMemoryPosition, error) {
 		var position managedMemoryPosition
 		err := row.Scan(&position.attempt.ID, &position.attempt.Outcome, &position.cursor)
 		return position, err

@@ -66,6 +66,9 @@ func splitQueryTokens(query string) []string {
 	return tokens
 }
 
+// hasQueryTerms detects lexical input without allocating the ranked query's tokens.
+func hasQueryTerms(query string) bool { return strings.ContainsFunc(query, isTermCore) }
+
 // queryTerms extracts distinct candidate words, preserving all tokens for a stopword-only query.
 func queryTerms(query string) []string {
 	raw := splitQueryTokens(query)

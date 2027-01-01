@@ -97,8 +97,10 @@ func TestQueryTermsCompoundIdentifiersAndStopwords(t *testing.T) {
 	for _, tc := range cases {
 		// Act by tokenizing each query.
 		got := queryTerms(tc.query)
+		present := hasQueryTerms(tc.query)
 		// Assert compound tokens survive whole while surrounding punctuation and stopwords are removed.
 		require.Equal(t, tc.want, got, "query=%q", tc.query)
+		require.Equal(t, len(got) != 0, present, "query=%q", tc.query)
 	}
 }
 
@@ -251,7 +253,19 @@ func TestQueryFailureDegrades(t *testing.T) {
 			return nil, providerErr
 		})
 	// Act by ranking the query.
-	pool, err := service.rankedPool(t.Context(), g, "needle sfo_hidden", conversations, filter, 1)
+	pool, err := service.rankedPool(
+		t.Context(),
+		g,
+		"needle sfo_hidden",
+		EligibleConversations{
+			Conversations:           conversations,
+			Watermarks:              nil,
+			Roots:                   nil,
+			ExcludedProjectsOmitted: false,
+		},
+		filter,
+		1,
+	)
 	// Assert the full original failure is retained, lexical content still returns, and provenance is truthful.
 	require.NoError(t, err)
 	require.ErrorIs(t, pool.diagnostic, providerErr)
@@ -319,7 +333,19 @@ func TestAuxiliaryOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	}
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{lexical}, nil)
 	// Act by running ranked retrieval on the thinking and tool categories.
-	pool, err := service.rankedPool(t.Context(), g, "exit code", conversations, filter, 5)
+	pool, err := service.rankedPool(
+		t.Context(),
+		g,
+		"exit code",
+		EligibleConversations{
+			Conversations:           conversations,
+			Watermarks:              nil,
+			Roots:                   nil,
+			ExcludedProjectsOmitted: false,
+		},
+		filter,
+		5,
+	)
 	// Assert lexical results return directly in full-text mode without invoking the embedder.
 	require.NoError(t, err)
 	require.Equal(t, memory.ModeFullText, pool.mode)
@@ -328,7 +354,7 @@ func TestAuxiliaryOnlyFilterSkipsQueryEmbedding(t *testing.T) {
 	require.Equal(t, lexical.Chunk.ID, pool.matches[0].chunk.ID)
 
 	// Act and assert empty eligible scope on auxiliary-only categories reports full-text without calling the embedder.
-	emptyPool, err := service.rankedPool(t.Context(), g, "exit code", nil, filter, 5)
+	emptyPool, err := service.rankedPool(t.Context(), g, "exit code", EligibleConversations{}, filter, 5)
 	require.NoError(t, err)
 	require.Equal(t, memory.ModeFullText, emptyPool.mode)
 	require.Empty(t, emptyPool.matches)
@@ -396,7 +422,19 @@ func TestIncompatibleQueryDimensionsDegrade(t *testing.T) {
 			})
 		})
 	// Act by running hybrid retrieval with incompatible document and query dimensions.
-	pool, err := service.rankedPool(t.Context(), g, "needle", conversations, filter, 1)
+	pool, err := service.rankedPool(
+		t.Context(),
+		g,
+		"needle",
+		EligibleConversations{
+			Conversations:           conversations,
+			Watermarks:              nil,
+			Roots:                   nil,
+			ExcludedProjectsOmitted: false,
+		},
+		filter,
+		1,
+	)
 	store.EXPECT().StatusCounts(gomock.Any(), mo.None[string](), g.fingerprint).Return(IndexCounts{}, nil)
 	store.EXPECT().StorageError().Return(nil)
 	status, statusErr := service.Status(t.Context(), false, mo.None[string]())

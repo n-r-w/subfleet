@@ -1,6 +1,6 @@
 //go:build integration
 
-package inspection_test
+package inspection
 
 import (
 	"database/sql"
@@ -17,14 +17,13 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
-	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
 
 // memoryFixture builds a managed tree with worktree siblings, a private project, and an external tree.
-func memoryFixture(t *testing.T) (*inspection.Service, *sqlite.Service) {
+func memoryFixture(t *testing.T) (*Service, *sqlite.Service) {
 	t.Helper()
 	ctx := t.Context()
 	db, err := sqlite.New(ctx, t.TempDir())
@@ -108,7 +107,153 @@ func memoryFixture(t *testing.T) (*inspection.Service, *sqlite.Service) {
 		)
 		return err
 	}))
-	return inspection.New(db.Reader), db
+	return New(db.Reader), db
+}
+
+// TestMemorySourcePlans checks that activity reads are driven by scoped index lookups.
+func TestMemorySourcePlans(t *testing.T) {
+	t.Parallel()
+	// Arrange the production schema.
+	_, db := memoryFixture(t)
+	const activityScan = `SCAN (a|h|session_activity)\b`
+	for _, cursor := range []int64{0, 10} {
+		// Act on full and incremental managed reads.
+		plan := explainTaskQuery(t, db, managedAttemptPositions, "orch-1", cursor, true)
+		// Assert both journal branches probe unique activity keys.
+		require.Contains(t, plan, "managed_items")
+		require.Contains(t, plan, "call_evidence")
+		require.Regexp(
+			t,
+			`SEARCH a USING COVERING INDEX sqlite_autoindex_session_activity_\d+ \(managed_event=\?\)`,
+			plan,
+		)
+		require.Regexp(t, `SEARCH a USING COVERING INDEX sqlite_autoindex_session_activity_\d+ \(call_id=\?\)`, plan)
+		require.NotRegexp(t, activityScan, plan)
+	}
+	// Act on both eligibility projections.
+	roots := explainTaskQuery(t, db, memoryRootQuery(false, true))
+	children := explainTaskQuery(t, db, memoryChildrenQuery(true), "")
+	// Assert each watermark component has a scoped access path.
+	plainRoots := explainTaskQuery(t, db, memoryRootQuery(false, false))
+	plainChildren := explainTaskQuery(t, db, memoryChildrenQuery(false), "")
+	require.Equal(t, strings.Count(plainRoots, "task_cursor")+1, strings.Count(roots, "task_cursor"))
+	require.NotContains(t, plainChildren, "session_activity")
+	require.NotContains(t, plainChildren, "caller_actions")
+	require.NotRegexp(t, activityScan, roots)
+	for _, key := range []string{
+		"caller_actions", "(call_id=?)", "(session_id=? AND attempt_id=?)",
+		"registrations_by_parent", "settlement_events", "(session_id=?)", "(session_id=? AND seq=?)",
+	} {
+		require.Contains(t, children, key)
+	}
+	require.NotRegexp(t, activityScan, children)
+}
+
+// TestMemorySourceWatermarks distinguishes parent evidence from unrelated descendant activity.
+func TestMemorySourceWatermarks(t *testing.T) {
+	t.Parallel()
+	// Arrange a root with a nested caller and a child awaiting admission.
+	source, db := memoryFixture(t)
+	ctx := t.Context()
+	filter := memory.HistoryFilter{
+		Scope:             policy.ScopeCurrent,
+		RootID:            "orch-1",
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   false,
+		IncludeDelegated:  true,
+		IncludeWatermarks: false,
+	}
+	resolve := func() map[string]memory.Watermark {
+		t.Helper()
+		eligible, err := source.ResolveEligibleConversations(ctx, filter)
+		require.NoError(t, err)
+		return eligible.Watermarks
+	}
+	latest := func() int64 {
+		t.Helper()
+		var cursor int64
+		require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT max(cursor) FROM session_activity").Scan(&cursor))
+		return cursor
+	}
+	root := memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     0,
+	}
+	// Act and assert: bounds are opt-in, including a zero bound for an inactive child.
+	require.Nil(t, resolve())
+	filter.IncludeWatermarks = true
+	initial := resolve()
+	require.Equal(t, root, initial["orch-1"])
+	require.Contains(t, initial, "sf-3")
+	require.Zero(t, initial["sf-3"])
+	// Act and assert: a nested action changes only the delegated caller.
+	memoryExec(
+		t,
+		db,
+		`INSERT INTO managed_calls(id,owner,epoch,tool,target_id,target_attempt,caller_session,caller_prompt)
+ VALUES ('start','child-owner-b',0,'subagent_start','sf-3',1,'sf-1',2);
+ INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms)
+ VALUES ('orch-1','child-owner-b','start','tool_call',110)`,
+	)
+	called := resolve()
+	require.Equal(t, root, called["orch-1"])
+	require.Equal(t, memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     5,
+	}, called["sf-1"])
+	// Act and assert: delayed target admission advances both caller evidence and native activity.
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-3',1,1,'turn_accepted','{}',111);
+ INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase,evidence_seq)
+ VALUES ('sf-3',1,1,'accepted',1);
+ UPDATE sessions SET last_event_seq=1 WHERE id='sf-3';
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner-b','sf-3',1)`)
+	admitted := resolve()
+	require.Equal(t, memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     5,
+	}, admitted["sf-1"])
+	require.Equal(t, memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     1,
+	}, admitted["sf-3"])
+	// Act and assert: steering admission can arrive after the caller's last phase too.
+	memoryExec(
+		t,
+		db,
+		`INSERT INTO managed_calls(id,owner,epoch,tool,target_id,target_attempt,caller_session,caller_prompt)
+ VALUES ('steer','child-owner-b',0,'subagent_send','sf-3',2,'sf-1',2);
+ INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms)
+ VALUES ('orch-1','child-owner-b','steer','tool_call',111);
+ INSERT INTO session_events VALUES ('sf-3',2,1,'turn_steered','{}',112);
+ INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase,evidence_seq)
+ VALUES ('sf-3',2,1,'accepted',2);
+ UPDATE sessions SET last_event_seq=2 WHERE id='sf-3';
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner-b','sf-3',2)`,
+	)
+	require.Equal(t, memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     5,
+	}, resolve()["sf-1"])
+	// Act: settle the child and then release its idle handle.
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-3',3,1,'turn_finished','{}',113);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner-b','sf-3',3)`)
+	settled := latest()
+	memoryExec(t, db, `INSERT INTO session_events VALUES ('sf-3',4,1,'session_suspended','{}',114);
+ UPDATE sessions SET last_event_seq=4 WHERE id='sf-3';
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner-b','sf-3',4)`)
+	suspended := resolve()
+	// Assert only settlement advances the parent, and neither event advances the root.
+	require.Equal(t, root, suspended["orch-1"])
+	require.Equal(t, memory.Watermark{
+		SourceCursor: settled,
+		EventSeq:     5,
+	}, suspended["sf-1"])
+	require.Equal(t, memory.Watermark{
+		SourceCursor: latest(),
+		EventSeq:     4,
+	}, suspended["sf-3"])
 }
 
 // TestMemorySourceEligibility exercises authoritative scope, ownership, paging and dirty resolution.
@@ -119,13 +264,14 @@ func TestMemorySourceEligibility(t *testing.T) {
 	ctx := t.Context()
 	key := projectid.Key("/main/.git", "/main")
 	filter := memory.HistoryFilter{
-		Scope:            policy.ScopeAll,
-		RootID:           "",
-		ProjectKey:       "",
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  false,
-		IncludeDelegated: true,
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeAll,
+		RootID:            "",
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   false,
+		IncludeDelegated:  true,
 	}
 	// Act and assert: archived, private and external roots cannot appear among active results.
 	eligible, err := source.ResolveEligibleConversations(ctx, filter)
@@ -261,13 +407,14 @@ func TestMemorySourceCheckoutProvenance(t *testing.T) {
 
 	// Act by reading workspace results from one snapshot.
 	eligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
-		Scope:            policy.ScopeWorkspace,
-		ProjectKey:       key,
-		RootID:           "orch-1",
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  true,
-		IncludeDelegated: false,
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeWorkspace,
+		ProjectKey:        key,
+		RootID:            "orch-1",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   true,
+		IncludeDelegated:  false,
 	})
 
 	// Assert canonical checkout identity, branch precedence, and active state.
@@ -307,13 +454,14 @@ func TestMemorySourceBoundsAndPolicyError(t *testing.T) {
 	ctx := t.Context()
 	memoryExec(t, db, `DELETE FROM projects WHERE name='Main project'`)
 	filter := memory.HistoryFilter{
-		Scope:            policy.ScopeCurrent,
-		RootID:           "orch-1",
-		ProjectKey:       "",
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  true,
-		IncludeDelegated: false,
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeCurrent,
+		RootID:            "orch-1",
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   true,
+		IncludeDelegated:  false,
 	}
 	// Act and assert: registry absence does not exclude the root and its name falls back to the navigation origin.
 	eligible, err := source.ResolveEligibleConversations(ctx, filter)
@@ -455,20 +603,36 @@ func TestMemorySourceReads(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, open.Attempts, 2)
 
+	// Arrange a later settled attempt already covered by the reader's cursor.
+	memoryExec(t, db, `UPDATE managed_attempts SET outcome='completed' WHERE owner='orch-1' AND id=2;
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome)
+ VALUES (7,'orch-1',2,'turn_finished','end','completed');
+ INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms) VALUES ('orch-1','orch-1',7,100)`)
+	// Act from the previous settlement cursor.
+	later, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
+		Key:         "orch-1",
+		After:       managed.Watermark,
+		SettledOnly: true,
+	})
+	// Assert only the newly settled attempt advanced.
+	require.NoError(t, err)
+	require.Len(t, later.Attempts, 1)
+	require.Equal(t, int64(2), later.Attempts[0].ID)
 	// Act: a late verified completion changes a settled attempt after the cursor.
 	memoryExec(t, db, `INSERT INTO session_activity(task_id,caller_id,call_id,phase,created_at_ms)
  VALUES ('orch-1','orch-1','spawn','tool_result',101)`)
 	updated, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
 		Key:         "orch-1",
-		After:       managed.Watermark,
+		After:       later.Watermark,
 		SettledOnly: true,
 	})
-	// Assert the whole attempt is returned and uses the original invocation anchor.
+	// Assert replay preserves the complete suffix and original invocation anchor.
 	require.NoError(t, err)
-	require.Len(t, updated.Attempts, 1)
+	require.Len(t, updated.Attempts, 2)
+	require.Equal(t, later.Attempts[0], updated.Attempts[1])
 	require.Equal(t, attempt.Items, updated.Attempts[0].Items)
 	require.Equal(t, attempt.Calls[0].Cursor, updated.Attempts[0].Calls[0].Cursor)
-	require.Greater(t, updated.Watermark.SourceCursor, managed.Watermark.SourceCursor)
+	require.Greater(t, updated.Watermark.SourceCursor, later.Watermark.SourceCursor)
 	// Act and assert: settled replay has the journal call and nested terminal point but not open text.
 	native, err := source.ReadDelegatedConversation(
 		ctx,
@@ -773,9 +937,10 @@ func TestMemorySourceGroupFilter(t *testing.T) {
 
 	// Act by resolving conversations for grp_work only (excluding grp_private and ungrouped).
 	workEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
-		Scope:      policy.ScopeAll,
-		RootID:     "",
-		ProjectKey: "",
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeAll,
+		RootID:            "",
+		ProjectKey:        "",
 		GroupFilter: projectgroup.Filter{
 			GroupIDs:         []string{"grp_work"},
 			IncludeUngrouped: false,
@@ -793,9 +958,10 @@ func TestMemorySourceGroupFilter(t *testing.T) {
 
 	// Act by resolving conversations for grp_private (which is memory-excluded).
 	privateEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
-		Scope:      policy.ScopeAll,
-		RootID:     "",
-		ProjectKey: "",
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeAll,
+		RootID:            "",
+		ProjectKey:        "",
 		GroupFilter: projectgroup.Filter{
 			GroupIDs:         []string{"grp_private"},
 			IncludeUngrouped: false,
@@ -811,9 +977,10 @@ func TestMemorySourceGroupFilter(t *testing.T) {
 
 	// Act by resolving Ungrouped conversations.
 	ungrpEligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
-		Scope:      policy.ScopeAll,
-		RootID:     "",
-		ProjectKey: "",
+		IncludeWatermarks: false,
+		Scope:             policy.ScopeAll,
+		RootID:            "",
+		ProjectKey:        "",
 		GroupFilter: projectgroup.Filter{
 			GroupIDs:         nil,
 			IncludeUngrouped: true,

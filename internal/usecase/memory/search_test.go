@@ -24,52 +24,56 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/projection/transcript"
 )
 
-// TestPunctuationSearchBypassesIndex verifies delegated current-chat scoping and exact fallback without a provider.
-func TestPunctuationSearchBypassesIndex(t *testing.T) {
+// TestPunctuationSearchUsesIndex verifies delegated current-chat scoping and exact fallback without a provider.
+func TestPunctuationSearchUsesIndex(t *testing.T) {
 	t.Parallel()
-	// Arrange a delegated conversation scoped by its opaque global session key, with no index available.
+	// Arrange a delegated conversation scoped by its opaque global session key, with a current index.
 	control := gomock.NewController(t)
 	history := NewMockHistorySource(control)
-	service := New(NewMockIndexStore(control), history, nil, nil, nil, enabledMemory())
+	store := NewMockIndexStore(control)
+	service := New(store, history, nil, nil, nil, enabledMemory())
 	root := testRoot("orch-1", "work")
 	child := testConversation("sf-7", "work")
 	child.RootID, child.ParentID, child.Role = root.RootID, mo.Some(root.RootID), mo.Some("worker")
 	history.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
 	history.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-		Scope:            memory.ScopeCurrent,
-		RootID:           root.RootID,
-		ProjectKey:       "",
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.Some(child.Key),
-		IncludeArchived:  true,
-		IncludeDelegated: true,
+		IncludeWatermarks: true,
+		Scope:             memory.ScopeCurrent,
+		RootID:            root.RootID,
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.Some(child.Key),
+		IncludeArchived:   true,
+		IncludeDelegated:  true,
 	}).Return(EligibleConversations{
+		Watermarks:              map[string]Watermark{child.Key: {SourceCursor: 21, EventSeq: 1}},
 		Conversations:           []Conversation{child},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: true,
 	}, nil)
-	event := delegatedOutput(1, execution.Text, "", "search for [.*]")
-	history.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
-		Key:         child.Key,
-		After:       Watermark{},
-		SettledOnly: true,
-	}).Return(
-		DelegatedConversation{
-			Conversation: child,
-			Watermark:    Watermark{},
-			Events:       []execution.HistoryEvent{event},
-			Actions:      nil,
-			Points:       nil,
-			Settlements:  nil,
-			Positions: map[int64]transcript.SessionPosition{
-				1: {Cursor: 21, Settlement: mo.None[execution.Outcome]()},
-			},
-		}, nil)
+	store.EXPECT().StorageError().Return(nil)
+	store.EXPECT().
+		ListIndexedConversations(gomock.Any()).
+		Return([]IndexedConversation{{
+			Conversation: child, Watermark: Watermark{
+				SourceCursor: 21,
+				EventSeq:     1,
+			}, UpdatedAt: time.Now(),
+		}}, nil)
+	store.EXPECT().
+		ScanLiteralCandidates(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) bool) error {
+			require.Equal(t, []Conversation{child}, q.Conversations)
+			ch := rankChunk(7, 21, memory.BlockAssistant, "search for [.*]")
+			ch.ConversationKey = child.Key
+			visit(ch)
+			return nil
+		})
 	// Act by searching punctuation without requesting a regular expression or forcing Exact.
 	request := operatorSearch("[.*]", memory.ScopeCurrent)
 	request.SessionID = mo.Some(child.Key)
 	out, err := service.SearchHistory(t.Context(), request)
-	// Assert the current child, literal snippet, and exact anchor all come from authoritative history.
+	// Assert the current child, literal snippet, and exact anchor come from the scoped index.
 	require.NoError(t, err)
 	require.Equal(t, memory.ModeExact, out.Mode)
 	require.True(t, out.ExcludedProjectsOmitted)
@@ -197,15 +201,17 @@ func TestExactProjectDates(t *testing.T) {
 	mid.CreatedAt = time.Now().Add(-3 * day)
 	newer.CreatedAt = time.Now().Add(-2 * time.Hour)
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-		Scope:            memory.ScopeWorkspace,
-		RootID:           "",
-		ProjectKey:       root.ProjectKey,
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  false,
-		IncludeDelegated: false,
+		IncludeWatermarks: true,
+		Scope:             memory.ScopeWorkspace,
+		RootID:            "",
+		ProjectKey:        root.ProjectKey,
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   false,
+		IncludeDelegated:  false,
 	}).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{identity},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -248,6 +254,7 @@ func TestExactProjectDates(t *testing.T) {
 	// Assert 30d includes all three passages without using the index.
 	require.NoError(t, err)
 	require.Len(t, wider.Hits, 3)
+	require.EqualValues(t, 3, wider.Hits[0].TurnOrdinal)
 }
 
 // TestSearchWithDegradedIndexPreservesDiagnostic checks a reader failure is surfaced without accessing a remote stage.
@@ -262,6 +269,7 @@ func TestSearchWithDegradedIndexPreservesDiagnostic(t *testing.T) {
 	storageErr := errors.New("FTS read failed")
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{identity},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -294,6 +302,7 @@ func TestCanceledFTSSearchDoesNotRecordStorageError(t *testing.T) {
 	defer cancel()
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{testConversation(root.RootID, root.ProjectKey)},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -354,6 +363,7 @@ func TestRecallSubagentAndProject(t *testing.T) {
 	other.Key, other.Role = "sf-8", mo.Some("coder")
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{other, selected},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -478,7 +488,8 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 			t.Parallel()
 			// Arrange two conversation trees in active worktrees of the same workspace.
 			source := NewMockHistorySource(gomock.NewController(t))
-			service := New(nil, source, nil, nil, nil, enabledMemory())
+			store := NewMockIndexStore(gomock.NewController(t))
+			service := New(store, source, nil, nil, nil, enabledMemory())
 			home := testRoot("orch-1", "work")
 			home.CheckoutPath = "/checkout/home"
 			root := testRoot("orch-2", home.ProjectKey)
@@ -520,31 +531,41 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 				source.EXPECT().ResolveConversationIdentity(gomock.Any(), identity.Key).Return(mo.Some(identity), nil)
 				source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil)
 			}
-			if tc.target == "root" || tc.target == "" {
-				id, scope := root.RootID, memory.ScopeCurrent
-				conversations := []Conversation{main, child}
-				roots := map[string]RootEligibility{root.RootID: root}
-				if tc.exclude {
-					id, scope = home.RootID, tc.scope.OrElse(memory.ScopeWorkspace)
-					conversations = append(conversations, self, selfChild)
-					roots[home.RootID] = home
-				}
-				source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-					Scope:            scope,
-					RootID:           id,
-					ProjectKey:       root.ProjectKey,
-					GroupFilter:      projectgroup.Filter{},
-					ConversationKey:  mo.None[string](),
-					IncludeArchived:  true,
-					IncludeDelegated: true,
-				}).Return(EligibleConversations{
-					Conversations:           conversations,
-					Roots:                   roots,
-					ExcludedProjectsOmitted: false,
-				}, nil)
+			key := mo.None[string]()
+			id, scope := root.RootID, memory.ScopeCurrent
+			conversations := []Conversation{main, child}
+			roots := map[string]RootEligibility{root.RootID: root}
+			if tc.target == "child" || tc.target == "direct" {
+				conversations = []Conversation{child}
+				key = mo.Some(child.Key)
 			}
+			if tc.exclude {
+				id, scope = home.RootID, tc.scope.OrElse(memory.ScopeWorkspace)
+				conversations = append(conversations, self, selfChild)
+				roots[home.RootID] = home
+			}
+			source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
+				IncludeWatermarks: true,
+				Scope:             scope,
+				RootID:            id,
+				ProjectKey:        root.ProjectKey,
+				GroupFilter:       projectgroup.Filter{},
+				ConversationKey:   key,
+				IncludeArchived:   true,
+				IncludeDelegated:  true,
+			}).Return(EligibleConversations{
+				Watermarks: map[string]Watermark{
+					main.Key:  {SourceCursor: 1, EventSeq: 0},
+					child.Key: {SourceCursor: 1, EventSeq: 1},
+				},
+				Conversations:           conversations,
+				Roots:                   roots,
+				ExcludedProjectsOmitted: false,
+			}, nil)
 			var want []string
+			var selected []Conversation
 			if tc.wantRoot {
+				selected = append(selected, main)
 				want = append(want, memory.EncodeRef(main.Key, false))
 				item := testItem(1, execution.EventKind(execution.Text), "answer", query)
 				source.EXPECT().ReadManagedConversation(gomock.Any(), ConversationRead{
@@ -556,9 +577,10 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 					Watermark:        Watermark{},
 					ChildSettlements: nil,
 					Attempts:         []ManagedAttempt{testAttempt(1, item)},
-				}, nil).Times(2)
+				}, nil)
 			}
 			if tc.wantChild {
+				selected = append(selected, child)
 				want = append(want, memory.EncodeRef(child.Key, true))
 				source.EXPECT().ReadDelegatedConversation(gomock.Any(), ConversationRead{
 					Key:         child.Key,
@@ -574,7 +596,38 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 					Actions:     nil,
 					Points:      nil,
 					Settlements: nil,
-				}, nil).Times(2)
+				}, nil)
+			}
+			if len(selected) > 0 {
+				store.EXPECT().StorageError().Return(nil)
+				var rows []IndexedConversation
+				for _, c := range selected {
+					rows = append(
+						rows,
+						IndexedConversation{
+							Conversation: c,
+							Watermark: Watermark{
+								SourceCursor: 1,
+								EventSeq:     1,
+							},
+							UpdatedAt: time.Now(),
+						},
+					)
+				}
+				store.EXPECT().ListIndexedConversations(gomock.Any()).Return(rows, nil)
+				store.EXPECT().
+					ScanLiteralCandidates(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) bool) error {
+						require.Equal(t, selected, q.Conversations)
+						for i, c := range selected {
+							ch := rankChunk(int64(len(selected)-i), 1, memory.BlockAssistant, query)
+							ch.ConversationKey, ch.RootID = c.Key, c.RootID
+							if !visit(ch) {
+								return nil
+							}
+						}
+						return nil
+					})
 			}
 			// Act by recalling the chosen target or excluding the caller's tree.
 			out, err := service.Recall(t.Context(), caller, mcp.RecallRequest{
@@ -984,7 +1037,7 @@ func TestRecallReranksLiteralWindow(t *testing.T) {
 					require.Len(t, req.Passages, tc.candidates)
 					scores := make([]RerankScore, 0, len(req.Passages))
 					for i, passage := range req.Passages {
-						require.Equal(t, fmt.Sprintf("%s %d", query, i+1), passage)
+						require.Equal(t, fmt.Sprintf("%s %d", query, len(attempts)-i), passage)
 						scores = append(scores, RerankScore{
 							Index: i,
 							Score: float64(i - 9),
@@ -999,7 +1052,7 @@ func TestRecallReranksLiteralWindow(t *testing.T) {
 			require.Len(t, ranked.Hits, tc.limit)
 			require.True(t, ranked.HasMore)
 			for i, hit := range ranked.Hits {
-				require.EqualValues(t, tc.candidates-i, hit.Turn)
+				require.EqualValues(t, len(attempts)-tc.candidates+1+i, hit.Turn)
 			}
 
 			// Act after the provider fails, with the floor still configured.
@@ -1011,7 +1064,7 @@ func TestRecallReranksLiteralWindow(t *testing.T) {
 			require.Len(t, fallback.Hits, tc.limit)
 			require.True(t, fallback.HasMore)
 			for i, hit := range fallback.Hits {
-				require.EqualValues(t, i+1, hit.Turn)
+				require.EqualValues(t, len(attempts)-i, hit.Turn)
 			}
 		})
 	}
@@ -1033,6 +1086,7 @@ func recallWithReranker(
 	root := testRoot("orch-1", "work")
 	identity := testConversation(root.RootID, root.ProjectKey)
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{identity},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,

@@ -333,8 +333,25 @@ func TestReconciliationMovesEarlierChunks(t *testing.T) {
 // TestEmbeddingBacklog checks newest-first prose batches, hash reuse, fingerprints, and cascading purges.
 func TestEmbeddingBacklog(t *testing.T) {
 	t.Parallel()
-	// Arrange an older root (with child + tool chunks) and a newer independent root.
+	// Arrange a migrated store and inspect both phases of pending retrieval.
 	s := openTestStore(t, t.TempDir())
+	// Act and assert neither phase sorts pending rows.
+	plan := strings.Join(
+		explainPlan(
+			t,
+			s.reader,
+			pendingQuery,
+			sql.Named("fp", testFingerprint),
+			sql.Named("skip", "[]"),
+			sql.Named("limit", 10),
+		),
+		"\n",
+	)
+	require.Contains(t, plan, "memory_chunks_embed_order")
+	require.Contains(t, plan, "memory_chunks_root_time (root_task_id=?)")
+	require.NotContains(t, plan, "TEMP B-TREE")
+
+	// Arrange an older root (with child + tool chunks) and a newer independent root.
 	a, b, child := indexed(
 		"orch-1",
 		"orch-1",
@@ -701,7 +718,7 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	require.NoError(t, err)
 	require.NoError(t, raw.Close())
 
-	// Act by opening the v2 database through Service, applying migrations through 004.
+	// Act by opening the v2 database through Service, applying migrations through 005.
 	s := openTestStore(t, dir)
 
 	// Assert the new schema version and that the prior migration still purges only thinking embeddings.
@@ -710,7 +727,7 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	require.NoError(t, err)
 	version, err := current.GetDBVersion(t.Context())
 	require.NoError(t, err)
-	require.EqualValues(t, 4, version)
+	require.EqualValues(t, 5, version)
 	vecs, err := s.LoadConversationVectors(t.Context(), "orch-think", testFingerprint)
 	require.NoError(t, err)
 	require.Len(t, vecs, 1)
@@ -732,6 +749,50 @@ VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
 	// Assert the thinking chunk remains lexically searchable.
 	require.Len(t, hits, 1)
 	require.Equal(t, domain.BlockThinking, hits[0].Chunk.Kind)
+}
+
+// TestMigration005ExactSearchIndexes verifies that catch-up can reuse existing vectors.
+func TestMigration005ExactSearchIndexes(t *testing.T) {
+	t.Parallel()
+	// Arrange a delegated conversation with committed progress at schema version four.
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, databaseFile)
+	raw, err := sql.Open(driverName, dbPath)
+	require.NoError(t, err)
+	migrations, err := fs.Sub(migrationFiles, migrationsDir)
+	require.NoError(t, err)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 4)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `
+ INSERT INTO memory_conversations(conversation_key,kind,root_task_id,project_key,
+ last_source_cursor,last_event_seq,updated_at_ms)
+ VALUES ('child','subagent','root','p',12,7,1000);
+ INSERT INTO memory_chunks VALUES (1,'child','root','p',1,0,1,0,'assistant',1000,'answer','h');
+ INSERT INTO memory_embeddings VALUES (1,?,2,?,1000);`, testFingerprint, encodeVector([]float32{1, 0}))
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+	// Act by upgrading on open.
+	s := openTestStore(t, dir)
+	// Assert the recency indexes replace project time, progress resets and vectors survive.
+	require.NoError(t, s.StorageError())
+	var indexes string
+	require.NoError(
+		t,
+		s.reader.QueryRowContext(t.Context(), "SELECT group_concat(name) FROM pragma_index_list('memory_chunks')").
+			Scan(&indexes),
+	)
+	require.Contains(t, indexes, "memory_chunks_kind_recency")
+	require.Contains(t, indexes, "memory_chunks_project_kind_recency")
+	require.NotContains(t, indexes, "memory_chunks_project_time")
+	conversations, err := s.ListIndexedConversations(t.Context())
+	require.NoError(t, err)
+	require.Len(t, conversations, 1)
+	require.Zero(t, conversations[0].Watermark)
+	vectors, err := s.LoadConversationVectors(t.Context(), "child", testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, vectors, 1)
 }
 
 // explainPlan returns SQLite EXPLAIN QUERY PLAN detail lines for a query and arguments.

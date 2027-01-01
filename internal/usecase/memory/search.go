@@ -58,9 +58,9 @@ func (s *Service) SearchHistory(ctx context.Context, req web.SearchRequest) (web
 	}
 	var pool searchPool
 	if req.Exact {
-		pool, err = s.literalPool(ctx, req.Query, eligible.Conversations, chunks, limit)
+		pool, err = s.literalPool(ctx, g, req.Query, eligible, chunks, limit)
 	} else {
-		pool, err = s.rankedPool(ctx, g, req.Query, eligible.Conversations, chunks, limit)
+		pool, err = s.rankedPool(ctx, g, req.Query, eligible, chunks, limit)
 	}
 	if err != nil {
 		return web.SearchResponse{}, err
@@ -138,13 +138,14 @@ func (s *Service) resolveWebSession(ctx context.Context, req web.SearchRequest, 
 // webFilter maps operator scope to the durable eligibility query.
 func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 	filter := HistoryFilter{
-		Scope:            req.Scope,
-		RootID:           req.TaskID.OrEmpty(),
-		ProjectKey:       req.ProjectKey.OrEmpty(),
-		GroupFilter:      req.GroupFilter,
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  req.IncludeArchived.OrElse(true),
-		IncludeDelegated: req.IncludeSubagents.OrElse(true),
+		IncludeWatermarks: req.Exact || !hasQueryTerms(req.Query),
+		Scope:             req.Scope,
+		RootID:            req.TaskID.OrEmpty(),
+		ProjectKey:        req.ProjectKey.OrEmpty(),
+		GroupFilter:       req.GroupFilter,
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   req.IncludeArchived.OrElse(true),
+		IncludeDelegated:  req.IncludeSubagents.OrElse(true),
 	}
 	switch req.Scope {
 	case memory.ScopeCurrent:
@@ -235,7 +236,7 @@ func (s *Service) rankedPool(
 	ctx context.Context,
 	g generation,
 	query string,
-	conversations []Conversation,
+	eligible EligibleConversations,
 	filter ChunkFilter,
 	limit int,
 ) (searchPool, error) {
@@ -243,7 +244,7 @@ func (s *Service) rankedPool(
 	if g.fingerprint != "" && !filter.Blocks.HasProse() {
 		mode = memory.ModeFullText
 	}
-	if len(conversations) == 0 {
+	if len(eligible.Conversations) == 0 {
 		return searchPool{
 			matches:    nil,
 			mode:       mode,
@@ -278,7 +279,7 @@ func (s *Service) rankedPool(
 		return searchPool{}, err
 	}
 	if len(terms) == 0 && mode != memory.ModeHybrid {
-		pool, err := s.literalPool(ctx, query, conversations, filter, limit)
+		pool, err := s.literalPool(ctx, g, query, eligible, filter, limit)
 		if degraded != nil {
 			pool.mode, pool.diagnostic = mode, degraded
 		}
@@ -337,68 +338,6 @@ func (s *Service) queryVector(ctx context.Context, g generation, query string) (
 	}
 	s.recordProvider(ctx, g, true, err)
 	return vector, err
-}
-
-// literalPool stops after collecting enough verified matches from recency-ordered conversations.
-func (s *Service) literalPool(
-	ctx context.Context,
-	query string,
-	conversations []Conversation,
-	filter ChunkFilter,
-	limit int,
-) (searchPool, error) {
-	out := searchPool{
-		matches:    nil,
-		mode:       memory.ModeExact,
-		diagnostic: nil,
-	}
-	needle := foldText(query)
-	for _, candidate := range conversations {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		history, err := s.readHistory(ctx, candidate, Watermark{}, true)
-		if err != nil {
-			return out, err
-		}
-		for _, turn := range history.turns {
-			for _, block := range turn.blocks {
-				if !filter.Blocks.Matches(block.kind) ||
-					(filter.Since.IsSome() && block.stamp.Before(filter.Since.OrEmpty())) ||
-					(filter.Until.IsSome() && block.stamp.After(filter.Until.OrEmpty())) {
-					continue
-				}
-				if !containsFolded(block.text, needle) {
-					continue
-				}
-				chunk := Chunk{
-					ID:              0,
-					ConversationKey: candidate.Key,
-					RootID:          candidate.RootID,
-					ProjectKey:      candidate.ProjectKey,
-					Turn:            turn.number,
-					Index:           0,
-					AnchorCursor:    block.cursor,
-					AnchorSlot:      block.slot,
-					Kind:            block.kind,
-					CreatedAt:       block.stamp,
-					Text:            block.text,
-					ContentHash:     "",
-				}
-				out.matches = append(out.matches, rankedMatch{
-					chunk:   chunk,
-					score:   0,
-					best:    0,
-					lexical: true,
-					vector:  false,
-				})
-				if len(out.matches) >= limit {
-					return out, nil
-				}
-			}
-		}
-	}
-	return out, nil
 }
 
 // webHit maps a candidate to a stable timeline jump with truthful highlighting and provenance.

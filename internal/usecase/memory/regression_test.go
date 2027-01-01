@@ -150,6 +150,7 @@ func TestRecallRejectsAnInvalidatedGeneration(t *testing.T) {
 	c := testConversation(root.RootID, root.ProjectKey)
 	caller := testCaller(testRoot("orch-2", "caller"), memory.ScopeAll)
 	eligible := EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{c},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,
@@ -214,6 +215,7 @@ func TestAgentTitleHygiene(t *testing.T) {
 	c := testConversation(root.RootID, root.ProjectKey)
 	caller := testCaller(root, memory.ScopeCurrent)
 	eligible := EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{c},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,
@@ -233,6 +235,8 @@ func TestAgentTitleHygiene(t *testing.T) {
 	}, nil).Times(4)
 	chunk := rankChunk(1, 1, memory.BlockUser, "auth note")
 	store.EXPECT().SearchFTS(gomock.Any(), gomock.Any()).Return([]LexicalMatch{{Chunk: chunk, MatchedTerms: 1}}, nil)
+	store.EXPECT().StorageError().Return(nil)
+	store.EXPECT().ListIndexedConversations(gomock.Any()).Return(nil, nil)
 	// Act through the four agent metadata paths and the Operator history search.
 	list, listErr := svc.Sessions(t.Context(), caller, mcp.SessionsRequest{})
 	get, getErr := svc.Get(t.Context(), caller, mcp.GetRequest{})

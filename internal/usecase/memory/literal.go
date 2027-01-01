@@ -27,9 +27,7 @@ func (s *Service) completeWebSnippets(
 	var ids []int64
 	for i := range hits {
 		chunk := &matches[i].chunk
-		// A shorter first passage cannot have a continuation under passageBoundary.
-		if len(hits[i].MatchRanges) != 0 ||
-			(chunk.Index == 0 && utf8.RuneCountInString(chunk.Text) < passageTarget-passageOverlap) {
+		if len(hits[i].MatchRanges) != 0 || !chunk.mayHaveSiblingPassages() {
 			continue
 		}
 		ids = append(ids, chunk.ID)
@@ -227,6 +225,12 @@ func continuationStart(source []rune) int {
 
 // foldRune selects a canonical scalar from the Unicode simple case-folding cycle.
 func foldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if r >= 'a' && r <= 'z' {
+			return r - ('a' - 'A')
+		}
+		return r
+	}
 	first := r
 	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
 		first = min(first, next)

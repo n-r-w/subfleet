@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 
@@ -30,6 +31,9 @@ type IndexStore interface {
 	// LoadBlockPassages returns ordered sibling passages for one representative ID per selected block.
 	LoadBlockPassages(ctx context.Context, ids []int64) (map[int64][]string, error)
 	SearchFTS(ctx context.Context, query FTSQuery) ([]LexicalMatch, error)
+	// ScanLiteralCandidates visits possible folded matches by descending creation time then ID.
+	// Returning false stops the scan. The visitor must not reenter the store.
+	ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) bool) error
 	ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error
 	LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error)
 	// NextUnembeddedBatch returns up to limit unembedded prose chunks belonging to the newest pending managed root.
@@ -132,6 +136,27 @@ type Chunk struct {
 	ContentHash     string           // Fingerprint of the text used to invalidate changed embeddings.
 }
 
+// mayHaveSiblingPassages recognizes continuations and first passages long enough to split.
+func (c *Chunk) mayHaveSiblingPassages() bool {
+	return c.Index > 0 || utf8.RuneCountInString(c.Text) >= passageMinBreak
+}
+
+// ChunkCursor identifies the last visited candidate in recency order.
+type ChunkCursor struct {
+	CreatedAt time.Time // Source timestamp at millisecond precision.
+	ID        int64     // Tie breaker within the millisecond.
+}
+
+// LiteralQuery bounds candidate retrieval before exact verification.
+type LiteralQuery struct {
+	Conversations []Conversation         // Eligible conversation identities.
+	Blocks        memory.BlockSet        // Selected content categories.
+	Since         mo.Option[time.Time]   // Inclusive lower time bound.
+	Until         mo.Option[time.Time]   // Inclusive upper time bound.
+	Probe         string                 // Literal substring required by the caller.
+	Before        mo.Option[ChunkCursor] // Exclusive continuation position.
+}
+
 // ConversationChunks replaces the derived chunks for the complete affected turn range.
 type ConversationChunks struct {
 	Conversation IndexedConversation // Identity and new watermark committed with the replacement.
@@ -182,13 +207,14 @@ type LexicalMatch struct {
 
 // HistoryFilter constrains durable conversation resolution.
 type HistoryFilter struct {
-	Scope            memory.Scope        // Effective scope for the caller.
-	RootID           string              // Current managed task for ScopeCurrent.
-	ProjectKey       string              // Root project for ScopeWorkspace.
-	GroupFilter      projectgroup.Filter // Optional human-only project group restriction.
-	ConversationKey  mo.Option[string]   // Optional exact conversation within the authorized scope.
-	IncludeArchived  bool                // Include archived roots in addition to active roots.
-	IncludeDelegated bool                // Include delegated conversations under matching roots.
+	IncludeWatermarks bool                // Request durable activity upper bounds in the eligibility snapshot.
+	Scope             memory.Scope        // Effective scope for the caller.
+	RootID            string              // Current managed task for ScopeCurrent.
+	ProjectKey        string              // Root project for ScopeWorkspace.
+	GroupFilter       projectgroup.Filter // Optional human-only project group restriction.
+	ConversationKey   mo.Option[string]   // Optional exact conversation within the authorized scope.
+	IncludeArchived   bool                // Include archived roots in addition to active roots.
+	IncludeDelegated  bool                // Include delegated conversations under matching roots.
 }
 
 // RootEligibility is authoritative root metadata, resolved from the durable history store.
@@ -209,6 +235,7 @@ type RootEligibility struct {
 
 // EligibleConversations contains durable candidates in recency order for one scoped request.
 type EligibleConversations struct {
+	Watermarks              map[string]Watermark       // Durable bounds by conversation key, nil unless requested.
 	Conversations           []Conversation             // Eligible conversations ordered by latest activity.
 	Roots                   map[string]RootEligibility // Latest root metadata keyed by root ID.
 	ExcludedProjectsOmitted bool                       // Whether exclusion removed otherwise matching candidates.
