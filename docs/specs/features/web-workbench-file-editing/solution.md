@@ -166,6 +166,7 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
     - `422`: `non_regular_file`.
   - `PUT /api/v1/web/tasks/{id}/diff/file` and `PUT /api/v1/web/projects/{projectKey}/diff/file`:
     - Reuses `AuthorizeCheckout` (`403 protected`, `404 unknown_*`, `409 stale`, `422 not_repository/missing_directory`), `404 file_not_found`, `409 conflict` (`WebFileConflictError`), `413 payload_too_large` (1 MiB working-tree diff edit cap matching diff side cap, with clear hint to edit > 1 MiB files in `FileViewer` up to 2 MiB), `403 permission_denied`, `200 WebDiffFileSaveResponse`.
+    - *Superseded note:* `SaveDiffFile` remains in `usecase/workbench`, but now verifies the checkout root through `usecase/checkout.Service` (`webfile.RootVerifier`) without requesting optional Git comparison metadata lookup. See [`docs/arch.md`](../../../arch.md) and [code navigation architecture](../web-workbench-code-navigation/architecture.md).
 - **Serialized Temp-First Atomic Write Semantics (Go backend):**
   1. Re-validate grant provenance (project root + relPath vs. host policy) or checkout binding, reject symlinks in project scope (`os.OpenRoot` + component `Lstat`), resolve admitted symlink target in host scope, confirm target is an existing regular file, validate UTF-8/no-NUL and byte limit.
   2. Prepare and write exact bytes into a same-directory temp file (`os.CreateTemp(admittedDir, ".subfleet-save-*")`) preserving `stat.Mode().Perm()`, then `Close()` (cleaning up on any failure).

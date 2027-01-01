@@ -22,6 +22,8 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
 
 ## Solution Overview
 
+> **Superseded ownership note:** Live checkout selection and `gitops.CheckoutAuthorizer` are now owned by `internal/usecase/checkout.Service` rather than `usecase/workbench.Reviewer`. Git authorization enriches the verified selection with project/base-ref metadata; file operations use `webfile.RootVerifier` without that lookup. See [`docs/arch.md`](../../../arch.md) and [code navigation architecture](../web-workbench-code-navigation/architecture.md).
+
 1. **Unified Read Path & Live Worktree Association (`workbench.Reviewer` + `infra/gitops` + `infra/gitworktree` + `infra/projectdir`)**:
    - `workbench.Reviewer` remains the single authorization owner for task/session checkouts: it verifies task/member origin, resolves live root and Git common directory, derives `projectKey` (`projectid.Key`), and resolves any recorded worktree `base_ref` by matching the **actual selected live checkout root** via `domain/workspace.CheckoutIndex.Associate`.
    - `GET /api/v1/web/tasks/{id}/changes` and `GET /api/v1/web/tasks/{id}/diff` remain backward-compatible for existing callers while additively carrying `project_key`, `git_state`, `committed`, `recent_commits`, `selected_commit`, and scoped historical diff selectors (`layer`, `base`, `commit`) end to end through URL, cache keys, and drawer paging. History/base lookup failures never hide local uncommitted changes.

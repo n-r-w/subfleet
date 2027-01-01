@@ -109,18 +109,22 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Provides: `controller/bridge.Usecase`.
 - `internal/pkg/projection/transcript`:
   - Purpose: shared in-memory transcript projection for `usecase/webmonitor` and `usecase/memory`, handling tool pairing, subagent and workflow decoding, and stable transcript anchors without transport or storage dependencies.
+- `internal/usecase/checkout`:
+  - Purpose: owns read-only verification of recorded workspace directories and live review checkout selection without mutating the registry. Separates root verification (for file operations, omitting optional Git comparison metadata lookup) from enriched Git authorization (for Git mutations/history), sharing one internal selection over visible task/member origins and registered project checkouts.
+  - Consumes: `Repository` (`repository/workspace`), `ReviewOrigins` (`repository/inspection`), `DirResolver` (`infra/projectdir`), `RootReader` (`infra/projectdir`), and `GitInspector` (`infra/gitworktree`).
+  - Provides: `gitops.CheckoutAuthorizer`, `webfile.RootVerifier`, `liveworkspace.ReviewOwnerResolver`, `filebrowser.Workspaces`, `terminal.DirectoryResolver`, and `workbench.WorkspaceCheckouts`.
 - `internal/usecase/workbench`:
-  - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves verified task and session origins before requesting read-only file, direct-path mention, and Git data for one checkout.
+  - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer consumes `usecase/checkout` for verified live review selection and requests read-only file, direct-path mention, and Git data for one checkout; `SaveDiffFile` verifies the root via `usecase/checkout` before delegating to `usecase/webfile`.
 - `internal/usecase/filebrowser`:
   - Purpose: orchestrates read-only project tree listing, project file/directory search, host single-folder browsing/completion, and pre-grant path validation for browser-initiated file opens.
-  - Consumes: `TaskWorkspaces` (`usecase/workspace`) and `BrowserFS` (`infra/projectdir`).
-  - Provides: `controller/web.FileBrowserUsecase` and `usecase/webfile.BrowserPathResolver`.
+  - Consumes: `Workspaces` (`usecase/checkout`) and `BrowserFS` (`infra/projectdir`).
+  - Provides: `controller/web.FileBrowserUsecase`, `usecase/webfile.BrowserPathResolver`, and `liveworkspace.BrowserOwnerResolver`.
 - `internal/usecase/webfile`:
-  - Purpose: issues and inspects bounded read-only file grants (both transcript-linked and explicit browser-initiated opens via `BrowserPathResolver`), classifies text/Markdown/HTML/image/PDF/binary previews, and streams safe raw content and sandboxed HTML previews subject to `infra/hostfile` path policy.
+  - Purpose: owns file grants (transcript-linked, browser-initiated via `BrowserPathResolver`, and code navigation via `codenav.Access`), revalidation before writes, byte limits, hash checks, atomic replacement, bounded classification, and safe content/HTML preview streaming subject to `infra/hostfile` path policy and `usecase/checkout` root verification.
 - `internal/usecase/workspace`:
-  - Purpose: owns project creation and registration, checkout inventory, verified registered task-directory resolution, worktree provisioning and guarded removal.
+  - Purpose: owns project creation and registration, checkout inventory, worktree provisioning and guarded removal.
   - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).
-  - Provides: `controller/web.ProjectUsecase`, `usecase/workbench.Workspaces`, `usecase/workbench.TaskDirectoryVerifier`, and `usecase/filebrowser.TaskWorkspaces`.
+  - Provides: `controller/web.ProjectUsecase` and `usecase/workbench.Workspaces`.
 - `internal/domain/settings` and `internal/usecase/settings`: define typed preference namespaces and resolve defaults, global values, and project overrides. The use case validates changes before persistence.
 - `internal/domain/quota` and `internal/usecase/quota`: model provider-agnostic subscription quota snapshots, window normalization, and preference schemas in the domain; coordinate configuration-driven subscription discovery, in-memory snapshot caching, `RM50` preference synchronization, TopBar summary projection, debounced post-turn and client-gated periodic refreshes, and passive Codex push updates via driver implementations of the quota coordinator's collector interfaces.
 - `internal/domain/gitops` and `internal/usecase/gitops`: model Git state and operation results, authorize checkout mutations, and coordinate hosted reviews and drafting with the resolved writing preferences.
@@ -396,8 +400,9 @@ flowchart TD
       - pi/ - Pi setup rules, `agent_name` syntax validation, ownership checks, and install/uninstall/dry-run planning
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
     - bridge/ - stdio MCP bridge session lifecycle, single-flight unknown-session recovery, and disconnect teardown
+    - checkout/ - read-only checkout directory verification, live review selection, and consumer-specific authorization ports
     - filebrowser/ - project tree/search, host folder browsing/completion, and pre-grant browser open path resolution
-    - webfile/ - transcript and browser-initiated file grants, bounded classification, and safe content/HTML preview streaming
+    - webfile/ - transcript, browser-initiated, and code-navigation file grants, write revalidation, bounded classification, and safe content/HTML preview streaming
     - webmonitor/ - task and session projections, live overlays and per-tab SSE
     - memory/ - session memory and conversation history search
     - workbench/ - managed commands, launch options and workspace review

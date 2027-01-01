@@ -26,7 +26,7 @@ The Workbench and daemon ship together. CodeMirror owns hit testing and reveal. 
 
 - **Editor integration:** shares symbol interaction and result selection between current source and the working side of a diff. The working-only extension is independent of Find's all-pane extensions.
 - **Navigation use case:** owns revision checks, the engine contract and the bounded conversion from candidates to viewer results.
-- **File access:** reuses the reviewer for selected checkout authorization, project directory admission for rooted paths and host policy for explicit external targets. File grants own rights and expiration, not the picker.
+- **File access:** uses `usecase/checkout` (`webfile.RootVerifier`) for selected live review root verification without optional Git comparison metadata enrichment, `infra/projectdir` for rooted path admission, and `infra/hostfile` policy for explicit external targets. `usecase/webfile` owns file grants, rights, expiration, write eligibility, and navigation admission, not the picker.
 - **Built-in engine:** uses GoTreeSitter syntax trees and Canopy Facts, not Canopy's workspace index. Extracts declarations, imports, lexical regions and occurrences from supplied text; keeps parser types private.
 
 ## Component diagram
@@ -61,16 +61,17 @@ flowchart TD
 - `web/src/components/codenav/`, `codeeditor/`, `fileviewer/`, `changes/`: lazy interactions and existing navigation hosts.
 - `api/operator/main.tsp`, `internal/controller/web/`: generated HTTP operations, validation and response mapping.
 - `internal/usecase/codenav/`: orchestration and consumer-owned contracts.
-- `internal/usecase/webfile/`, `internal/infra/projectdir/`: file admission, discovery and grant rights.
-- `internal/infra/codenav/`: parser, reusable summaries and resolution. `internal/app/` wires the engine and access provider after the existing reviewer and file service.
+- `internal/usecase/checkout/`: live review checkout selection and root verification (no optional Git enrichment for file operations).
+- `internal/usecase/webfile/`, `internal/infra/projectdir/`: file admission, discovery, alias re-entry checks and grant rights.
+- `internal/infra/codenav/`: parser, reusable physical-path summaries, request-local alias index and resolution. `internal/app/` wires `checkout`, `webfile`, `reviewer`, `gitops` and `codenav` directly without a late navigation wrapper or reviewer dependency in `webfile` or `checkout`.
 
 ## Data Models
 
-A query carries a verified path, optional checkout, logical text, operation, position and admitted file access. Cached dependencies are keyed by checkout, path and text digest. Neither draft text nor grants are shared through this cache. A result contains locations, availability and whether a bound stopped the lookup.
+A query carries a verified path, optional checkout, logical text, operation, position and admitted file access. Cached dependencies are keyed by checkout, physical path and text digest; request-local import alias spellings are mapped to physical documents inside the request index and never stored in the shared cache. Neither draft text nor grants are shared through this cache. A result contains locations, availability and whether a bound stopped the lookup.
 
 ## Programming Interfaces
 
-The navigation use case consumes `Access` for the origin, `Workspace` for the resulting file rights and `Engine` for both operations. The engine receives only the read side (`Files`) of a workspace. A future language server adapter can implement the same engine interface without changing the user interaction, HTTP contract or grant policy. No LSP configuration or process lifecycle is active.
+The navigation use case consumes `Access` for the origin, `Workspace` for the resulting file rights and `Engine` for both operations. The engine receives only the read side (`Files`) of a workspace: `Files.Read` returns a `Snapshot` pairing the admitted physical path with normalized logical text so aliases are deduplicated and parsed by physical identity. `Workspace.Grant(ctx, openingPath, physicalPath)` rechecks the matched opening route, verifies the resolved physical path matches, preserves the original grant and active draft on same-physical-file reveals, and returns the already-admitted text for reference previews. A future language server adapter can implement the same engine interface without changing the user interaction, HTTP contract or grant policy. No LSP configuration or process lifecycle is active.
 
 ## Contracts
 
@@ -95,7 +96,7 @@ Load editor code lazily. Parse only on demand; bound discovery, input bytes, ide
 
 ### Security
 
-A known source does not authorize an arbitrary root. Unrooted documents have no workspace crawl. Explicit relative dependencies such as `../shared.ts` may be opened through host policy. Do not search external dependency caches implicitly. Omit denied paths and previews. External grants remain distinct from writable grants even for the same path; inspection and save enforce their rights.
+A known source does not authorize an arbitrary root. Unrooted documents have no workspace crawl. Explicit relative dependencies outside the retained checkout (such as `../shared.ts`) may follow symlinks through host policy; if an external alias resolves back inside the retained root, rooted policy is also enforced without upgrading external read-only rights. Rooted project and review admission continues to reject symlinks. Do not search external dependency caches implicitly. Omit denied paths and previews. Final grants are rechecked via the matched opening route and pinned to the verified physical path, never silently redirecting to a changed symlink destination. External grants remain distinct from writable grants even for the same path; inspection and save enforce their rights.
 
 ### Reliability and Observability
 
