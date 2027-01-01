@@ -28,6 +28,7 @@
       // Assert a Start argument does not grant checkout authority, and non-Git reads report the repository problem.
       "expect_mode":"partial","expect":{"is_error":true}},
     // Act on the visible tasks before initializing the review repository.
+    {"id":"unregistered-cwd-roster","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-3/checkouts"},"expect_mode":"partial","expect":{"status":200,"body":{"workspaces":[{"problem":{"code":"unknown_directory"}}]}}},
     {"id":"unregistered-cwd","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","path_params":{"task":"orch-3"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"unknown_directory"}}},
     {"id":"no-repo","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","path_params":{"task":"orch-2"},"capture_headers":["Mcp-Session-Id"]}},
     {"id":"no-repo-diff","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","query":{"root":["{{steps.plain.response.cwd}}"],"path":["reports/check.txt"]},"path_params":{"task":"orch-2"}},"expect_mode":"partial","expect":{"status":422,"body":{"code":"not_repository"}}},

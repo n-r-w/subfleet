@@ -663,6 +663,24 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	}
 }
 
+// TestCheckoutRosterUnknownDirectory keeps the root row for a chat without a recorded directory.
+func TestCheckoutRosterUnknownDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange a chat with no recorded checkout metadata.
+	bindings := NewMockWorkspaceCheckouts(gomock.NewController(t))
+	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
+	origins := []ReviewOrigin{{}}
+	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), "").Return("", review.ErrUnknownDirectory)
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, review.ErrUnknownDirectory)
+	// Act.
+	roster, err := reviewer.Checkouts(t.Context(), "task")
+	// Assert the problem belongs to the root row rather than the roster.
+	require.NoError(t, err)
+	require.Len(t, roster.Workspaces, 1)
+	require.ErrorIs(t, roster.Workspaces[0].Err, review.ErrUnknownDirectory)
+}
+
 // TestCheckoutRosterAnchorTimeout rejects incomplete inventory after a child Git timeout.
 func TestCheckoutRosterAnchorTimeout(t *testing.T) {
 	t.Parallel()

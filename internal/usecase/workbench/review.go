@@ -84,7 +84,8 @@ func (s *Reviewer) Checkouts(ctx context.Context, task string) (web.TaskCheckout
 	common := mo.Some(anchor.GitCommonDir)
 	if anchorErr != nil {
 		// Only expected absence permits a roster limited to recorded disclosures.
-		if !errors.Is(anchorErr, checkout.ErrMissingDirectory) && !errors.Is(anchorErr, checkout.ErrNotRepository) &&
+		if !errors.Is(anchorErr, checkout.ErrUnknownDirectory) && !errors.Is(anchorErr, checkout.ErrMissingDirectory) &&
+			!errors.Is(anchorErr, checkout.ErrNotRepository) &&
 			!errors.Is(anchorErr, workspace.ErrNoWorkingDirectory) && !errors.Is(anchorErr, checkout.ErrStale) {
 			return web.TaskCheckouts{}, anchorErr
 		}
