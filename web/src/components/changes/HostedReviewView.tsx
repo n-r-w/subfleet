@@ -34,10 +34,10 @@ export default function HostedReviewView({
   onPairChange,
 }: {
   /** Returns directly to the owning workspace. */ onClose?: () => void;
-  /** Persists the requested branch locator on the current visit. */ onPairChange?: (
+  /** Persists the requested branch locator on the current visit. */ onPairChange: (
     pair: ReviewContext['pair'],
   ) => void;
-  /** Initial checkout and branch pair. */ context: ReviewContext;
+  /** Active checkout and branch pair. */ context: ReviewContext;
   /** Drafts survive closing the form and switching checkouts. */ drafts: ReadonlyMap<
     string,
     ReviewDraft
@@ -49,14 +49,8 @@ export default function HostedReviewView({
   const listHeight = useSearchListHeight();
   const sourceId = useId();
   const targetId = useId();
-  const [pair, setPair] = useState(context.pair);
-  const locator = JSON.stringify(context.pair);
-  const [currentLocator, setCurrentLocator] = useState(locator);
-  if (currentLocator !== locator) {
-    setCurrentLocator(locator);
-    setPair(context.pair);
-  }
-  const query = useReviewStatus(context, pair);
+  const { pair } = context;
+  const query = useReviewStatus(context);
   const status = query.data;
   const canonical = status && canonicalReviewPair(pair, status);
   const identity = canonical && status ? reviewPairKey(canonical, status) : undefined;
@@ -127,8 +121,7 @@ export default function HostedReviewView({
   const select = (next: typeof pair) => {
     request.cancel();
     setCopied(undefined);
-    setPair(next);
-    onPairChange?.(next);
+    onPairChange(next);
   };
   const submit = async () => {
     if (!canSubmit || !canonical) return;

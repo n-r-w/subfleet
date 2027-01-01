@@ -1,4 +1,10 @@
-import { type DiffSelection, parseDiffSelection, workbenchDiffSelection } from './diffRoute';
+import { parseLineHash } from '../api/lineHash';
+import {
+  comparisonKey,
+  type DiffSelection,
+  parseDiffSelection,
+  workbenchDiffSelection,
+} from './diffRoute';
 import { randomId } from './workbenchJournal';
 /** Plain 4-coordinate symbol range (decoupled from CodeLocation API payload). */
 export interface PlainCodeRange {
@@ -14,11 +20,23 @@ export interface PlainCodeRange {
 
 /** One-shot target position applied when a visit has no saved position snapshot. */
 export type NavigationReveal =
-  | { kind: 'symbol'; position: PlainCodeRange }
-  | { kind: 'lines'; lineStart?: number; lineEnd?: number };
+  | {
+      /** Destination type. */
+      kind: 'symbol';
+      /** Symbol coordinates. */
+      position: PlainCodeRange;
+    }
+  | {
+      /** Destination type. */
+      kind: 'lines';
+      /** First selected line. */
+      lineStart?: number;
+      /** Last selected line. */
+      lineEnd?: number;
+    };
 
 /** Minimal serializable navigation metadata stored under location.state.nav. */
-export interface NavHistoryState {
+interface NavHistoryState {
   /** Stable identifier for this visit; preserved on preference REPLACE, rotated on PUSH or semantic REPLACE. */
   visitId: string;
   /** Optional initial reveal; preserved on preference REPLACE while unconsumed, omitted once acknowledged. */
@@ -50,11 +68,56 @@ type RouteLocation = Pick<Location, 'pathname' | 'search'> &
 
 /** Mutually exclusive center-stage destinations. */
 export type WorkbenchInspection =
-  | { kind: 'hosted'; root?: string; remote?: string; sourceBranch?: string; targetBranch?: string }
-  | { kind: 'link'; files: string[]; source?: string; item?: string; slot?: string; arg?: string }
-  | { kind: 'browser'; scope: 'project' | 'host'; path: string }
-  | { kind: 'grant'; token: string; lineStart?: number; lineEnd?: number }
-  | { kind: 'diff'; selection: DiffSelection; rawPath: string };
+  | {
+      /** Destination type. */
+      kind: 'hosted';
+      /** Repository root. */
+      root?: string;
+      /** Review remote. */
+      remote?: string;
+      /** Proposed branch. */
+      sourceBranch?: string;
+      /** Destination branch. */
+      targetBranch?: string;
+    }
+  | {
+      /** Destination type. */
+      kind: 'link';
+      /** Raw link traversal. */
+      files: string[];
+      /** Transcript cursor. */
+      source?: string;
+      /** Task item. */
+      item?: string;
+      /** Session slot. */
+      slot?: string;
+      /** Tool argument. */
+      arg?: string;
+    }
+  | {
+      /** Destination type. */
+      kind: 'browser';
+      /** Browser namespace. */
+      scope: 'project' | 'host';
+      /** Requested file. */
+      path: string;
+    }
+  | {
+      /** Destination type. */
+      kind: 'grant';
+      /** File grant. */
+      token: string;
+      /** First selected line. */
+      lineStart?: number;
+      /** Last selected line. */
+      lineEnd?: number;
+    }
+  | {
+      /** Destination type. */
+      kind: 'diff';
+      /** Compared revisions and file. */
+      selection: DiffSelection;
+    };
 
 /** Parameters retained when replacing or dismissing an embedded inspection. */
 const workspaceParams = ['panel', 'worktree', 'checkout', 'tab'];
@@ -73,13 +136,7 @@ export function parseWorkbenchInspection({
   const optional = (key: string) => p.get(key) ?? undefined;
   const token = p.get('grant');
   if (token) {
-    const lines = /^#L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(hash ?? '');
-    return {
-      kind: 'grant',
-      token,
-      lineStart: lines ? Number(lines[1]) : undefined,
-      lineEnd: lines?.[2] ? Number(lines[2]) : undefined,
-    };
+    return { kind: 'grant', token, ...parseLineHash(hash ?? '') };
   }
   if (p.get('review') === '1')
     return {
@@ -99,7 +156,7 @@ export function parseWorkbenchInspection({
     optional('base'),
     optional('commit'),
   );
-  if (selection) return { kind: 'diff', selection, rawPath: selection.path };
+  if (selection) return { kind: 'diff', selection };
   const files = p.getAll('file');
   if (files.length && !pathname.startsWith('/projects/'))
     return {
@@ -143,20 +200,18 @@ export function buildWorkbenchSearch(search: string, inspection?: WorkbenchInspe
     }
     case 'diff': {
       const { root, layer, base, commit } = inspection.selection;
-      add({ diff: inspection.rawPath, root, layer, base, commit });
+      add({ diff: inspection.selection.path, root, layer, base, commit });
       break;
     }
   }
   return p.toString();
 }
 
-/** Exclude comparison display hints from mounted document identity. */
-function comparisonKey(owner: string, selection?: DiffSelection) {
-  if (!selection) return;
-  const { root, path, layer, base, commit } = selection;
-  return JSON.stringify([owner, root, path, layer, base || '', commit || '']);
+/** A malformed standalone route has no comparison identity. */
+function standaloneComparisonKey(owner: string, p: URLSearchParams) {
+  const selection = parseDiffSelection(p);
+  return selection && comparisonKey(owner, selection);
 }
-
 /** Normalize the active workspace independently of inspector preferences. */
 function ownerKey(pathname: string, p: URLSearchParams) {
   return `${pathname}::${p.get(pathname.startsWith('/projects/') ? 'checkout' : 'worktree') ?? ''}`;
@@ -169,7 +224,7 @@ export function navigationDocumentKey(location: Pick<Location, 'pathname' | 'sea
   const p = new URLSearchParams(search),
     owner = ownerKey(pathname, p);
   if (standaloneDiff.test(pathname))
-    return JSON.stringify([owner, p.get('grant') || comparisonKey(owner, parseDiffSelection(p))]);
+    return JSON.stringify([owner, p.get('grant') || standaloneComparisonKey(owner, p)]);
   const inspection = parseWorkbenchInspection(location);
   switch (inspection?.kind) {
     case 'hosted':
@@ -177,14 +232,14 @@ export function navigationDocumentKey(location: Pick<Location, 'pathname' | 'sea
     case 'grant':
       return JSON.stringify([owner, inspection.kind, inspection.token]);
     case 'diff':
-      return comparisonKey(owner, inspection.selection) ?? owner;
+      return comparisonKey(owner, inspection.selection);
     default:
       return JSON.stringify([owner, inspection]);
   }
 }
 
 /** Compact summary of one committed visit in this tab's history trail. */
-export interface TrailEntry {
+interface TrailEntry {
   /** Matches location.state.nav.visitId. */
   visitId: string;
   /** Normalized route kind. */
@@ -237,7 +292,7 @@ export function buildTrailEntry(
       !isStandaloneGrant &&
       readNavState(state)?.reveal !== undefined,
     standaloneDiffKey:
-      routeKind === 'standalone-diff' ? comparisonKey(owner, parseDiffSelection(p)) : undefined,
+      routeKind === 'standalone-diff' ? standaloneComparisonKey(owner, p) : undefined,
   };
 }
 
@@ -245,8 +300,6 @@ export function buildTrailEntry(
 export interface BrowserHistoryBounds {
   /** Verified number of retained predecessors. */
   currentIndex?: number;
-  /** Coarse fallback without the Navigation API. */
-  hasPredecessorHint?: boolean;
 }
 
 /** Read fresh bounds immediately before traversal. */
@@ -256,7 +309,9 @@ export function defaultBrowserHistoryBounds(): BrowserHistoryBounds {
   ).navigation?.currentEntry?.index;
   return currentIndex !== undefined && currentIndex >= 0
     ? { currentIndex }
-    : { hasPredecessorHint: window.history.length > 1 };
+    : window.history.length <= 1
+      ? { currentIndex: 0 }
+      : {};
 }
 
 /** Maximum tab-local ancestry including forward visits. */
@@ -326,15 +381,11 @@ function predecessors(trail: NavigationTrail, bounds: BrowserHistoryBounds) {
 }
 
 /** Verified traversal and visible controls for the embedded stage. */
-export interface WorkbenchAnchors {
+interface WorkbenchAnchors {
   /** Distance to a proven immediate owner visit (session, task, or project). */
   basePopOffset: number | null;
   /** Distance to a proven main task or project base screen across stacked sessions and inspections. */
   rootClosePopOffset: number | null;
-  /** Includes nested files on a cold transcript link. */
-  visibleDepth: number;
-  /** Show Close on every Workbench view above the main task or project screen. */
-  showClose: boolean;
   /** A retained predecessor exists. */
   canStepBack: boolean;
 }
@@ -342,7 +393,6 @@ export interface WorkbenchAnchors {
 /** Resolve immediate owner and root task/project anchors across contiguous Workbench visits. */
 export function resolveWorkbenchAnchors(
   trail: NavigationTrail,
-  location: RouteLocation,
   bounds: BrowserHistoryBounds,
   resolvedTaskKey?: string,
 ): WorkbenchAnchors {
@@ -381,37 +431,15 @@ export function resolveWorkbenchAnchors(
       }
     }
   }
-  const inspection = parseWorkbenchInspection(location);
-  const coldDepth = inspection?.kind === 'link' ? inspection.files.length : 1;
-  const visibleDepth = basePopOffset !== null || run >= 2 ? run : Math.max(run, coldDepth);
   return {
     basePopOffset,
     rootClosePopOffset,
-    visibleDepth,
-    showClose: Boolean(
-      current?.routeKind === 'workbench' && (current.isInspection || current.isSession),
-    ),
     canStepBack: visits.length > 1,
   };
 }
 
-/** A session may return only through its own task's uninterrupted history. */
-export function resolveSessionParentPopOffset(
-  trail: NavigationTrail,
-  targetTaskKey: string,
-  bounds: BrowserHistoryBounds,
-) {
-  for (const [offset, entry] of predecessors(trail, bounds).entries()) {
-    if (entry.taskKey !== targetTaskKey) break;
-    if (!entry.isSession && !entry.isInspection) return offset;
-  }
-  return null;
-}
-
 /** Standalone viewer traversal controls. */
-export interface StandaloneAnchors {
-  /** Retained drill steps. */
-  drillDepth?: number;
+interface StandaloneAnchors {
   /** Show the Back action. */
   canBack: boolean;
   /** Verified distance to the origin for Close. */
@@ -426,10 +454,9 @@ export interface StandaloneAnchors {
 export function resolveStandaloneFileAnchors(
   trail: NavigationTrail,
   bounds: BrowserHistoryBounds,
-): StandaloneAnchors & { drillDepth: number } {
+): StandaloneAnchors {
   const drillDepth = predecessors(trail, bounds).length - 1;
   return {
-    drillDepth,
     canBack: drillDepth >= 1,
     closePopOffset: drillDepth >= 2 ? drillDepth : null,
   };

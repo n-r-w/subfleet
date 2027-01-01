@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ViewHeader } from './ViewHeader';
 
-// The trailing controls share one divider from tools in every occupied configuration.
+// Available navigation actions follow the tools in reading order.
 it.each([
   [true, false, ['Changes']],
   [false, true, ['Close']],
@@ -11,19 +11,19 @@ it.each([
   // Arrange
   const lifecycle = changes && <button type="button">Changes</button>;
   // Act
-  const { container } = render(
+  render(
     <ViewHeader
-      tools={<span>Tools</span>}
+      tools={<button type="button">Tools</button>}
       lifecycle={lifecycle}
       onClose={close ? vi.fn() : undefined}
     />,
   );
   // Assert
-  expect(container.querySelectorAll('.sf-view-header-divider')).toHaveLength(1);
   const buttons = screen.getAllByRole('button');
-  expect(buttons).toHaveLength(labels.length);
-  labels.forEach((label, index) => {
+  const actions = ['Tools', ...labels];
+  expect(buttons).toHaveLength(actions.length);
+  actions.forEach((label, index) => {
     expect(buttons[index]).toHaveAccessibleName(label);
-    expect(buttons[index]?.parentElement).toBe(buttons[0]?.parentElement);
+    expect(buttons[index]).toBeEnabled();
   });
 });

@@ -8,6 +8,8 @@ import {
   useState,
 } from 'react';
 import { type Location, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { toCodePosition } from '../components/codenav/host';
+import type { CodePosition } from '../components/codenav/types';
 import {
   type BrowserHistoryBounds,
   buildTrailEntry,
@@ -19,7 +21,6 @@ import {
   popTrailEntry,
   pushTrailEntry,
   readNavState,
-  resolveSessionParentPopOffset,
   resolveStandaloneDiffAnchors,
   resolveStandaloneFileAnchors,
   resolveWorkbenchAnchors,
@@ -102,8 +103,11 @@ function createSession(
     command = undefined;
   }
   return {
+    /** Read live traversal bounds. */
     getBounds,
+    /** Hydrated first visit. */
     initial: { location, trail, nav },
+    /** Apply staged work only on its matching arrival. */
     commit(next: Location, nextTrail: NavigationTrail, action: string) {
       const from = trail.entries[trail.cursor]?.visitId;
       const to = nextTrail.entries[nextTrail.cursor]?.visitId;
@@ -128,32 +132,46 @@ function createSession(
       clearPending();
       run?.();
     },
+    /** Capture the mounted viewport before flushing tab state. */
     pagehide() {
       capture?.();
       mirror();
       positions.flush(storage);
     },
+    /** Stable operations shared across visits. */
     actions: {
+      /** Snapshots keyed by retained visit. */
       positions,
+      /** One-shot locators already applied. */
       consumedReveals,
+      /** Cancel pending work on a blocked departure. */
       clearPending,
-      stageJumpOrigin(value: JumpOrigin) {
-        origin = value;
+      /** Bind departure capture to this jump, not to an unrelated navigation. */
+      stageSymbolJump(destination: CodePosition, snapshot: EntryPosition) {
+        const state = freshState({ kind: 'symbol', position: toCodePosition(destination) });
+        const fromVisitId = trail.entries[trail.cursor]?.visitId;
+        origin = fromVisitId ? { fromVisitId, toVisitId: state.nav.visitId, snapshot } : undefined;
+        return state;
       },
+      /** Tie an action to one transition from the committed visit. */
       stageCommand(value: VisitCommand) {
         const fromVisitId = trail.entries[trail.cursor]?.visitId;
         command = fromVisitId ? { ...value, fromVisitId } : undefined;
       },
+      /** Keep only the active viewer capture until it unmounts. */
       registerActiveCapture(fn: () => void) {
         capture = fn;
         return () => {
           if (capture === fn) capture = undefined;
         };
       },
+      /** Suppress replay on subsequent arrivals. */
       acknowledgeReveal(visitId: string) {
         consumedReveals.add(visitId);
       },
+      /** Allocate a new history entry. */
       buildPushState: freshState,
+      /** Replace a destination without inheriting its snapshot. */
       buildSemanticReplaceState: freshState,
     },
   };
@@ -166,7 +184,9 @@ function historyValue(
 ) {
   return {
     ...session.actions,
+    /** Ancestry including the rendering destination. */
     trail: visit.trail,
+    /** Retain the visit and any unapplied reveal. */
     buildPreferenceReplaceState(next: Location) {
       const existing = readNavState(next.state) ?? visit.nav;
       return {
@@ -176,15 +196,17 @@ function historyValue(
           : existing,
       };
     },
+    /** Current position owner. */
     visitId: visit.nav.visitId,
+    /** Initial locator for this visit. */
     reveal: visit.nav.reveal,
     // Render the arriving visit immediately, but recheck eviction at action time.
     getLiveWorkbenchAnchors: (resolvedTaskKey?: string) =>
-      resolveWorkbenchAnchors(visit.trail, visit.location, session.getBounds(), resolvedTaskKey),
-    getLiveSessionParentOffset: (taskKey: string) =>
-      resolveSessionParentPopOffset(visit.trail, taskKey, session.getBounds()),
+      resolveWorkbenchAnchors(visit.trail, session.getBounds(), resolvedTaskKey),
+    /** File controls within live retention. */
     getLiveStandaloneFileAnchors: () =>
       resolveStandaloneFileAnchors(visit.trail, session.getBounds()),
+    /** Comparison controls within live retention. */
     getLiveStandaloneDiffAnchors: () =>
       resolveStandaloneDiffAnchors(visit.trail, session.getBounds()),
   };
@@ -239,19 +261,9 @@ export function NavigationHistoryProvider({
   return <HistoryContext.Provider value={value}>{children}</HistoryContext.Provider>;
 }
 
-/** Standalone component mounts get a private, non-persistent cold visit. */
+/** Access the router's shared visit and capture lifetime. */
 export function useNavigationHistory() {
   const history = useContext(HistoryContext);
-  const [fallback] = useState(() => {
-    if (history) return null;
-    const session = createSession(
-      { pathname: '/', search: '', hash: '', key: 'default', state: null },
-      null,
-      () => ({}),
-    );
-    return historyValue(session, session.initial);
-  });
-  if (history) return history;
-  if (!fallback) throw Error('Missing navigation history');
-  return fallback;
+  if (!history) throw Error('useNavigationHistory requires NavigationHistoryProvider');
+  return history;
 }

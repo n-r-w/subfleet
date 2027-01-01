@@ -139,8 +139,8 @@ class LookupFailure extends Error {
 }
 
 /** Uses pair, publication state, and focus refreshes so external pushes and PRs stay current. */
-export function useReviewStatus(context: ReviewContext | undefined, pair?: ReviewSelection) {
-  const active = pair ?? context?.pair;
+export function useReviewStatus(context: ReviewContext | undefined) {
+  const active = context?.pair;
   const remote = active?.remote;
   const source = active?.source_branch;
   const remoteRef = remote && source ? `refs/remotes/${remote}/${source}` : undefined;

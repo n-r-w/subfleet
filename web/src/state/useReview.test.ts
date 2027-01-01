@@ -1,8 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type PropsWithChildren } from 'react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { expect, it } from 'vitest';
-import { NavigationHistoryProvider } from './NavigationHistoryContext';
+import { NavigationRouter } from '../test/NavigationRouter';
 import { projectDestination, taskDestination, useReview } from './useReview';
 
 // A chat switch preserves the selected Inspector tab, not the previous chat's review.
@@ -48,11 +48,11 @@ it('preserves a project checkout across tabs and diff navigation', () => {
   // Arrange a project URL with both kinds of selectors.
   const wrapper = ({ children }: PropsWithChildren) =>
     createElement(
-      MemoryRouter,
+      NavigationRouter,
       {
         initialEntries: ['/projects/p?checkout=w&worktree=s'],
       },
-      createElement(NavigationHistoryProvider, { storage: null }, children),
+      children,
     );
   const { result } = renderHook(
     () => useReview(undefined, undefined, { projectKey: 'p', isGit: true }),
@@ -80,11 +80,11 @@ it('persists an explicit Files selection before project Git status settles', () 
   // Arrange a project URL before the project metadata identifies it as a Git repository.
   const wrapper = ({ children }: PropsWithChildren) =>
     createElement(
-      MemoryRouter,
+      NavigationRouter,
       {
         initialEntries: ['/projects/p'],
       },
-      createElement(NavigationHistoryProvider, { storage: null }, children),
+      children,
     );
   const { result, rerender } = renderHook(
     ({ isGit }: { isGit: boolean }) => ({
@@ -106,11 +106,11 @@ it('persists an explicit Files selection before project Git status settles', () 
 
 // A diff follows a transcript inspection without navigating away from its session or Inspector.
 it('keeps the session and Inspector while leaving a link and paging diffs', () => {
-  // Arrange a session link opened in the Terminal tab.
+  // Arrange a session link opened in the Files tab.
   const parent = '/tasks/t/sessions/s';
   const wrapper = ({ children }: PropsWithChildren) =>
     createElement(
-      MemoryRouter,
+      NavigationRouter,
       {
         initialEntries: [
           `${parent}?panel=files&worktree=w`,
@@ -120,7 +120,7 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
           },
         ],
       },
-      createElement(NavigationHistoryProvider, { storage: null }, children),
+      children,
     );
   const { result } = renderHook(
     () => ({ review: useReview('t', 's'), location: useLocation(), navigate: useNavigate() }),
@@ -135,9 +135,8 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
   expect(result.current.review).toMatchObject({
     panel: 'terminal',
     worktree: 'w',
-    files: ['docs/README.md'],
+    inspection: { kind: 'link', files: ['docs/README.md'], arg: 'path' },
   });
-  expect(result.current.review.query.get('arg')).toBe('path');
 
   // Act and assert: identical spellings resolve relative to different directories.
   act(() =>
@@ -147,9 +146,11 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
       token: 'child',
     }),
   );
-  expect(result.current.review.files).toEqual(['docs/README.md', 'docs/README.md']);
+  expect(result.current.review.inspection).toMatchObject({
+    files: ['docs/README.md', 'docs/README.md'],
+  });
   act(() => void result.current.navigate(-1));
-  expect(result.current.review.files).toEqual(['docs/README.md']);
+  expect(result.current.review.inspection).toMatchObject({ files: ['docs/README.md'] });
 
   // Act and assert: each comparison has its own visit.
   act(() => result.current.review.diff('/repo', 'a.ts'));
@@ -158,10 +159,9 @@ it('keeps the session and Inspector while leaving a link and paging diffs', () =
   expect(result.current.review).toMatchObject({
     panel: 'terminal',
     worktree: 'w',
-    files: [],
     diffSelection: { path: 'b.ts' },
   });
-  expect(result.current.review.query.has('source')).toBe(false);
+  expect(new URLSearchParams(result.current.location.search).has('source')).toBe(false);
   act(() => void result.current.navigate(-1));
   expect(result.current.review.diffSelection?.path).toBe('a.ts');
 });
@@ -171,11 +171,11 @@ it('opens the diff file and switches to Files together', () => {
   // Arrange a task route displaying a diff while Changes is active.
   const wrapper = ({ children }: PropsWithChildren) =>
     createElement(
-      MemoryRouter,
+      NavigationRouter,
       {
         initialEntries: ['/tasks/t?panel=changes&root=%2Frepo&diff=src%2Fapp.ts&layer=unstaged'],
       },
-      createElement(NavigationHistoryProvider, { storage: null }, children),
+      children,
     );
   const { result } = renderHook(() => useReview('t'), { wrapper });
 

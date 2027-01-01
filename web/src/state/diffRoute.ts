@@ -1,4 +1,5 @@
 import type { DiffOptions } from '../api/client';
+import { formatLineHash, type LineLocator, parseLineHash } from '../api/lineHash';
 import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 
 /** A single checkout comparison plus optional display hints. */
@@ -32,11 +33,12 @@ export interface DiffHostNavigation {
 }
 
 /** Identifies the patch independently of host and display preferences. */
-export function diffViewKey(
-  target: WorkspaceTarget,
-  { root, path, layer, base, commit }: DiffSelection,
-) {
-  return JSON.stringify([workspaceTargetKey(target), root, path, layer, base ?? '', commit ?? '']);
+export function diffViewKey(target: WorkspaceTarget, selection: DiffSelection) {
+  return comparisonKey(workspaceTargetKey(target), selection);
+}
+/** Canonical comparison identity without display hints. */
+export function comparisonKey(owner: string, { root, path, layer, base, commit }: DiffSelection) {
+  return JSON.stringify([owner, root, path, layer, base ?? '', commit ?? '']);
 }
 
 /** Recognizes supported Git comparisons in route parameters. */
@@ -99,22 +101,15 @@ export function buildDiffRoute(
       ? `/tasks/${encodeURIComponent(target.taskId)}`
       : `/projects/${encodeURIComponent(target.projectKey)}`;
   if (grant) query.set(grantParameter, grant.token);
-  return `${owner}/diff?${query}${grant ? diffGrantHash(grant) : ''}`;
+  return `${owner}/diff?${query}${grant ? formatLineHash(grant) : ''}`;
 }
 
 /** A file drill retains the comparison as its route. */
-interface StandaloneDiffGrant {
+interface StandaloneDiffGrant extends LineLocator {
   /** Granted file. */ token: string;
-  /** One-based first line. */ lineStart?: number;
-  /** Inclusive final line. */ lineEnd?: number;
 }
 /** Standalone drill locator. */
 const grantParameter = 'grant';
-
-/** A line fragment can change without changing the granted document. */
-export function diffGrantHash({ lineStart, lineEnd }: StandaloneDiffGrant) {
-  return lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
-}
 
 /** Malformed line fragments do not invalidate an otherwise usable grant. */
 export function parseStandaloneDiffGrant(
@@ -123,10 +118,5 @@ export function parseStandaloneDiffGrant(
 ): StandaloneDiffGrant | undefined {
   const token = params.get(grantParameter);
   if (!token) return;
-  const lines = /^#L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(hash);
-  return {
-    token,
-    lineStart: lines ? Number(lines[1]) : undefined,
-    lineEnd: lines?.[2] ? Number(lines[2]) : undefined,
-  };
+  return { token, ...parseLineHash(hash) };
 }

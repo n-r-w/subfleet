@@ -96,7 +96,7 @@ export function renderSession(path = '/sessions/sf-cached-1') {
       {
         path: '/sessions/:sessionId',
         element: (
-          <NavigationHistoryProvider storage={null}>
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
             <DirtyGuardProvider>
               {' '}
               <Link to="/sessions/other">switch session</Link>

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
 import type { ComponentProps } from 'react';
-import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { useLocation } from 'react-router';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
@@ -18,7 +18,6 @@ import { buildReviewContext } from '../changes/reviewPair';
 import type { useCheckout } from '../changes/useCheckout';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
-import type { BrowserRequest } from './FileViewer';
 
 /** Defer source rendering until a file is opened. */
 const LazyFileViewer = lazy(() =>
@@ -66,19 +65,22 @@ interface StageDiff {
 
 // The URL carries row identity and raw destinations, never a bearer grant.
 function readOrigin(
-  query: URLSearchParams,
+  {
+    source,
+    item,
+    arg: argKey,
+    slot: rawSlot,
+  }: Extract<NonNullable<Review['inspection']>, { kind: 'link' }>,
   taskId?: string,
   sessionId?: string,
 ): FileOrigin | undefined {
-  const cursor = Number(query.get('source'));
+  const cursor = Number(source);
   if (!Number.isSafeInteger(cursor) || cursor <= 0) return;
-  const item = query.get('item');
-  const argKey = query.get('arg') ?? undefined;
-  if (item !== null)
+  if (item !== undefined)
     return taskId && !sessionId
       ? { id: taskId, source: { kind: 'task', cursor, item, argKey } }
       : undefined;
-  const slot = Number(query.get('slot') ?? 0);
+  const slot = Number(rawSlot ?? 0);
   return sessionId && Number.isSafeInteger(slot) && slot >= 0
     ? { id: sessionId, source: { kind: 'session', cursor, slot, argKey } }
     : undefined;
@@ -135,11 +137,11 @@ export function CenterInspectionStage({
 }) {
   const history = useNavigationHistory();
   const documentKey = navigationDocumentKey(useLocation());
-  // Bind POST identity to the browser locator, not a hash or a visit.
-  const requests = useRef(new Map<string, BrowserRequest>());
   const client = useQueryClient();
-  const { query, files, inspection } = review;
-  const origin = readOrigin(query, taskId, sessionId);
+  const { inspection } = review;
+  const link = inspection?.kind === 'link' ? inspection : undefined;
+  const files = link?.files ?? [];
+  const origin = link && readOrigin(link, taskId, sessionId);
   const key = JSON.stringify([origin, files]);
 
   async function resolve(signal: AbortSignal, renew = false) {
@@ -213,7 +215,7 @@ export function CenterInspectionStage({
         source_branch: inspection.sourceBranch,
         target_branch: inspection.targetBranch,
       });
-      if (checkout.isError || !context)
+      if ((checkout.isError && !checkout.data) || !context)
         return fallback(
           checkout.error?.message ?? unavailable.hosted,
           () => void checkout.refresh(),
@@ -270,12 +272,7 @@ export function CenterInspectionStage({
     if (inspection.kind === 'browser') {
       if (!filesTarget) return fallback(unavailable.file);
       const { scope, path } = inspection;
-      const identity = JSON.stringify([workspaceTargetKey(filesTarget), scope, path]);
-      let browserRequest = requests.current.get(identity);
-      if (!browserRequest) {
-        browserRequest = { target: filesTarget, scope, path, requestId: requests.current.size + 1 };
-        requests.current.set(identity, browserRequest);
-      }
+      const browserRequest = { target: filesTarget, scope, path };
       return <LazyFileViewer key={documentKey} {...common} browserRequest={browserRequest} />;
     }
     if (inspection.kind === 'grant')

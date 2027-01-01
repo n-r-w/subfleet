@@ -1,4 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
+import type { MonitorRemoval, WebFileResponse } from '../api/types';
+import { isWorkspaceFileQuery, matchesRemovedWorkspace } from './useFileBrowser';
 
 /** Token-scoped inspection cache family. */
 const fileFamily = 'webFile';
@@ -6,6 +8,28 @@ const fileFamily = 'webFile';
 const statusFamily = 'webFileBlameStatus';
 /** Token and source-hash attribution cache family. */
 const blameFamily = 'webFileBlame';
+
+/** Token-keyed document read shared by standalone viewers. */
+export const webFileQueryKey = (token: string) => [fileFamily, token] as const;
+/** Retire a displayed grant only when its owning workspace disappears. */
+export function retireRemovedGrant(
+  client: QueryClient,
+  token: string,
+  items: MonitorRemoval[],
+  revoke: (token: string) => void,
+) {
+  const key = webFileQueryKey(token);
+  const file = client.getQueryData<WebFileResponse>(key);
+  if (
+    file &&
+    items.some((item) =>
+      isWorkspaceFileQuery(key, (owner) => matchesRemovedWorkspace(owner, item), file.origin),
+    )
+  ) {
+    revoke(file.token);
+    purgeFileGrantQueries(client, file.token);
+  }
+}
 
 /** Key for checking the Git eligibility of a granted file. */
 export const fileBlameStatusKey = (token: string) => [statusFamily, token] as const;

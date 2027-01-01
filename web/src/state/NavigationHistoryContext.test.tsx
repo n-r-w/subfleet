@@ -18,6 +18,7 @@ const snapshot = {
   scrollTop: 42,
 } as const;
 const reveal = { kind: 'lines', lineStart: 4 } as const;
+const destination = { line: 1, character: 2, end_line: 1, end_character: 3 };
 beforeEach(() => sessionStorage.clear());
 function Probe({
   report,
@@ -35,7 +36,9 @@ function Probe({
     history.visitId,
   );
   report(history, lookup, useDirtyGuard().register);
-  return history.getLiveWorkbenchAnchors().showClose ? <button type="button">Close</button> : null;
+  return history.getLiveStandaloneFileAnchors().canBack ? (
+    <button type="button">Back</button>
+  ) : null;
 }
 async function mount(
   initial: Partial<Location> = {
@@ -115,18 +118,23 @@ it('cancels a pending lookup on same-document push', async () => {
 });
 // Only coordinates belong in the persisted origin.
 it('projects plain coordinates from a resolved symbol', () => {
+  // Arrange
   const range = { line: 1, character: 2, end_line: 1, end_character: 3 };
   const hit = { ...range, token: 'a' };
-  expect(toCodePosition(hit)).toEqual(range);
+  // Act
+  const position = toCodePosition(hit);
+  // Assert
+  expect(position).toEqual(range);
 });
 // Viewer controls must reflect the destination on its first render.
-it('renders Close immediately on arrival at a second inspection', async () => {
+it('renders Back immediately on the first standalone drill', async () => {
   // Arrange
-  const { nav, go } = await mount({ pathname: '/tasks/t', search: '?grant=a' });
+  const { nav, go } = await mount({ pathname: '/files/a' });
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   // Act
-  await go('/tasks/t?grant=b', nav().buildPushState());
+  await go('/files/b', nav().buildPushState());
   // Assert
-  expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
 });
 // Initial tagging must survive Strict Mode without duplicating history writes.
 it('seeds once and preserves pending reveals only until acknowledged', async () => {
@@ -150,11 +158,10 @@ it('commits origins and commands once and flushes active positions on pagehide',
   // Arrange
   const { nav, location, go, unmount } = await mount();
   const fromVisitId = location().state.nav.visitId;
-  const state = nav().buildPushState();
+  const state = nav().stageSymbolJump(destination, snapshot);
   const toVisitId = state.nav.visitId;
   const run = vi.fn();
   nav().stageCommand({ targetVisitId: toVisitId, run });
-  nav().stageJumpOrigin({ fromVisitId, toVisitId, snapshot });
   // Act
   await go('/tasks/t?grant=a', state);
   expect(run).toHaveBeenCalledOnce();
@@ -176,10 +183,9 @@ it('drops staged origin and command on blocker cancellation', async () => {
   // Arrange
   const { register, nav, go } = await mount({ pathname: '/tasks/t', search: '?grant=a' });
   const unregister = register({ isDirty: () => true, save: async () => false, discard: vi.fn() });
-  const state = nav().buildPushState();
+  const state = nav().stageSymbolJump(destination, snapshot);
   const fromVisitId = nav().visitId;
   const run = vi.fn();
-  nav().stageJumpOrigin({ fromVisitId, toVisitId: state.nav.visitId, snapshot });
   nav().stageCommand({ targetVisitId: state.nav.visitId, run });
   // Act
   await go('/tasks/t?grant=b', state);
@@ -197,8 +203,7 @@ it('abandons mismatched origins and never runs a replace command', async () => {
   // Arrange
   const { nav, go, location } = await mount();
   const fromVisitId = location().state.nav.visitId;
-  const next = nav().buildPushState();
-  nav().stageJumpOrigin({ fromVisitId, toVisitId: next.nav.visitId, snapshot });
+  nav().stageSymbolJump(destination, snapshot);
   // Act
   await go('/tasks/t?grant=a', nav().buildPushState());
   expect(nav().positions.get(fromVisitId, 'file')).toBeUndefined();

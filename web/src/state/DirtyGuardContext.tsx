@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Location, UNSAFE_DataRouterContext, useBlocker, useLocation } from 'react-router';
+import { type Location, useBlocker, useLocation } from 'react-router';
 import { useNavigationHistory } from './NavigationHistoryContext';
 import { navigationDocumentKey } from './navigationHistory';
 
@@ -191,7 +191,6 @@ function DirtyGuardFooter({
 /** Mounts a central host navigation guard above all replaceable file and diff viewers. */
 export function DirtyGuardProvider({ children }: PropsWithChildren) {
   const { modal } = AntApp.useApp();
-  const dataRouter = useContext(UNSAFE_DataRouterContext);
   const handlersRef = useRef<DirtyGuardHandler[]>([]);
   const promptingRef = useRef(false);
 
@@ -297,9 +296,7 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
   );
   return (
     <DirtyGuardContext.Provider value={value}>
-      {dataRouter && (
-        <RouterBlockerBridge hasDirty={hasDirty} confirmNavigation={confirmNavigation} />
-      )}
+      <RouterBlockerBridge hasDirty={hasDirty} confirmNavigation={confirmNavigation} />
       {children}
     </DirtyGuardContext.Provider>
   );

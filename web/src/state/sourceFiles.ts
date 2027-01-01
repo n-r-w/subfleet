@@ -298,6 +298,11 @@ export interface FileTarget {
   /** Last selected line of a range, when present. */
   lineEnd?: number;
 }
+/** Link identity relative to the viewer's live grant. */
+export type FileLinkTarget = FileTarget & {
+  /** Reuses the displayed grant. */
+  sameDocument?: boolean;
+};
 
 // A clicked file target keeps its source separately from the transient grant.
 export interface FileRequest extends FileTarget {

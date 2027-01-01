@@ -14,27 +14,24 @@ import {
 } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
-import type { WebFileResponse } from '../../api/types';
+import { formatLineHash } from '../../api/lineHash';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import {
   buildDiffRoute,
   type DiffSelection,
-  diffGrantHash,
   diffViewKey,
   parseDiffSelection,
   parseStandaloneDiffGrant,
 } from '../../state/diffRoute';
-import { purgeFileGrantQueries } from '../../state/fileQueries';
+import { retireRemovedGrant } from '../../state/fileQueries';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { navigationDocumentKey } from '../../state/navigationHistory';
 import type { EntryPosition } from '../../state/navigationPositions';
 import { ThemeModeContext } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
-import { isWorkspaceFileQuery, matchesRemovedWorkspace } from '../../state/useFileBrowser';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useWebStream } from '../../state/useWebStream';
-import { toCodePosition } from '../codenav/host';
-import type { CodeLocation, CodePosition } from '../codenav/types';
+import type { CodeLocation } from '../codenav/types';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
@@ -45,7 +42,7 @@ import { Problem, useCheckout } from './useCheckout';
 
 /** Only granted destinations need the standalone file viewer. */
 const LazyInspection = lazy(() =>
-  import('../fileviewer/FileViewer').then(({ FileInspection }) => ({ default: FileInspection })),
+  import('../fileviewer/FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
 );
 /** Heading while the granted file viewer loads. */
 const navigationFileTitle = 'File viewer';
@@ -99,17 +96,7 @@ function MonitoredDiff(props: ComponentProps<typeof StandaloneDiff>) {
     onGrantInvalid: setRevoked,
     onMonitorRemoved: (items) => {
       if (!props.grant) return;
-      const key = ['webFile', props.grant.token];
-      const file = client.getQueryData<WebFileResponse>(key);
-      if (
-        file &&
-        items.some((item) =>
-          isWorkspaceFileQuery(key, (owner) => matchesRemovedWorkspace(owner, item), file.origin),
-        )
-      ) {
-        setRevoked(file.token);
-        purgeFileGrantQueries(client, file.token);
-      }
+      retireRemovedGrant(client, props.grant.token, items, setRevoked);
     },
   });
   return (
@@ -155,17 +142,12 @@ function StandaloneDiff({
             void navigate(buildDiffRoute(target, selection), { state: history.buildPushState() });
         }
       : undefined;
-  const onJump = (destination: CodeLocation, _origin: CodePosition, snapshot: EntryPosition) => {
+  const onJump = (destination: CodeLocation, snapshot: EntryPosition) => {
     const same = destination.same_file || destination.token === grant?.token;
     const dest = same
       ? location.pathname + location.search
       : buildDiffRoute(target, selection, { token: destination.token });
-    const state = history.buildPushState({ kind: 'symbol', position: toCodePosition(destination) });
-    history.stageJumpOrigin({
-      fromVisitId: history.visitId,
-      toVisitId: state.nav.visitId,
-      snapshot,
-    });
+    const state = history.stageSymbolJump(destination, snapshot);
     void navigate(dest, { state });
   };
   const { base, commit, root, uncommitted, baseDir } = selection;
@@ -300,7 +282,7 @@ function StandaloneDiff({
                   onNavigateFile={(next) => {
                     const same = next.sameDocument || next.token === grant.token;
                     const dest = same
-                      ? location.pathname + location.search + diffGrantHash(next)
+                      ? location.pathname + location.search + formatLineHash(next)
                       : buildDiffRoute(target, selection, next);
                     const state = history.buildPushState(
                       next.lineStart

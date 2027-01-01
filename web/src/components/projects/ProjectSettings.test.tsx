@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import { createMemoryRouter, MemoryRouter, Outlet, RouterProvider } from 'react-router';
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WorktreeGitStatus } from '../../api/types';
 import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
 import { NavigationHistoryProvider } from '../../state/NavigationHistoryContext';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { ProjectSettingsView as ProjectSettings } from '../../test/projectSettings';
 
 // A same-project panel switch retains drafts; browser Back offers to save them.
@@ -19,7 +20,7 @@ it('saves project drafts on departure but not during panel navigation', async ()
     [
       {
         element: (
-          <NavigationHistoryProvider storage={null}>
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
             <DirtyGuardProvider>
               <Outlet />
             </DirtyGuardProvider>
@@ -152,7 +153,7 @@ function mount(
   const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <MemoryRouter initialEntries={[isGit ? '/projects/p?tab=general' : '/projects/p']}>
+        <NavigationRouter initialEntries={[isGit ? '/projects/p?tab=general' : '/projects/p']}>
           <ProjectSettings
             project={{
               key: 'p',
@@ -170,7 +171,7 @@ function mount(
               void client.invalidateQueries({ queryKey: ['worktreeCounts'] });
             }}
           />
-        </MemoryRouter>
+        </NavigationRouter>
       </ConfigProvider>
     </QueryClientProvider>,
   );

@@ -1,12 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WebMemorySearchHit } from '../../api/types';
 import { memoryStatusOptions } from '../../state/memoryQueries';
-import { NavigationHistoryProvider } from '../../state/NavigationHistoryContext';
 import { retryRead } from '../../state/readFeedback';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import GlobalSearchOverlay from './GlobalSearchOverlay';
 
@@ -41,20 +40,18 @@ it('widens an empty query scope and turns off Exact without modifying what was t
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <GlobalSearchOverlay
-                taskId="orch-1"
-                sessionId="sf-1"
-                currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
-                onClose={vi.fn()}
-                onDiagnostics={vi.fn()}
-                onSelect={vi.fn()}
-              />
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              sessionId="sf-1"
+              currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -145,19 +142,13 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     fetch.mockClear();
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <App>
-                <GlobalSearchOverlay
-                  onClose={vi.fn()}
-                  onDiagnostics={diagnostics}
-                  onSelect={onHit}
-                />
-              </App>
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
+            </App>
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -248,13 +239,11 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={onSelect} />
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={onSelect} />
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -373,27 +362,25 @@ it('selects and switches projects inside Search from no-chat state while omittin
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <GlobalSearchOverlay
-                projects={[
-                  { key: 'alpha', name: 'Alpha repo', path: '/work/alpha' },
-                  { key: 'beta', name: 'Beta service', path: '/work/beta' },
-                  {
-                    key: 'secret',
-                    name: 'Secret repo',
-                    path: '/work/secret',
-                    memoryExcluded: true,
-                  },
-                ]}
-                onClose={vi.fn()}
-                onDiagnostics={vi.fn()}
-                onSelect={vi.fn()}
-              />
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              projects={[
+                { key: 'alpha', name: 'Alpha repo', path: '/work/alpha' },
+                { key: 'beta', name: 'Beta service', path: '/work/beta' },
+                {
+                  key: 'secret',
+                  name: 'Secret repo',
+                  path: '/work/secret',
+                  memoryExcluded: true,
+                },
+              ]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     // Assert All projects is active initially, Current chat is disabled, Project is available, and picker is hidden.
@@ -474,20 +461,18 @@ it('supports multi-select content chips, Last 24h period, and Search all content
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <GlobalSearchOverlay
-                taskId="orch-1"
-                currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
-                projects={[{ key: 'p', name: 'Repo', path: '/work/repo' }]}
-                onClose={vi.fn()}
-                onDiagnostics={vi.fn()}
-                onSelect={vi.fn()}
-              />
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              currentProject={{ key: 'p', name: 'Repo', path: '/work/repo' }}
+              projects={[{ key: 'p', name: 'Repo', path: '/work/repo' }]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
 
@@ -575,20 +560,18 @@ it('preserves current project label, honors live exclusion updates, and retries 
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: retryRead } } })}
       >
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <GlobalSearchOverlay
-                taskId="orch-1"
-                currentProject={{ key: 'active-repo', name: 'Active repo', path: '/work/active' }}
-                projects={[{ key: 'other-repo', name: 'Other repo', path: '/work/other' }]}
-                onClose={vi.fn()}
-                onDiagnostics={vi.fn()}
-                onSelect={vi.fn()}
-              />
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <GlobalSearchOverlay
+              taskId="orch-1"
+              currentProject={{ key: 'active-repo', name: 'Active repo', path: '/work/active' }}
+              projects={[{ key: 'other-repo', name: 'Other repo', path: '/work/other' }]}
+              onClose={vi.fn()}
+              onDiagnostics={vi.fn()}
+              onSelect={vi.fn()}
+            />
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
 
@@ -655,25 +638,23 @@ it('defaults global search to active Groups scope, preserves Project menu defaul
       initialProject?: { key: string; name: string },
     ) => (
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <NavigationHistoryProvider storage={null}>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <App>
-                <GlobalSearchOverlay
-                  taskId="orch-1"
-                  currentProject={{ key: 'proj-work', name: 'Work API' }}
-                  initialProject={initialProject}
-                  activeGroups={activeGroups}
-                  groupScopeLabel={groupScopeLabel}
-                  fullGroupScopeLabel={fullGroupScopeLabel}
-                  onClose={vi.fn()}
-                  onDiagnostics={vi.fn()}
-                  onSelect={vi.fn()}
-                />
-              </App>
-            </ConfigProvider>
-          </NavigationHistoryProvider>
-        </MemoryRouter>
+        <NavigationRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <App>
+              <GlobalSearchOverlay
+                taskId="orch-1"
+                currentProject={{ key: 'proj-work', name: 'Work API' }}
+                initialProject={initialProject}
+                activeGroups={activeGroups}
+                groupScopeLabel={groupScopeLabel}
+                fullGroupScopeLabel={fullGroupScopeLabel}
+                onClose={vi.fn()}
+                onDiagnostics={vi.fn()}
+                onSelect={vi.fn()}
+              />
+            </App>
+          </ConfigProvider>
+        </NavigationRouter>
       </QueryClientProvider>
     );
 

@@ -132,22 +132,25 @@ it('walks nested Markdown visits and replaces the cold base without losing Forwa
   expect(router.state.location.search).toContain('grant=nested-grant');
   expect(await screen.findByLabelText('Inspection')).toBeVisible();
 });
-// A dirty file and the underlying settings form must survive one combined cancellation.
-it('cancels the whole project departure without dropping either draft', async () => {
-  // Arrange
-  daemon(repo, (url) =>
-    url.pathname.endsWith('/files/open')
-      ? Response.json({
-          ...inspect('guide.md', 'text', `${repo.root_path}/guide.md`),
-          content_hash: 'h1',
-          origin: { kind: 'project', id: repo.key },
-        })
-      : undefined,
-  );
+/** Edit General and an inline file under the same project guard. */
+async function dirtyProject(changeTab = false) {
+  const file = {
+    ...inspect('guide.md', 'text', `${repo.root_path}/guide.md`),
+    content_hash: 'h1',
+    origin: { kind: 'project', id: repo.key },
+  };
+  daemon(repo, (url, init) => {
+    if (url.pathname.endsWith('/files/open')) return Response.json(file);
+    if (url.pathname.endsWith('/files/browser-grant') && init?.method === 'PUT')
+      return Response.json({ ...file, text: 'Pending file', content_hash: 'h2' });
+    if (url.pathname.endsWith('/general') && init?.method === 'PATCH')
+      return Response.json({ error: 'Name rejected' }, { status: 400 });
+  });
   const { router } = browse(`${route}?tab=general&panel=files`);
   fireEvent.change(await screen.findByLabelText('Project name'), {
     target: { value: 'Pending name' },
   });
+  if (changeTab) fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
   fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
   const stage = within(await screen.findByLabelText('Inspection'));
   await stage.findByRole('textbox');
@@ -157,6 +160,12 @@ it('cancels the whole project departure without dropping either draft', async ()
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'Pending file' } }),
   );
   await stage.findByRole('button', { name: 'Save' });
+  return { router, editor };
+}
+// A dirty file and the underlying settings form must survive one combined cancellation.
+it('cancels the whole project departure without dropping either draft', async () => {
+  // Arrange
+  const { router, editor } = await dirtyProject();
   // Act
   await act(() => router.navigate(taskPath));
   const decision = within(await screen.findByRole('dialog'));
@@ -166,6 +175,37 @@ it('cancels the whole project departure without dropping either draft', async ()
   expect(router.state.location.pathname).toBe(route);
   expect(editor.state.doc.toString()).toContain('Pending file');
   expect(screen.getByLabelText('Project name')).toHaveValue('Pending name');
+});
+// Guarded failures must not select the failed settings tab over the active preview.
+it('keeps the original visit and only failed settings dirty after partial Save all', async () => {
+  // Arrange
+  const { router } = await dirtyProject(true);
+  const original = router.state.location;
+  expect(new URLSearchParams(original.search).get('tab')).toBe('setup');
+  // Act
+  await act(() => router.navigate(taskPath));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save all' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Assert
+  expect(router.state.location).toMatchObject({
+    pathname: route,
+    search: original.search,
+    key: original.key,
+    state: { nav: { visitId: original.state.nav.visitId } },
+  });
+  // Act and assert: only settings still block the next departure.
+  await act(() => router.navigate(taskPath));
+  const retry = within(await screen.findByRole('dialog'));
+  expect(retry.getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(retry.getByText(/Project settings/)).toBeInTheDocument();
+  fireEvent.click(retry.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(
+    within(screen.getByLabelText('Inspection')).getByRole('button', { name: 'Close' }),
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: /General/ }));
+  expect(await screen.findByLabelText('Project name')).toHaveValue('Pending name');
 });
 // A comparison is restored independently of the filter chosen when dismissing it.
 it('restores a committed comparison on Forward without changing the remembered filter', async () => {
@@ -208,7 +248,9 @@ it('restores a committed comparison on Forward without changing the remembered f
 // Hosted pair changes are preferences; opening a file is a new visit, not a replayable dock command.
 it('retraces a hosted draft, a diff and Open in Files while keeping the dock closed', async () => {
   // Arrange
+  let offline = false;
   daemon(repo, (url) => {
+    if (offline && url.pathname.endsWith('/changes')) return Response.json({}, { status: 503 });
     if (url.pathname.endsWith('/git/review'))
       return Response.json({
         ...reviewStatus,
@@ -223,7 +265,7 @@ it('retraces a hosted draft, a diff and Open in Files while keeping the dock clo
         files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
       });
   });
-  const { router } = browse(route);
+  const { router, client } = browse(route);
   await connect();
   fireEvent.click(await inspector().findByRole('button', { name: 'Create MR' }));
   await screen.findByLabelText('Hosted review');
@@ -233,6 +275,25 @@ it('retraces a hosted draft, a diff and Open in Files while keeping the dock clo
   expect(router.state.location.state.nav.visitId).toBe(visit);
   fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
     target: { value: 'Release draft' },
+  });
+  // Act: lose a background checkout refresh while editing.
+  offline = true;
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['changes'] });
+  });
+  await waitFor(() =>
+    expect(
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ['changes'] })
+        .some((q) => q.state.status === 'error'),
+    ).toBe(true),
+  );
+  // Assert the retained checkout still hosts the draft.
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Release draft');
+  offline = false;
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['changes'] });
   });
   // Act
   fireEvent.click(inspector().getByRole('button', { name: /guide\.md/ }));
@@ -344,7 +405,12 @@ it('cancels changing the comparison base and opening the dirty diff in Files', a
   fireEvent.click(within(diff).getByRole('button', { name: 'Open in Files' }));
   await cancel();
   // Assert
-  expect(router.state.location).toBe(original);
+  expect(router.state.location).toMatchObject({
+    pathname: original.pathname,
+    search: original.search,
+    hash: original.hash,
+    state: { nav: { visitId: original.state.nav.visitId } },
+  });
   expect(editor.state.doc.toString()).toContain('pending');
   expect(inspector().getByRole('button', { name: 'Changes' })).toHaveAttribute(
     'aria-pressed',

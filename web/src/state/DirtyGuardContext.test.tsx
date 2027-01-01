@@ -4,14 +4,15 @@ import { useRef, useState } from 'react';
 import {
   createMemoryRouter,
   Link,
-  MemoryRouter,
   Outlet,
   RouterProvider,
   useLocation,
   useNavigate,
 } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { NavigationRouter } from '../test/NavigationRouter';
 import { DirtyGuardProvider, useDirtyGuard, useDirtyGuardRegistration } from './DirtyGuardContext';
+import { NavigationHistoryProvider } from './NavigationHistoryContext';
 
 /** Minimal harness exposing guard registration and a guarded navigation trigger. */
 function GuardHarness({
@@ -61,9 +62,11 @@ function renderHarness(props: Parameters<typeof GuardHarness>[0]) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <AntApp>
-        <DirtyGuardProvider>
-          <GuardHarness {...props} />
-        </DirtyGuardProvider>
+        <NavigationRouter>
+          <DirtyGuardProvider>
+            <GuardHarness {...props} />
+          </DirtyGuardProvider>
+        </NavigationRouter>
       </AntApp>
     </ConfigProvider>,
   );
@@ -72,9 +75,11 @@ function renderHarness(props: Parameters<typeof GuardHarness>[0]) {
 /** Root layout mounting DirtyGuardProvider inside a data router. */
 function DataRouterRootLayout() {
   return (
-    <DirtyGuardProvider>
-      <Outlet />
-    </DirtyGuardProvider>
+    <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+      <DirtyGuardProvider>
+        <Outlet />
+      </DirtyGuardProvider>
+    </NavigationHistoryProvider>
   );
 }
 
@@ -134,10 +139,12 @@ describe('DirtyGuardContext', () => {
     const props = { initialDirty: true, onSave: vi.fn(), onDiscard: vi.fn(), onNavigate: vi.fn() };
     render(
       <AntApp>
-        <DirtyGuardProvider>
-          <GuardHarness {...props} />
-          <GuardHarness {...props} label="other.ts" />
-        </DirtyGuardProvider>
+        <NavigationRouter>
+          <DirtyGuardProvider>
+            <GuardHarness {...props} />
+            <GuardHarness {...props} label="other.ts" />
+          </DirtyGuardProvider>
+        </NavigationRouter>
       </AntApp>,
     );
     // Act
@@ -336,10 +343,12 @@ describe('DirtyGuardContext', () => {
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <AntApp>
-          <DirtyGuardProvider>
-            <GuardHarness {...props} />
-            <GuardHarness {...props} />
-          </DirtyGuardProvider>
+          <NavigationRouter>
+            <DirtyGuardProvider>
+              <GuardHarness {...props} />
+              <GuardHarness {...props} />
+            </DirtyGuardProvider>
+          </NavigationRouter>
         </AntApp>
       </ConfigProvider>,
     );
@@ -398,24 +407,5 @@ describe('DirtyGuardContext', () => {
     expect(router.state.location.pathname).toBe('/files/a');
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/second'));
-  });
-
-  // DirtyGuardProvider degrades gracefully inside legacy MemoryRouter tests without a data router.
-  it('renders cleanly inside a legacy MemoryRouter without throwing', () => {
-    // Arrange & Act by mounting DirtyGuardProvider inside MemoryRouter.
-    render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntApp>
-          <MemoryRouter initialEntries={['/']}>
-            <DirtyGuardProvider>
-              <span data-testid="legacy-ok">ok</span>
-            </DirtyGuardProvider>
-          </MemoryRouter>
-        </AntApp>
-      </ConfigProvider>,
-    );
-
-    // Assert child content rendered without error.
-    expect(screen.getByTestId('legacy-ok')).toHaveTextContent('ok');
   });
 });

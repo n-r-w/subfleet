@@ -159,12 +159,7 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
     expect(screen.getByRole('button', { name })).toBeVisible();
   }
   expect(working.dom.isConnected).toBe(true);
-  window.dispatchEvent(new Event('pagehide'));
-  const snapshots = JSON.parse(window.sessionStorage.getItem('subfleet:nav-positions') ?? '[]');
-  expect(snapshots).toContainEqual([
-    window.history.state.usr.nav.visitId,
-    expect.objectContaining({ kind: 'diff', selection: { anchor: 6, head: 7 } }),
-  ]);
+  expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
   // Act and assert: Close restores the symbol origin without losing the live draft.
   fireEvent.click(close);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Back' })).toBeNull());

@@ -13,7 +13,7 @@ import {
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileBlameResponse, WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { Markdown } from '../../markdown/Markdown';
-import type { FileTarget } from '../../state/sourceFiles';
+import type { FileLinkTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import {
   type CodeSourceHandle,
@@ -78,12 +78,6 @@ const errorTitles: Record<WebFileErrorCode | 'conflict' | 'unreachable', string>
 
 // Avoid flashing a spinner on quick browser opens and HTML preview refreshes.
 const previewSpinnerDelay = 150;
-
-/** Link identity is relative to the live grant, which may have been refreshed. */
-export type FileLinkTarget = FileTarget & {
-  /** Reuses the displayed grant. */
-  sameDocument?: boolean;
-};
 
 // Inspection state and navigation inputs for the viewer body.
 interface BodyProps

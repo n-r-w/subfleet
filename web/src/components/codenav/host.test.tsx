@@ -225,7 +225,7 @@ it('returns through the original browser request only after discard', async () =
       {
         path: '/tasks/one',
         element: (
-          <NavigationHistoryProvider storage={null}>
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
             <DirtyGuardProvider>
               <FindShortcutProvider>
                 <Stage />

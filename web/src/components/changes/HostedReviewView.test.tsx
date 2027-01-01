@@ -66,14 +66,18 @@ function Harness({
   close: () => void;
 }) {
   const [drafts, setDrafts] = useState(() => new Map<string, ReviewDraft>());
+  const [pair, setPair] = useState(context.pair);
   return (
     open && (
       <HostedReviewView
-        context={context}
+        context={{ ...context, pair }}
         drafts={drafts}
         close={close}
         onClose={onClose}
-        onPairChange={onPairChange}
+        onPairChange={(next) => {
+          setPair(next);
+          onPairChange?.(next);
+        }}
         updateDraft={(key, update) =>
           setDrafts((previous) => new Map(previous).set(key, update(previous.get(key))))
         }
@@ -84,8 +88,8 @@ function Harness({
 
 afterEach(() => vi.unstubAllGlobals());
 
-// The inline review exits through its Back command.
-it('returns to its host via Back', () => {
+// Back and Close delegate to distinct host actions.
+it('delegates Back and Close to the host', () => {
   // Arrange an opened review draft.
   const back = vi.fn();
   vi.stubGlobal(
@@ -98,6 +102,7 @@ it('returns to its host via Back', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert navigation is delegated to the owning surface.
   expect(back).toHaveBeenCalledOnce();
+  // Act and assert: Close returns to the root.
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(onClose).toHaveBeenCalledOnce();
 });

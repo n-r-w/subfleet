@@ -21,10 +21,11 @@ import {
 } from '../../api/client';
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
+import { webFileQueryKey } from '../../state/fileQueries';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
-import { type NavigationReveal, navigationDocumentKey } from '../../state/navigationHistory';
+import { navigationDocumentKey } from '../../state/navigationHistory';
 import type { FileEntryPosition } from '../../state/navigationPositions';
-import type { FileTarget } from '../../state/sourceFiles';
+import type { FileLinkTarget, FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
   monitorOwner,
@@ -38,27 +39,25 @@ import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { codeRevision, toCodePosition } from '../codenav/host';
-import type { CodeLocation, CodePosition, TouchReferences } from '../codenav/types';
+import type { CodeLocation, TouchReferences } from '../codenav/types';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
 import '../find/FindViewport.css';
-import { type FileLinkTarget, FileViewerBody } from './FileViewerBody';
+import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
 import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
 import { useFileBlame } from './useFileBlame';
 
 /** Identifies a browser open whose POST response is already a complete inspection. */
-export interface BrowserRequest {
+interface BrowserRequest {
   /** Owner to which the server grants this file. */
   target: WorkspaceTarget;
   /** Path resolution rules. */
   scope: 'project' | 'host';
   /** Navigation path as supplied by the browser. */
   path: string;
-  /** Distinct identity for each explicit open. */
-  requestId: number;
 }
 
 /** An inspection comes from a browser open or a granted token. */
@@ -73,24 +72,12 @@ type ViewerSource =
 
 /** Navigation and path-copy context shared across viewer surfaces. */
 type ViewerProps = ViewerSource & {
-  /** Legacy embedded hosts supply their own offset map. */
-  positions?: Map<string, number>;
-  /** Independent history slot for this inspection. */
-  visitId?: string;
-  /** Document identity used to validate saved snapshots. */
-  documentKey?: string;
-  /** Initial router locator or direct comparison range. */
-  navigationReveal?: NavigationReveal | CodePosition;
-  /** Acknowledge a completed locator. */
-  onRevealConsumed?: (visitId: string) => void;
   /** Route the symbol with its live departure snapshot. */
-  onJump?: (destination: CodeLocation, origin: CodePosition, snapshot: FileEntryPosition) => void;
+  onJump?: (destination: CodeLocation, snapshot: FileEntryPosition) => void;
   /** Sidebar control for a standalone comparison. */
   changesToggle?: ReactNode;
   /** Distinguishes a viewer page from a preview embedded in the Workbench. */
   presentation: ViewerPresentation;
-  /** Independent position identity for this preview stack entry. */
-  scrollKey?: string;
   /** Git-capable Files checkout, independent of the Changes selection. */
   gitFilesTarget?: WorkspaceTarget;
   /** Checkout directory enabling relative-path copy controls. */
@@ -126,16 +113,9 @@ const htmlPreviewFindReason = 'Switch to Raw to find in source';
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
-/** File hosts share the same inspection lifecycle. */
-export const FileViewer = FileInspection;
-
 /** Coordinates one granted file's editor, live reconciliation and download recovery. */
-export function FileInspection({
+export function FileViewer({
   onJump,
-  navigationReveal: requested,
-  visitId: requestedVisit,
-  documentKey: requestedKey,
-  onRevealConsumed,
   changesToggle,
   token = '',
   lineStart,
@@ -157,14 +137,9 @@ export function FileInspection({
 }: ViewerProps) {
   const history = useNavigationHistory();
   const { positions, registerActiveCapture } = history;
-  const visitId = requestedVisit ?? history.visitId;
+  const { visitId } = history;
   const location = useLocation();
-  const documentKey = requestedKey ?? navigationDocumentKey(location);
-  const revealRequest = requested ?? history.reveal;
-  const pending =
-    revealRequest && !('kind' in revealRequest)
-      ? { kind: 'symbol' as const, position: revealRequest }
-      : revealRequest;
+  const documentKey = navigationDocumentKey(location);
   // Freeze arrival data: pagehide and ordinary mode switches can update the store while mounted.
   function arrive(previous: PreviewMode) {
     const entry = positions.get(visitId, documentKey);
@@ -172,7 +147,8 @@ export function FileInspection({
     const locator =
       saved || history.consumedReveals.has(visitId)
         ? undefined
-        : (pending ?? (lineStart ? { kind: 'lines' as const, lineStart, lineEnd } : undefined));
+        : (history.reveal ??
+          (lineStart ? { kind: 'lines' as const, lineStart, lineEnd } : undefined));
     return {
       visitId,
       documentKey,
@@ -205,9 +181,10 @@ export function FileInspection({
     ? ([
         'browserFile',
         workspaceTargetKey(browserRequest.target),
-        browserRequest.requestId,
+        browserRequest.scope,
+        browserRequest.path,
       ] as const)
-    : (['webFile', token] as const);
+    : webFileQueryKey(token);
   const identity = JSON.stringify(queryKey);
   // A transient failure of the replacement grant must not restart the entire recovery.
   const triedRecovery = useRef(false);
@@ -890,7 +867,7 @@ export function FileInspection({
                       onJump: (destination, origin) => {
                         const snapshot = sourceHandleRef.current?.snapshot();
                         if (snapshot)
-                          onJump?.(destination, origin, {
+                          onJump?.(destination, {
                             kind: 'file',
                             documentKey,
                             mode: 'raw',
@@ -906,7 +883,7 @@ export function FileInspection({
               onPreviewDeparture={savePreview}
               onDeparture={sourceReady ? saveSource : undefined}
               savedPosition={sourceReady && saved?.mode === 'raw' ? saved : undefined}
-              onRevealApplied={onRevealConsumed ?? history.acknowledgeReveal}
+              onRevealApplied={history.acknowledgeReveal}
               navigationReveal={sourceReady ? navigationReveal : undefined}
               file={inspected}
               sourceDoc={buffer.state.currentDoc}

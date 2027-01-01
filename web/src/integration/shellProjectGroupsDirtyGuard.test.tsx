@@ -29,7 +29,7 @@ function mountGuardedShell(initialPath: string) {
     [
       {
         element: (
-          <NavigationHistoryProvider storage={null}>
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
             <DirtyGuardProvider>
               <Outlet />
             </DirtyGuardProvider>

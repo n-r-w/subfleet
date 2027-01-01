@@ -3,12 +3,12 @@ import {
   buildTrailEntry,
   buildWorkbenchSearch,
   createVisitId,
+  defaultBrowserHistoryBounds,
   hydrateTrail,
   navigationDocumentKey,
   parseWorkbenchInspection,
   popTrailEntry,
   pushTrailEntry,
-  resolveSessionParentPopOffset,
   resolveStandaloneDiffAnchors,
   resolveStandaloneFileAnchors,
   resolveWorkbenchAnchors,
@@ -61,7 +61,6 @@ it('keys rendered inspections independently of preferences', () => {
 it('round trips a line grant over a transcript', () => {
   // Arrange
   const url = loc(`${task}?panel=files&worktree=w&source=1&item=i&file=a&file=b`);
-  expect(resolveWorkbenchAnchors(trail(url.pathname + url.search), url, {}).visibleDepth).toBe(2);
   // Act
   const grant = parseWorkbenchInspection(loc(`${a}#L2-L4`));
   const search = buildWorkbenchSearch(url.search, grant);
@@ -77,9 +76,8 @@ it('round trips a line grant over a transcript', () => {
 it('counts cold visits including slot zero and recomputes after replacing the origin', () => {
   // Arrange
   const cold = trail(a, b);
-  expect(resolveWorkbenchAnchors(cold, loc(b), {})).toMatchObject({
+  expect(resolveWorkbenchAnchors(cold, {})).toMatchObject({
     basePopOffset: null,
-    showClose: true,
     canStepBack: true,
   });
   // Act
@@ -87,13 +85,12 @@ it('counts cold visits including slot zero and recomputes after replacing the or
   const replaced = semanticReplaceTrailEntry(back, buildTrailEntry(loc(task), 'base'));
   const forward = popTrailEntry(replaced, buildTrailEntry(loc(b), '1'), {});
   // Assert
-  expect(resolveWorkbenchAnchors(forward, loc(b), {})).toMatchObject({
+  expect(resolveWorkbenchAnchors(forward, {})).toMatchObject({
     basePopOffset: 1,
     rootClosePopOffset: 1,
-    showClose: true,
   });
 });
-// Close always appears on Workbench sessions and inspections and jumps directly to the verified main task or project screen.
+// Close jumps directly to the verified main task or project screen.
 it('resolves rootClosePopOffset across stacked sessions and inspections back to the main task or project', () => {
   // Arrange
   const s1 = `${task}/sessions/1`,
@@ -101,59 +98,46 @@ it('resolves rootClosePopOffset across stacked sessions and inspections back to 
     s2FileA = `${s2}?grant=a`,
     s2FileB = `${s2}?grant=b`;
   // Act & Assert
-  expect(resolveWorkbenchAnchors(trail(task), loc(task), {})).toMatchObject({
-    showClose: false,
+  expect(resolveWorkbenchAnchors(trail(task), {})).toMatchObject({
     rootClosePopOffset: null,
   });
-  expect(resolveWorkbenchAnchors(trail(task, a), loc(a), {})).toMatchObject({
-    showClose: true,
+  expect(resolveWorkbenchAnchors(trail(task, a), {})).toMatchObject({
     rootClosePopOffset: 1,
   });
-  expect(
-    resolveWorkbenchAnchors(trail(task, s1, s2, s2FileA, s2FileB), loc(s2FileB), {}),
-  ).toMatchObject({
-    showClose: true,
+  expect(resolveWorkbenchAnchors(trail(task, s1, s2, s2FileA, s2FileB), {})).toMatchObject({
     basePopOffset: 2,
     rootClosePopOffset: 4,
   });
-  expect(resolveWorkbenchAnchors(trail(task, s1, s2), loc(s2), {})).toMatchObject({
-    showClose: true,
+  expect(resolveWorkbenchAnchors(trail(task, s1, s2), {})).toMatchObject({
     rootClosePopOffset: 2,
   });
-  expect(
-    resolveWorkbenchAnchors(trail('/projects/p', s1, s2FileA), loc(s2FileA), {}),
-  ).toMatchObject({
-    showClose: true,
+  expect(resolveWorkbenchAnchors(trail('/projects/p', s1, s2FileA), {})).toMatchObject({
     rootClosePopOffset: null,
     canStepBack: true,
   });
 });
-// Reload after Close retains both forward entries even at browser index zero.
-it('trims only evicted predecessors and retains verified Forward ancestry', () => {
+// A single-entry tab cannot traverse copied predecessors, but retains Forward snapshots.
+it('bounds a copied trail without a Navigation API index', () => {
   // Arrange
+  vi.stubGlobal('navigation', undefined);
+  vi.stubGlobal('history', { length: 1 });
   const original = trail('/projects/p', task, a, b);
   // Act
-  const loaded = hydrateTrail(JSON.stringify(original), buildTrailEntry(loc(task), '1'), {
-    currentIndex: 0,
-  });
+  const loaded = hydrateTrail(
+    JSON.stringify(original),
+    buildTrailEntry(loc(task), '1'),
+    defaultBrowserHistoryBounds(),
+  );
+  vi.unstubAllGlobals();
   const forward = popTrailEntry(loaded, buildTrailEntry(loc(b), '3'), { currentIndex: 2 });
   // Assert
   expect(loaded.cursor).toBe(0);
-  expect(resolveWorkbenchAnchors(forward, loc(b), {}).basePopOffset).toBe(2);
-  expect(resolveWorkbenchAnchors(forward, loc(b), { currentIndex: 1 }).basePopOffset).toBeNull();
+  expect(loaded.entries).toEqual(original.entries.slice(1));
+  expect(resolveWorkbenchAnchors(forward, {}).basePopOffset).toBe(2);
+  expect(resolveWorkbenchAnchors(forward, { currentIndex: 1 }).basePopOffset).toBeNull();
   expect(popTrailEntry(forward, buildTrailEntry(loc('/projects/p'), '0'), {}).entries).toEqual([
     original.entries[0],
   ]);
-});
-// Only a real matching task base authorizes parent traversal.
-it('verifies session ancestry up to the inclusive browser boundary', () => {
-  // Arrange
-  const sessions = [`${task}/sessions/1`, `${task}/sessions/2`];
-  // Act and assert
-  expect(resolveSessionParentPopOffset(trail(task, ...sessions), task, { currentIndex: 2 })).toBe(
-    2,
-  );
-  expect(resolveSessionParentPopOffset(trail('/projects/p', ...sessions), task, {})).toBeNull();
 });
 // Comparison stepping resets the standalone symbol drill origin.
 it('distinguishes same-file, granted and cold diff drills', () => {

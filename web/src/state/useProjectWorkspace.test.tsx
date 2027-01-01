@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workspaceTargetKey } from '../api/types';
+import { NavigationRouter } from '../test/NavigationRouter';
 import { useProjectWorkspace } from './useProjectWorkspace';
 
 /** A registered Git project with no active chats. */
@@ -34,7 +35,7 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
   };
   const wrapper = ({ children }: PropsWithChildren) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/projects/p']}>{children}</MemoryRouter>
+      <NavigationRouter initialEntries={['/projects/p']}>{children}</NavigationRouter>
     </QueryClientProvider>
   );
   const hook = renderHook(() => ({ ...useProjectWorkspace(options), location: useLocation() }), {

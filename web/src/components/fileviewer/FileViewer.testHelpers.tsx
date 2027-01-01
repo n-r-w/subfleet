@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import type { WebFileBlameResponse, WebFileResponse } from '../../api/types';
 import { LiveWorkspaceProvider, type useLiveWorkspace } from '../../state/useLiveWorkspace';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { FindShortcutProvider } from '../find/FindShortcutContext';
 import { FileViewer } from './FileViewer';
 
@@ -53,14 +53,13 @@ export function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <NavigationRouter>
           <App>
             <FindShortcutProvider>
               <LiveWorkspaceProvider.Provider value={monitor ?? null}>
                 <FileViewer
                   token={file.token}
                   presentation="embedded"
-                  positions={new Map()}
                   gitFilesTarget={monitor ? { kind: 'task', taskId: 'task' } : undefined}
                   registeredBase="/repo"
                   onNavigateFile={() => {}}
@@ -68,7 +67,7 @@ export function openViewer(monitor?: ReturnType<typeof useLiveWorkspace>) {
               </LiveWorkspaceProvider.Provider>
             </FindShortcutProvider>
           </App>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>
     </ConfigProvider>,
   );

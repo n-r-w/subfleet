@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import ProjectSettings from '../components/projects/ProjectSettings';
 import { useProjectRoster } from '../state/useProjectWorkspace';
+import { NavigationRouter } from './NavigationRouter';
 
 /** Scope inventory fixtures to tests that actually visit the checkout list. */
 export function ProjectSettingsView(props: Omit<ComponentProps<typeof ProjectSettings>, 'roster'>) {
@@ -14,7 +15,7 @@ export function ProjectSettingsView(props: Omit<ComponentProps<typeof ProjectSet
 /** Mount a project form with its real shared save controls. */
 export function projectPreferences(key: string, tab: string) {
   return (
-    <MemoryRouter initialEntries={[`/projects/${encodeURIComponent(key)}?tab=${tab}`]}>
+    <NavigationRouter initialEntries={[`/projects/${encodeURIComponent(key)}?tab=${tab}`]}>
       <ProjectSettingsView
         project={{
           key,
@@ -27,6 +28,6 @@ export function projectPreferences(key: string, tab: string) {
         count={1}
         onSelectCheckout={() => {}}
       />
-    </MemoryRouter>
+    </NavigationRouter>
   );
 }

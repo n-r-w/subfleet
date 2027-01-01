@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { DiffOptions } from '../api/client';
+import { formatLineHash } from '../api/lineHash';
 import type { ReviewSelection } from '../components/changes/reviewPair';
-import { toCodePosition } from '../components/codenav/host';
-import type { CodeLocation, CodePosition } from '../components/codenav/types';
-import type { FileLinkTarget } from '../components/fileviewer/FileViewerBody';
+import type { CodeLocation } from '../components/codenav/types';
 import { useNavigationHistory } from './NavigationHistoryContext';
 import {
   buildWorkbenchSearch,
@@ -12,7 +11,7 @@ import {
   type WorkbenchInspection,
 } from './navigationHistory';
 import type { EntryPosition } from './navigationPositions';
-import type { FileRequest } from './sourceFiles';
+import type { FileLinkTarget, FileRequest } from './sourceFiles';
 
 // Generic return target when a response cannot identify the original checkout.
 const unknownRootLabel = 'chat checkout';
@@ -197,7 +196,6 @@ function createReviewRoute(
       buildWorkbenchSearch(search, {
         kind: 'diff',
         selection: { root, path, ...scope, layer: scope?.layer ?? 'local' },
-        rawPath: path,
       }),
       false,
       run,
@@ -240,7 +238,7 @@ function createReviewRoute(
       );
       return;
     }
-    const hash = lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
+    const hash = formatLineHash({ lineStart, lineEnd });
     const state = history.buildPushState(
       lineStart ? { kind: 'lines', lineStart, lineEnd } : undefined,
     );
@@ -255,22 +253,12 @@ function createReviewRoute(
       { state },
     );
   }
-  function jumpSymbol(
-    destination: CodeLocation,
-    _origin: CodePosition,
-    snapshot: EntryPosition,
-    sameDocument = Boolean(destination.same_file),
-  ) {
-    const state = history.buildPushState({ kind: 'symbol', position: toCodePosition(destination) });
-    history.stageJumpOrigin({
-      fromVisitId: history.visitId,
-      toVisitId: state.nav.visitId,
-      snapshot,
-    });
+  function jumpSymbol(destination: CodeLocation, snapshot: EntryPosition) {
+    const state = history.stageSymbolJump(destination, snapshot);
     void navigate(
       {
         pathname,
-        search: sameDocument
+        search: destination.same_file
           ? search
           : buildWorkbenchSearch(search, { kind: 'grant', token: destination.token }),
       },
@@ -328,10 +316,8 @@ function createReviewRoute(
     worktree,
     checkout,
     selectCheckout,
-    inTask: pathname.startsWith('/tasks/'),
     diffSelection,
     diffBase: diffSelection?.base,
-    diffCommit: diffSelection?.commit,
     select,
     selectWorktree,
     tab,
@@ -339,15 +325,12 @@ function createReviewRoute(
     back,
     closeToRoot,
     closeInspection,
-    replaceToBase,
-    files,
     openFile,
     openBrowserFile,
     nestedFile,
     jumpSymbol,
     openHostedReview,
     updateHostedPair,
-    query,
   };
 }
 

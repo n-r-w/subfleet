@@ -32,7 +32,7 @@ import type { Changes, Diff, WebDiffSection, WorkspaceTarget } from '../../api/t
 import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
 import { type DiffHostNavigation, type DiffSelection, diffViewKey } from '../../state/diffRoute';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
-import { type NavigationReveal, navigationDocumentKey } from '../../state/navigationHistory';
+import { navigationDocumentKey } from '../../state/navigationHistory';
 import type { DiffEntryPosition } from '../../state/navigationPositions';
 import type { ThemeMode } from '../../state/theme';
 import { monitorOwner } from '../../state/useLiveWorkspace';
@@ -52,7 +52,7 @@ import type { EditorTarget } from '../codeeditor/lineSelection';
 import { parseDiskText } from '../codeeditor/textFormat';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { codeRevision, toCodePosition } from '../codenav/host';
-import type { CodeLocation, CodePosition } from '../codenav/types';
+import type { CodeLocation } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { CoverageNotice } from '../files/CoverageNotice';
@@ -213,12 +213,8 @@ function contextIcon(expanded: boolean) {
 
 /** Displays a selected comparison and optional working-tree editor without coupling to Workbench routing. */
 interface DiffViewProps extends DiffHostNavigation {
-  /** Visit lifetime independent of comparison identity. */ visitId?: string;
-  /** Document identity for stored positions. */ documentKey?: string;
-  /** Initial symbol locator on a new visit. */ navigationReveal?: NavigationReveal | CodePosition;
-  /** Acknowledge one-shot locators. */ onRevealConsumed?: (visitId: string) => void;
   /** Delegate symbol navigation with the departing viewport. */
-  onJump?: (destination: CodeLocation, origin: CodePosition, snapshot: DiffEntryPosition) => void;
+  onJump?: (destination: CodeLocation, snapshot: DiffEntryPosition) => void;
   /** Checkout owner against which reads are authorized. */ target: WorkspaceTarget;
   /** Live checkout verification and list. */ checkout: ReturnType<typeof useCheckout>;
   /** Color scheme used by the diff surface. */ theme: ThemeMode;
@@ -345,10 +341,6 @@ export function DiffView(props: DiffViewProps) {
 function SelectedDiff({
   onJump,
   onClose,
-  visitId: requestedVisit,
-  documentKey: requestedKey,
-  onRevealConsumed,
-  navigationReveal: requestedReveal,
   selection,
   checkout,
   target,
@@ -368,23 +360,19 @@ function SelectedDiff({
 }) {
   const history = useNavigationHistory();
   const location = useLocation();
-  const visitId = requestedVisit ?? history.visitId;
-  const documentKey = requestedKey ?? navigationDocumentKey(location);
+  const { visitId } = history;
+  const documentKey = navigationDocumentKey(location);
   const { positions, registerActiveCapture } = history;
   // Freeze each arrival so pagehide snapshots cannot become new restore requests.
   function arrive() {
     const entry = positions.get(visitId, documentKey);
     const saved = entry?.kind === 'diff' ? entry : undefined;
-    const reveal =
-      saved || history.consumedReveals.has(visitId)
-        ? undefined
-        : (requestedReveal ?? history.reveal);
+    const reveal = saved || history.consumedReveals.has(visitId) ? undefined : history.reveal;
     return { visitId, documentKey, saved, reveal };
   }
   const [arrival, setArrival] = useState(arrive);
   const { saved, reveal } = arrival;
-  const navigationReveal =
-    reveal && 'kind' in reveal ? (reveal.kind === 'symbol' ? reveal.position : undefined) : reveal;
+  const navigationReveal = reveal?.kind === 'symbol' ? reveal.position : undefined;
   const revealFirst = !saved && !reveal;
   const { modal } = AntApp.useApp();
   const { root, path, layer, commit, baseDir, uncommitted } = selection;
@@ -1657,7 +1645,7 @@ function SelectedDiff({
                                             const position = snapshot();
                                             const originRange = toCodePosition(origin);
                                             if (position)
-                                              onJump(destination, originRange, {
+                                              onJump(destination, {
                                                 ...position,
                                                 originRange,
                                               });
@@ -1666,7 +1654,7 @@ function SelectedDiff({
                                       : undefined
                                   }
                                   visitId={visitId}
-                                  onRevealApplied={onRevealConsumed ?? history.acknowledgeReveal}
+                                  onRevealApplied={history.acknowledgeReveal}
                                   navigationReveal={
                                     buffer.state.savedHash ? navigationReveal : undefined
                                   }

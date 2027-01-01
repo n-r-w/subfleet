@@ -1,10 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { checkoutState } from '../components/changes/fixtures.testdata';
-import { MonitorShell } from '../components/shell/MonitorShell';
-import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
 
@@ -488,22 +484,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({ root: '/main', files: [], workspaces: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
     });
-    const router = createMemoryRouter(
-      [
-        {
-          path: '/tasks/:taskId',
-          element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />,
-        },
-      ],
-      { initialEntries: ['/tasks/orch-alpha', '/tasks/orch-alpha'] },
-    );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <FeedbackProvider>
-          <RouterProvider router={router} />
-        </FeedbackProvider>
-      </QueryClientProvider>,
-    );
+    const { router } = browse('/tasks/orch-alpha');
+    await act(() => router.navigate('/tasks/orch-alpha'));
     resize(400);
 
     // Act and assert: Back leaves the Inspector source, Forward restores the same selected tab.

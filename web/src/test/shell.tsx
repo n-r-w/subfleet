@@ -102,7 +102,7 @@ export function browse(
 ) {
   if (browser) window.history.replaceState(null, '', path);
   const element = (
-    <NavigationHistoryProvider storage={null}>
+    <NavigationHistoryProvider storage={null} getBrowserBounds={browser ? undefined : () => ({})}>
       <DirtyGuardProvider>
         <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />
       </DirtyGuardProvider>

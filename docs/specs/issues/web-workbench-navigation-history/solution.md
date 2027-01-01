@@ -32,14 +32,14 @@ Five cohesive mechanisms deliver the requirements cleanly without duplicate stat
    - Minimal 3-line root-cause fix in `internal/usecase/webfile/service.go`: `documentLinks(origin, currentPath, currentToken, markdown)` reuses `currentToken` when the lexically resolved `ref.Path == currentPath` (exact resolved-path equality without extra filesystem symlink walks; symlink aliases remain distinct safe grants).
    - **Shared Markdown fragment handling (`web/src/markdown/render.ts` + `Markdown.tsx`):** `render.ts` stamps deterministic document-local slug attributes (`data-sf-heading="<slug>"` with `-1`, `-2` disambiguation, avoiding global DOM ID collisions) on Markdown headings. `Markdown.tsx` (shared by BOTH `TranscriptEntryBody` AND `FileViewerBody`) intercepts plain clicks on `a[href^="#"]`, ALWAYS calling `event.preventDefault()` so no unindexed native browser history entry (`history.state === null`) can ever bypass `useBlocker`: if `onLineFragment` is supplied (File Viewer only) and `href` matches `#L<start>[-L<end>]`, delegates to `onLineFragment`; otherwise scrolls matching `[data-sf-heading]`, `[id]`, or `[name]` inside the rendered root.
    - `FileViewerBody.tsx` matches verified `/files/<token>` links against live `file.token` (`sameDocument = target.token === file.token`), supporting self-links with or without line locators.
-   - `FileInspection` keys on `navigationDocumentKey` (with stable `browserRequest` identity per `(targetKey, scope, path)` rather than per visit), keeps `SourceEditorWithBlame` mounted (`hidden` + `inert`) once opened across same-document `Raw <-> Preview` swaps (including HTML revalidation) so CodeMirror undo/redo history stays intact, and passes `visitId` to `useCodeNavigation` so any visit change immediately aborts in-flight lookups.
+   - The single `FileViewer` export keys on `navigationDocumentKey` (browser previews use `['browserFile', workspaceKey, scope, path]` directly, independent of the visit), keeps `SourceEditorWithBlame` mounted (`hidden` + `inert`) once opened across same-document `Raw <-> Preview` swaps (including HTML revalidation) so CodeMirror undo/redo history stays intact, and passes `visitId` to `useCodeNavigation` so any visit change immediately aborts in-flight lookups.
 
 4. **Per-Visit Position Store, Authoritative Unified Diff Scope, Hosted Review Resolver & Stream Recall Precedence:**
    - `NavigationPositionStore` (`web/src/state/navigationPositions.ts`) lives inside `NavigationHistoryProvider`, pruned by live `trail.entries` IDs, mirrored best-effort to `sessionStorage`, validated by `documentKey`, and flushed via the registered active-viewer capture callback on `pagehide`.
    - Jump origins are staged as `{ fromVisitId, toVisitId, snapshot }` and committed **only** when the committed transition matches `fromVisitId -> toVisitId` (clearing on any other outcome so cancelled jumps never poison later departures). Plain 4-coordinate `PlainCodeRange` objects are projected at the codenav boundary (`toCodePosition`).
    - **Diff View:** `DiffEntryPosition` stores outer `.sf-diff-sections` `scrollTop`, working-editor `editorScrollLeft`, working `selection`, global `expanded` mode, and per-section `uncollapsedBlocks: Record<string, number[]>` (tracked via `@codemirror/merge`'s public `uncollapseUnchanged` effect). On arrival (both editor and plain read-only diff sections), restores `expanded` and per-section `uncollapsedBlocks` first, suppresses `revealFirstChange` on **all** sections, and then applies `scrollTop`, `editorScrollLeft`, and clamped `selection` once.
    - **One unified effective Changes scope:** While a diff is routed, `MonitorShell` computes ONE `effectiveChangesScope` (`commit: routedDiff.commit`, `base: routedDiff.base ?? scope.base`, `uncommitted: (routedDiff.layer === 'committed' || routedDiff.layer === 'commit') ? false : scope.uncommitted`) feeding `useCheckout`, `DiffView`, AND `ChangesPanel` controls/tree without overwriting remembered `fileScopes[scopeKey]`.
-   - **Hosted Review:** Shared `buildReviewContext` in `reviewPair.ts` resolves optional URL hints against `checkout.data?.state`; `HostedReviewView` persists branch pair changes via preference `REPLACE` (`visitId` preserved); `CenterInspectionStage` and `ProjectWorkspace` keep `← Back` / `× Close` reachable even while project summary or checkout data is loading or errored.
+   - **Hosted Review:** Shared `buildReviewContext` in `reviewPair.ts` resolves optional URL hints against `checkout.data?.state`; `HostedReviewView` reads `context.pair` directly. Its required `onPairChange` asks the host to persist changes via preference `REPLACE` (`visitId` preserved). Background checkout failures retain the form while checkout data remains available. `CenterInspectionStage` and `ProjectWorkspace` keep `← Back` / `× Close` reachable even while project summary or checkout data is loading or errored.
    - **Stream recall vs search landing (`useWorkbenchMemory.ts`):** Track applied `memoryJump.token`s so returning via `POP` to an already-visited search landing lets the stream restore its newer saved reading position instead of re-seeking to the original hit (applying `memoryJump` on first arrival or when no saved stream position exists).
 
 5. **Exposure Reconciliation, Grant Precedence & Container-Driven Header Slots:**
@@ -97,7 +97,7 @@ web/src/
 │   │   ├── DiffView.tsx              # MODIFIED: Removes DiffInspection/useCodeHistory; adds onClose + accurate container-driven narrow budget; vertical+horizontal+expanded+per-block restore suppressing revealFirstChange on all sections
 │   │   ├── changes.css               # MODIFIED: Container-driven header wrap rule instead of viewport-only media query
 │   │   ├── DiffViewerPage.tsx        # MODIFIED: Hosts standalone diff + `?grant=<token>` file view with Changes toggle alongside Close, comparison-origin drill Back/Close via NavigationTrail, Escape, and stream grant/removal monitoring
-│   │   ├── HostedReviewView.tsx      # MODIFIED: Accepts optional onClose and onPairChange (preference REPLACE); displays loading/unavailable fallback cleanly
+│   │   ├── HostedReviewView.tsx      # MODIFIED: Accepts optional onClose and required onPairChange (preference REPLACE); displays loading/unavailable fallback cleanly
 │   │   └── ChangesPanel.tsx          # MODIFIED: Uses shared buildReviewContext and effective comparison scope; wraps setFileScope in confirmNavigation ONLY when a diff is open
 │   ├── codeeditor/
 │   │   ├── CodeSourceSurface.tsx     # MODIFIED: Exposes synchronous scroll/selection capture (before EditorView.destroy & on visitId/pagehide) and saved-position vs reveal arbitration
@@ -167,13 +167,15 @@ export interface TrailEntry {
   isInspection: boolean;
   /** True when a standalone diff route is displaying a symbol-jumped granted file (?grant=...). */
   isStandaloneGrant: boolean;
+  /** Same-document symbol drill rather than an explicit comparison selection. */
+  isSameDocJump?: boolean;
   /** Normalized comparison key on standalone diff routes (excluding grant). */
   standaloneDiffKey?: string;
 }
 ```
 
 Pure trail & anchor rules:
-- `BrowserHistoryBounds`: `{ currentIndex?: number; hasPredecessorHint?: boolean }`, read via injected adapter `getBrowserBounds()` (default production adapter checks `window.navigation?.currentEntry?.index`; fallback checks `window.history.length > 1`). Tests inject deterministic bounds directly without sniffing private router state.
+- `BrowserHistoryBounds`: `{ currentIndex?: number }`. The injected `defaultBrowserHistoryBounds()` reads a nonnegative `window.navigation?.currentEntry?.index`. Without it, `window.history.length <= 1` proves zero predecessors (`currentIndex: 0`); a longer history may include Forward entries, so the index is unknown (`{}`) and traversal uses the retained trail best-effort.
 - `maxBack = bounds.currentIndex !== undefined ? Math.min(cursor, bounds.currentIndex) : cursor`.
 - **Inclusive root-close anchor scan (`0..maxBack`):**
   - Let `targetRootKey` be the main task key (`/tasks/:taskId`) or project+checkout key (`/projects/:projectKey::checkout`).
@@ -184,15 +186,14 @@ Pure trail & anchor rules:
     - `rootClosePopOffset = null` (`× Close` runs `PUSH` to the main task/project route if `maxBack >= 1`, or semantic `REPLACE` on cold root so it never exits Workbench!).
   - Notice `resolveRootCloseOffset` unifies BOTH `× Close` (from any inspection or `SessionHeader`) AND Activity Inspector active-session reselection into ONE single anchor rule!
   - `canStepBack = maxBack >= 1` (controls `← Back` `POP -1` vs cold fallback).
-  - Embedded inspections and subagent sessions ALWAYS render `× Close` (`showClose = true` on every Workbench view above the main task or project screen).
+  - Embedded inspections and subagent sessions always render `× Close`, independently of ancestry.
 - **Standalone diff drill anchor scan (`0..maxBack`):**
   - On `standalone-diff`, let `originDiffKey = current.standaloneDiffKey`.
-  - Walk backward inclusively (`0..maxBack`) while `entry.routeKind === 'standalone-diff'` AND (`entry.isStandaloneGrant` OR `entry.standaloneDiffKey === originDiffKey`):
-    - Find the earliest non-grant entry matching `originDiffKey` within this contiguous run (stopping if a different non-grant `standaloneDiffKey` is encountered).
+  - Walk backwards through standalone diff visits, counting grants and same-document symbol jumps. Stop at a different non-grant comparison or the nearest explicit matching comparison (`!isSameDocJump`). Explicitly reselecting the same comparison therefore starts a new drill. If the explicit origin was evicted, the oldest retained matching non-grant visit serves as the origin.
     - If found at offset `originOffset > 0`: `canBack = true` (`POP -1`), `closePopOffset = originOffset >= 2 ? originOffset : null`.
     - Else if `originOffset === 0` (at undrilled diff): `canBack = false`, `closePopOffset = null`.
     - Else (no non-grant diff in run — i.e., cold `?grant=...` root):
-      - If `runLength >= 2` (drilled from a cold grant `cold grant C -> D`): `canBack = true` (`POP -1` to `C`), `closePopOffset = null` (or Close strips `grant` without negative overshoot).
+      - If `runLength >= 2` (cold grant C → D), Back pops to C and Close pushes the underlying comparison without `grant`, preserving the cold stack for Back.
       - If `runLength === 1` (at cold `?grant=C` itself): `canBack = true` (semantic `REPLACE` stripping `grant` to reveal the underlying diff), `closePopOffset = null`.
 
 #### 3. `WorkbenchInspection` and `EntryPosition`
@@ -203,7 +204,7 @@ export type WorkbenchInspection =
   | { kind: 'link'; files: string[] }
   | { kind: 'browser'; scope: 'project' | 'host'; path: string }
   | { kind: 'grant'; token: string; lineStart?: number; lineEnd?: number }
-  | { kind: 'diff'; selection: DiffSelection; rawPath: string };
+  | { kind: 'diff'; selection: DiffSelection };
 
 export interface FileEntryPosition {
   kind: 'file';
@@ -255,7 +256,7 @@ No external HTTP, OpenAPI, or MCP contracts change. Internal SPA query contract:
 
 - **Initial untagged cold URL seeding:** On first mount when `location.state?.nav?.visitId` is absent, `NavigationHistoryProvider` runs a single `navigate(currentLocation, { replace: true, state: { ...existingState, nav: { visitId } } })` without running any pending commands so `visitId` is persisted onto the browser entry before subsequent pushes.
 - **Reload at slot 0 with Forward entries:** When hydrated `trail` contains `location.state.nav.visitId` at index `idx`, `NavigationHistoryProvider` trims only unverified predecessors (`idx - currentIndex` when `currentIndex < idx`), preserving all forward entries after `cursor`.
-- **Same-document `Raw <-> Preview` live editor:** `FileInspection` latches `sourceMounted = true` upon entering `'raw'` or becoming dirty and renders `<SourceEditorWithBlame>` inside `<div hidden inert>` while showing Markdown/HTML preview (including during HTML revalidation), unmounting it only when leaving `documentKey`.
+- **Same-document `Raw <-> Preview` live editor:** `FileViewer` latches `sourceMounted = true` upon entering `'raw'` or becoming dirty and renders `<SourceEditorWithBlame>` inside `<div hidden inert>` while showing Markdown/HTML preview (including during HTML revalidation), unmounting it only when leaving `documentKey`.
 - **Diff restoration timing:** `DiffView` restores `expanded` first, waits for editor/plain sections to settle, dispatches `uncollapseUnchanged` for saved `uncollapsedBlocks`, suppresses `revealFirstChange` across all sections, and applies `.sf-diff-sections` `scrollTop`, working editor `scrollLeft`, and clamped `selection` once per visit arrival.
 - **Markdown fragment handling:** `render.ts` emits `data-sf-heading` slugs; `Markdown.tsx` intercepts all plain `#...` clicks (`preventDefault()` unconditionally), delegating `#L...` to `onLineFragment` when provided (File Viewer) and scrolling container-local heading targets otherwise.
 - **One-shot commands vs exposure reconciliation:** Exposure reconciliation (dismissing Board, closing Global Search, exiting covering Terminal focus, suppressing covering narrow Activity drawer) runs on committed visit changes; one-shot push commands (opening desktop Files dock for `Open in Files`, Rename/Focus activation, acknowledging matching `work.local.created`) run strictly once on the originating `PUSH` commit.

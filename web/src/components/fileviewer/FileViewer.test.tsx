@@ -16,13 +16,7 @@ import {
   within,
 } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import {
-  createMemoryRouter,
-  MemoryRouter,
-  RouterProvider,
-  useLocation,
-  useNavigate,
-} from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation, useNavigate } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
 import {
@@ -31,6 +25,7 @@ import {
 } from '../../state/NavigationHistoryContext';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { stubElementWidth } from '../../test/layout';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import * as textFormat from '../codeeditor/textFormat';
 import { FindShortcutProvider } from '../find/FindShortcutContext';
 import { FileViewer } from './FileViewer';
@@ -147,7 +142,7 @@ function standalone(markdown = false, deferred?: Promise<Response>) {
       {
         path: '/files/:token',
         element: (
-          <NavigationHistoryProvider getBrowserBounds={() => ({ currentIndex: 10 })}>
+          <NavigationHistoryProvider getBrowserBounds={() => ({})}>
             <DirtyGuardProvider>
               <FindShortcutProvider>
                 <Standalone />
@@ -172,22 +167,31 @@ function standalone(markdown = false, deferred?: Promise<Response>) {
       ],
     },
   );
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <App>
-          <RouterProvider router={router} />
-        </App>
-      </ConfigProvider>
-    </QueryClientProvider>,
-  );
-  return { router, storage, lookup: () => lookup };
+  const mount = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <RouterProvider router={router} />
+          </App>
+        </ConfigProvider>
+      </QueryClientProvider>,
+    );
+  const view = mount();
+  return {
+    router,
+    remount: () => {
+      view.unmount();
+      mount();
+    },
+    lookup: () => lookup,
+  };
 }
 
 /** Line visits retain the draft and both surfaces' independent reading positions. */
 it('restores standalone Markdown visits and live undo across POP', async () => {
   // Arrange
-  const { router, storage } = standalone(true);
+  const { router } = standalone(true);
   const link = await screen.findByRole('link', { name: 'line' });
   const body = link.closest('.sf-viewer-body') as HTMLElement;
   body.scrollTop = 42;
@@ -200,18 +204,7 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   );
   view.scrollDOM.scrollTop = 91;
   view.scrollDOM.scrollLeft = 15;
-  window.dispatchEvent(new Event('pagehide'));
-  // Assert
   expect(router.state.location.hash).toBe('#L2');
-  expect(JSON.parse(storage.getItem('subfleet:nav-positions') ?? '[]')).toContainEqual([
-    router.state.location.state.nav.visitId,
-    expect.objectContaining({
-      mode: 'raw',
-      scrollTop: 91,
-      scrollLeft: 15,
-      selection: { anchor: 3, head: 6 },
-    }),
-  ]);
   // Act
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert
@@ -242,6 +235,23 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   expect(router.state.location.pathname).toBe('/files/file');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/files/other'));
+});
+// A fresh viewer restores the saved selection rather than replaying the original line locator.
+it('restores a standalone raw viewport after pagehide and remount', async () => {
+  // Arrange
+  const { remount } = standalone(true);
+  fireEvent.click(await screen.findByRole('link', { name: 'line' }));
+  const editor = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  if (!editor) throw Error('Missing editor');
+  act(() => editor.dispatch({ selection: { anchor: 3, head: 6 } }));
+  editor.scrollDOM.scrollTop = 91;
+  // Act
+  window.dispatchEvent(new Event('pagehide'));
+  remount();
+  // Assert
+  const restored = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  await waitFor(() => expect(restored?.state.selection.main).toMatchObject({ anchor: 3, head: 6 }));
+  expect(restored?.scrollDOM.scrollTop).toBe(91);
 });
 
 /** Replacing preferences cannot discard or repeat an arrival locator. */
@@ -1233,24 +1243,22 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <NavigationRouter>
           <App>
             <LiveWorkspaceProvider.Provider value={monitor}>
               <FileViewer
                 browserRequest={{
-                  requestId: 1,
                   target: { kind: 'task', taskId: 'task' },
                   scope: 'project',
                   path: 'file.ts',
                 }}
                 presentation="embedded"
-                positions={new Map()}
                 registeredBase="/repo"
                 onNavigateFile={() => {}}
               />
             </LiveWorkspaceProvider.Provider>
           </App>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>
     </ConfigProvider>,
   );
