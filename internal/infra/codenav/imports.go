@@ -2,6 +2,7 @@ package codenav
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"m31labs.dev/canopy/pkg/facts"
@@ -50,6 +51,12 @@ func importedBinding(lang string, ref facts.ImportRef) (string, binding) {
 	return local, b
 }
 
+// scriptBases lists possible stems for a direct JS-family module or its directory entry.
+func (b binding) scriptBases(from *document) []string {
+	base := filepath.Join(filepath.Dir(from.path), b.module)
+	return []string{base, filepath.Join(base, javascriptIndex)}
+}
+
 // matches compares an import with an admitted file, never probing the filesystem.
 func (b binding) matches(from, to *document) bool {
 	module := filepath.FromSlash(b.module)
@@ -65,12 +72,11 @@ func (b binding) matches(from, to *document) bool {
 		}
 		return strings.HasSuffix("/"+b.module, "/"+filepath.ToSlash(target))
 	case javascript:
-		base := filepath.Join(dir, module)
-		if language(base) != "" {
-			return to.path == base
+		if language(module) != "" {
+			return to.path == filepath.Join(dir, module)
 		}
 		stem := strings.TrimSuffix(to.path, filepath.Ext(to.path))
-		return stem == base || stem == filepath.Join(base, javascriptIndex)
+		return slices.Contains(b.scriptBases(from), stem)
 	case python:
 		if strings.HasPrefix(module, ".") {
 			return moduleFile(to.path, filepath.Join(dir, module), pythonExtension, pythonEntry)

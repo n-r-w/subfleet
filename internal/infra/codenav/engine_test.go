@@ -63,7 +63,14 @@ func TestImports(t *testing.T) {
 			"/w/view.tsx", "import View from './ui'\nconst x=<View/>", "/w/ui.ts",
 			"const Card=()=>1; export default Card", 10, 6,
 		},
-		{"/w/import.ts", "import {Card} from './ui'\nCard()", "/w/ui.ts", "function Card() {}; export {Card}", 1, 9},
+		{
+			"/w/static.ts", "import {A as Widget} from './ui'\nWidget.Card()", "/w/ui.ts",
+			"export class A { static Card(){} }; export function Card(){}", 7, 24,
+		},
+		{
+			"/w/import.ts", "import {Card} from './ui'\nCard()", "/w/ui.ts",
+			"function Card() {}; export {Card}; export default Card", 1, 9,
+		},
 		{"/w/src/main.rs", "mod ui;\nfn main(){ ui::Card(); }", "/w/src/ui.rs", "pub fn Card() {}", 16, 7},
 		{
 			"/w/main.tsx", "import {Card as Tile} from './ui'\nconst x = <Tile/>",
@@ -73,6 +80,8 @@ func TestImports(t *testing.T) {
 			"/w/main.jsx", "import Tile from './ui.js'\nconst x = <Tile/>",
 			"/w/ui.js", "export default function Card() {}", 11, 24,
 		},
+		{"/w/main.ts", "import {Card} from '../shared'\nCard()", "/shared.ts", "export const Card = 1", 0, 13},
+		{"/w/main.js", "import {Card} from '../widgets'\nCard()", "/widgets/index.jsx", "export const Card = 1", 0, 13},
 		{"/w/main.ts", "import * as ui from '../shared.ts'\nui.Card", "/shared.ts", "export const Card = 1", 4, 13},
 		{"/w/main.py", "from ui import Card as Tile\nx = Tile", "/w/ui.py", "class Card: pass", 5, 6},
 		{"/w/main.rs", "use crate::ui::Card as Tile;\nfn main(){ Tile(); }", "/w/ui.rs", "pub fn Card() {}", 12, 7},
@@ -89,7 +98,7 @@ func TestImports(t *testing.T) {
 				"/w/unrelated/" + strings.TrimPrefix(tc.target, "/w/"): tc.source,
 			}
 			q := query(t, tc.path, tc.text, 1, tc.col, false, files)
-			if tc.target == "/shared.ts" {
+			if !strings.HasPrefix(tc.target, "/w/") {
 				q.Root = ""
 			}
 			// Act.
@@ -110,13 +119,28 @@ func TestReferences(t *testing.T) {
 	t.Parallel()
 	// Arrange a dirty definition with a shadowing parameter, comment, string and astral character.
 	const path = "/w/z.ts"
-	q := query(t, path, "export const Card = 1\nfunction f(Card: number){return Card}\n'😀Card'; Card // Card",
-		0, 14, true, map[string]string{path: "", "/w/a.tsx": "import {Card as View} from './z'\nconst x=<View/>"})
+	q := query(
+		t,
+		path,
+		"export const Card = 1\nexport default Card; function f(Card: number){return Card}\n'😀Card'; Card // Card",
+		0,
+		14,
+		true,
+		map[string]string{
+			path:       "",
+			"/w/b.ts":  "import Widget from './z'\nWidget",
+			"/w/a.tsx": "import {Card as View} from './z'\nconst x=<View/>",
+		},
+	)
 	// Act.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert current first and UTF-16 columns.
 	require.NoError(t, err)
-	require.Equal(t, []nav.Location{hit(path, 2, 10, 4), hit("/w/a.tsx", 1, 9, 4)}, got.Locations)
+	require.Equal(
+		t,
+		[]nav.Location{hit(path, 2, 10, 4), hit("/w/a.tsx", 1, 9, 4), hit("/w/b.ts", 1, 0, 6)},
+		got.Locations,
+	)
 }
 
 // Known receiver types disambiguate methods while unknown types preserve alternatives.
@@ -217,6 +241,87 @@ func TestRevision(t *testing.T) {
 	// Assert no stale occurrences.
 	require.NoError(t, err)
 	require.Empty(t, got.Locations)
+}
+
+// Writes preserve binding identity; patterns and expression scopes keep independent names separate.
+func TestLexicalIdentity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path, code      string
+		outer           int
+		refs            []int
+		use, definition int
+	}{
+		{"/w/write.go", "package p; func f(){x,e:=g();_=e;y,e:=g();_=e}", 22, []int{31, 35, 44}, 44, 22},
+		{"/w/write.py", "def f(x): print(x); x=x+1; return x", 6, []int{16, 20, 22, 34}, 34, 6},
+		{"/w/pattern.js", "const x=1; const f=({x})=>x; x", 6, []int{29}, 26, 21},
+		{"/w/closure.rs", "fn f(x:i32){let g=|x|x+1; g(x);}", 5, []int{28}, 21, 19},
+		{"/w/lambda.py", "def f(x): return (lambda x=x: x), x", 6, []int{27, 34}, 30, 25},
+		{"/w/list.py", "def f(x): return [x for x in x], x", 6, []int{29, 33}, 18, 24},
+		{"/w/switch.go", "package p; var x=1; func f(){switch x:=1;x{case 1:_=x};_=x}", 15, []int{57}, 52, 36},
+		{"/w/labels.tsx", "const x=1; const a=<div x={x}/>; const b={x:x,[x]:x,x}", 6, []int{27, 44, 47, 50, 52}, 27, 6},
+		{"/w/key.go", "package p; func F(){}; type S struct{F func()}; var a=S{F:F}", 16, []int{58}, 56, 37},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a declaration and same-spelling identifiers in different roles.
+			q := query(t, tc.path, tc.code, 0, tc.outer, true, nil)
+			var want []nav.Location
+			for _, col := range tc.refs {
+				want = append(want, hit(tc.path, 0, col, 1))
+			}
+			// Act on the outer declaration.
+			got, err := New().Navigate(t.Context(), q)
+			// Assert only its uses and writes match.
+			require.NoError(t, err)
+			require.Equal(t, want, got.Locations)
+			// Act on a use.
+			got, err = New().Navigate(t.Context(), query(t, tc.path, tc.code, 0, tc.use, false, nil))
+			// Assert its exact binding.
+			require.NoError(t, err)
+			require.Equal(t, []nav.Location{hit(tc.path, 0, tc.definition, 1)}, got.Locations)
+		})
+	}
+}
+
+// A trailing nested Python function can end at the same byte as its enclosing function.
+func TestNestedAssignment(t *testing.T) {
+	t.Parallel()
+	// Arrange an inner local assignment shadowing an outer parameter.
+	const path = "/w/nested.py"
+	q := query(t, path, "def f(x):\n def g():\n  x=1\n  return x", 3, 9, false, nil)
+	// Act.
+	got, err := New().Navigate(t.Context(), q)
+	// Assert the inner assignment creates its own binding.
+	require.NoError(t, err)
+	require.Equal(t, []nav.Location{hit(path, 2, 2, 1)}, got.Locations)
+}
+
+// Sibling declarations disambiguate concrete, interface and instantiated receiver calls.
+func TestSiblingMethods(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		receiver, decl string
+		col            int
+	}{
+		{"", "type B struct{}; var v B; func(b B) Run(){}", 36},
+		{"v B", "type B interface{Run()}", 17},
+		{"v *B[int]", "type B[T any] struct{}; func(b *B[T]) Run(){}", 38},
+	} {
+		t.Run(tc.receiver, func(t *testing.T) {
+			t.Parallel()
+			// Arrange another receiver with the same method.
+			const sibling = "/w/b.go"
+			q := query(t, "/w/a.go", "package p\nfunc f("+tc.receiver+"){\nv.Run()\n}", 2, 2, false, map[string]string{
+				sibling: "package p\ntype A struct{}; func(a A) Run(){}\n" + tc.decl,
+			})
+			// Act.
+			got, err := New().Navigate(t.Context(), q)
+			// Assert the sibling's exact receiver.
+			require.NoError(t, err)
+			require.Equal(t, []nav.Location{hit(sibling, 2, tc.col, 3)}, got.Locations)
+		})
+	}
 }
 
 // Dense local shadowing cannot trigger unbounded candidate comparisons.

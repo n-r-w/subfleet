@@ -3,6 +3,7 @@ package codenav
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	nav "github.com/n-r-w/subfleet/internal/usecase/codenav"
@@ -38,14 +39,16 @@ func newIndex(docs []*document) *index {
 				if d.scope.IsSome() {
 					continue
 				}
-				name := d.exported
-				if name == "" {
-					name = local
+				names := d.exported
+				if len(names) == 0 {
+					names = []string{local}
 				}
-				idx.byName[name] = append(idx.byName[name], symbol{
-					doc:  doc,
-					decl: d,
-				})
+				for _, name := range names {
+					idx.byName[name] = append(idx.byName[name], symbol{
+						doc:  doc,
+						decl: d,
+					})
+				}
 			}
 		}
 	}
@@ -65,8 +68,8 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 		loc := target.location()
 		wanted[loc] = true
 		names[target.doc.words[target.decl.word].name] = true
-		if target.decl.exported != "" {
-			names[target.decl.exported] = true
+		for _, name := range target.decl.exported {
+			names[name] = true
 		}
 		if !references {
 			out = append(out, loc)
@@ -116,8 +119,13 @@ func (idx *index) lookup(doc *document, w occurrence) []symbol {
 		if b, ok := doc.imports[w.name]; ok {
 			return idx.imported(doc, b, b.member)
 		}
-	} else if b, ok := doc.imports[w.qualifier]; ok {
+		return idx.member(doc, w)
+	}
+	if b, ok := doc.imports[w.qualifier]; ok {
 		if _, shadow := doc.local(w.qualifier, w.offset); !shadow {
+			if b.member != "" {
+				return idx.importedMethods(doc, b, w.name)
+			}
 			return idx.imported(doc, b, w.name)
 		}
 	}
@@ -127,15 +135,22 @@ func (idx *index) lookup(doc *document, w occurrence) []symbol {
 // member follows annotations through aliases before attempting a dynamic receiver.
 func (idx *index) member(doc *document, w occurrence) []symbol {
 	hint := w.qualifier
-	known := false
-	if d, ok := doc.local(w.qualifier, w.offset); ok && d.hint != "" {
+	known := w.literalKey
+	d, ok := doc.local(w.qualifier, w.offset)
+	if !known && !ok && doc.lang == golang && w.qualifier != "" {
+		// Package variables can be declared in a sibling with its own file-local imports.
+		if vars := idx.methods(doc, w.qualifier, "", binding{}, true); len(vars) == 1 {
+			doc, d = vars[0].doc, vars[0].decl
+		}
+	}
+	if !known && d.hint != "" {
 		hint = d.hint
 		known = true
 		if b, found := doc.imports[hint]; found && b.member != "" {
-			return idx.methods(doc, w.name, b.member, b, true)
+			return idx.importedMethods(doc, b, w.name)
 		}
 	}
-	if prefix, typ, ok := strings.Cut(hint, "."); ok {
+	if prefix, typ, qualified := strings.Cut(hint, "."); qualified {
 		if b, found := doc.imports[prefix]; found {
 			return idx.methods(doc, w.name, typ, b, true)
 		}
@@ -147,11 +162,23 @@ func (idx *index) member(doc *document, w occurrence) []symbol {
 func (idx *index) imported(doc *document, b binding, name string) []symbol {
 	var found []symbol
 	for _, candidate := range idx.candidates(name) {
-		if candidate.decl.owner == "" && candidate.decl.exported == name && b.matches(doc, candidate.doc) {
+		if candidate.decl.owner == "" && slices.Contains(candidate.decl.exported, name) &&
+			b.matches(doc, candidate.doc) {
 			found = append(found, candidate)
 		}
 	}
 	return found
+}
+
+// importedMethods uses the declaration's local owner even for renamed or default exports.
+func (idx *index) importedMethods(doc *document, b binding, name string) []symbol {
+	owners := idx.imported(doc, b, b.member)
+	matches := make([]symbol, 0, len(owners))
+	for _, owner := range owners {
+		local := owner.doc.words[owner.decl.word].name
+		matches = append(matches, idx.methods(doc, name, local, b, true)...)
+	}
+	return matches
 }
 
 // methods narrows member candidates to a known receiver or retains ambiguous alternatives.
@@ -168,7 +195,7 @@ func (idx *index) methods(doc *document, name, hint string, b binding, known boo
 			continue
 		}
 		owner := candidate.decl.owner
-		if owner == hint {
+		if owner == hint && target.words[candidate.decl.word].name == name {
 			matches = append(matches, candidate)
 		} else if hint != "" && owner != "" {
 			alternatives = append(alternatives, candidate)

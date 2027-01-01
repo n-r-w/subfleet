@@ -25,10 +25,11 @@ const (
 
 // occurrence records one syntax identifier, not text in strings or comments.
 type occurrence struct {
-	loc       nav.Location // Half-open editor range.
-	offset    uint32       // Byte position for lexical lookup.
-	name      string       // Identifier spelling.
-	qualifier string       // Expression preceding a field selection.
+	loc        nav.Location // Half-open editor range.
+	offset     uint32       // Byte position for lexical lookup.
+	name       string       // Identifier spelling.
+	qualifier  string       // Expression or type qualifying a field selection.
+	literalKey bool         // Qualifier names the explicit composite type, not a variable.
 }
 
 // region is a half-open visibility interval in logical document bytes.
@@ -43,7 +44,8 @@ type declaration struct {
 	scope    mo.Option[region] // Lexical region, absent for module bindings.
 	owner    string            // Declaring receiver type for methods and fields.
 	hint     string            // Explicit or constructed type of a variable.
-	exported string            // Public module name, empty for private bindings.
+	exported []string          // Direct public names, empty for private bindings.
+	excluded region            // Outer-scope input inside a comprehension.
 }
 
 // document is immutable once published and contains no parser or tree pointers.
@@ -94,12 +96,23 @@ func (d *document) bind(imports []facts.ImportRef) {
 	}
 }
 
-// explicitPaths requests only directly named files outside a verified workspace.
+// explicitPaths requests only direct import candidates, including outside a verified workspace.
 func (d *document) explicitPaths() []string {
 	var paths []string
+	seen := make(map[string]bool)
 	for _, b := range d.imports {
-		if strings.HasPrefix(b.module, ".") && language(b.module) != "" {
+		if !strings.HasPrefix(b.module, ".") || seen[b.module] {
+			continue
+		}
+		seen[b.module] = true
+		if language(b.module) != "" {
 			paths = append(paths, filepath.Join(filepath.Dir(d.path), b.module))
+		} else if d.lang == javascript {
+			for _, base := range b.scriptBases(d) {
+				for ext := range scriptGrammars() {
+					paths = append(paths, base+ext)
+				}
+			}
 		}
 	}
 	slices.Sort(paths)
@@ -120,7 +133,8 @@ func (d *document) local(name string, offset uint32) (declaration, bool) {
 		}
 		scope, scoped := decl.scope.Get()
 		if scoped {
-			if offset < scope.start || offset >= scope.end {
+			if offset < scope.start || offset >= scope.end ||
+				(offset >= decl.excluded.start && offset < decl.excluded.end) {
 				continue
 			}
 		} else if d.lang == golang && decl.hint == "" {
@@ -177,7 +191,8 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 	}
 	doc.bind(facts.ExtractImports(tree))
 	scan := scanner{
-		exports:     make(map[string]string),
+		exports:     make(map[string][]string),
+		bound:       make(map[scopeName]bool),
 		doc:         doc,
 		lang:        grammar,
 		source:      src,
@@ -192,22 +207,29 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 	for local, public := range scan.exports {
 		for i, decl := range doc.defs[local] {
 			if decl.scope.IsNone() && decl.owner == "" {
-				doc.defs[local][i].exported = public
+				doc.defs[local][i].exported = slices.Concat(decl.exported, public)
 			}
 		}
 	}
 	return doc, ctx.Err()
 }
 
+// scopeName identifies a writable binding; Go parameters share the body’s closing brace.
+type scopeName struct {
+	name     string // Local spelling.
+	boundary uint32 // Go closing brace or Python body start, zero at module level.
+}
+
 // scanner supplements Canopy declarations with lexical and non-call identifier syntax.
 type scanner struct {
-	exports     map[string]string // Local names listed by a separate export statement.
-	doc         *document         // Summary being built.
-	lang        *ts.Language      // Grammar for field and node names.
-	source      []byte            // Logical parser input.
-	definitions map[uint32]bool   // Canopy declaration name positions.
-	cursor      int               // End of last converted span in bytes.
-	column      int               // Corresponding UTF-16 column.
+	bound       map[scopeName]bool  // Names already declared in each assignment scope.
+	exports     map[string][]string // Local names listed by a separate export statement.
+	doc         *document           // Summary being built.
+	lang        *ts.Language        // Grammar for field and node names.
+	source      []byte              // Logical parser input.
+	definitions map[uint32]bool     // Canopy declaration name positions.
+	cursor      int                 // End of last converted span in bytes.
+	column      int                 // Corresponding UTF-16 column.
 }
 
 // walk visits named nodes in source order without indexing import clauses as uses.
@@ -223,7 +245,8 @@ func (s *scanner) walk(n *ts.Node, depth int) {
 	case nodeExportStatement:
 		value := n.ChildByFieldName(fieldValue, s.lang)
 		if value != nil && value.Type(s.lang) == nodeIdentifier && s.isDefaultExport(n) {
-			s.exports[value.Text(s.source)] = nodeDefault
+			local := value.Text(s.source)
+			s.exports[local] = append(s.exports[local], nodeDefault)
 			return
 		}
 	case nodeExportSpecifier:
@@ -232,7 +255,7 @@ func (s *scanner) walk(n *ts.Node, depth int) {
 		if alias == "" {
 			alias = local
 		}
-		s.exports[local] = alias
+		s.exports[local] = append(s.exports[local], alias)
 		return
 	case nodeImportStatement, nodeImportFromStatement, nodeImportDeclaration, nodePackageClause,
 		nodeUseDeclaration:
@@ -289,9 +312,20 @@ func (s *scanner) record(n *ts.Node) {
 		EndLine:      line,
 		EndCharacter: end,
 	}
+	s.indexWord(n, name, loc)
+}
+
+// indexWord classifies labels and qualified names before recording lexical declarations.
+func (s *scanner) indexWord(n *ts.Node, name string, loc nav.Location) {
 	parent := n.Parent()
 	qualifier := ""
 	switch parent.Type(s.lang) {
+	case nodeJsxAttribute, nodePair, nodePairPattern:
+		if s.doc.lang == javascript && parent.NamedChild(0) == n {
+			return
+		}
+	case nodeLiteralElement:
+		qualifier = s.literalOwner(parent)
 	case nodeSelectorExpression, nodeMemberExpression, nodeAttribute, nodeFieldExpression,
 		nodeScopedIdentifier, nodeQualifiedType:
 		if parent.NamedChildCount() > 1 && parent.NamedChild(0) != n {
@@ -300,16 +334,63 @@ func (s *scanner) record(n *ts.Node) {
 	}
 	wordIndex := len(s.doc.words)
 	s.doc.words = append(s.doc.words, occurrence{
-		loc:       loc,
-		offset:    n.StartByte(),
-		name:      name,
-		qualifier: qualifier,
+		loc:        loc,
+		offset:     n.StartByte(),
+		name:       name,
+		qualifier:  qualifier,
+		literalKey: parent.Type(s.lang) == nodeLiteralElement && qualifier != "",
 	})
 	if qualifier != "" || !s.declares(n) {
 		return
 	}
+	s.declare(n, name, wordIndex)
+}
+
+// declare keeps one identity for repeated writes in the same scope.
+func (s *scanner) declare(n *ts.Node, name string, wordIndex int) {
+	parent := n.Parent()
 	decl := s.binding(n, wordIndex)
+	if s.doc.lang == golang || s.doc.lang == python {
+		scope := decl.scope.OrEmpty()
+		key := scopeName{
+			name:     name,
+			boundary: scope.end,
+		}
+		// Nested Python suites can share their last statement.
+		if s.doc.lang == python {
+			key.boundary = scope.start
+		}
+		// Subsequent assignments and reused short-declaration names are writes, not shadows.
+		short := parent.Type(s.lang) == nodeExpressionList && parent.Parent().Type(s.lang) == nodeShortVarDeclaration
+		if s.bound[key] && (parent.Type(s.lang) == nodeAssignment || short) {
+			return
+		}
+		if decl.owner == "" {
+			s.bound[key] = true
+		}
+	}
 	s.doc.defs[name] = append(s.doc.defs[name], decl)
+}
+
+// literalOwner distinguishes an explicitly typed Go field key from a map index or value.
+func (s *scanner) literalOwner(element *ts.Node) string {
+	key := element.Parent()
+	if key == nil || key.Type(s.lang) != nodeKeyedElement || key.NamedChild(0) != element {
+		return ""
+	}
+	body := key.Parent()
+	if body == nil || body.Type(s.lang) != nodeLiteralValue || body.Parent() == nil {
+		return ""
+	}
+	typ := body.Parent().ChildByFieldName(fieldType, s.lang)
+	if typ == nil {
+		return ""
+	}
+	switch typ.Type(s.lang) {
+	case nodeTypeIdentifier, nodeQualifiedType, nodeGenericType:
+		return baseType(typ.Text(s.source))
+	}
+	return ""
 }
 
 // qualifier maps implicit method receivers to their enclosing class or implementation.
@@ -336,8 +417,15 @@ func (s *scanner) declares(n *ts.Node) bool {
 		outer := p.Parent()
 		return outer != nil &&
 			(outer.Type(s.lang) == nodeShortVarDeclaration || outer.Type(s.lang) == nodeRangeClause) && outer.NamedChild(0) == p
-	case nodeParameters, nodeFormalParameters:
+	case nodeObjectPattern, nodeArrayPattern, nodeRestPattern, nodeParameters, nodeFormalParameters,
+		nodeLambdaParameters, nodeClosureParameters:
 		return true
+	case nodeAssignmentPattern, nodeObjectAssignmentPattern, nodeForInClause:
+		return p.NamedChild(0) == n
+	case nodePairPattern:
+		return p.ChildByFieldName(fieldValue, s.lang) == n
+	case nodeMethodElem:
+		return p.ChildByFieldName(fieldName, s.lang) == n
 	case nodeParameterDeclaration, nodeVarSpec, nodeConstSpec, nodeFieldDeclaration:
 		return n.Type(s.lang) != nodeTypeIdentifier && p.ChildByFieldName(fieldType, s.lang) != n
 	case nodeAssignment, nodeLetDeclaration, nodeVariableDeclarator, nodeRequiredParameter,
@@ -362,37 +450,42 @@ func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 		scope:    mo.None[region](),
 		owner:    "",
 		hint:     s.typeHint(parent),
-		exported: "",
+		exported: nil,
+		excluded: region{},
 	}
 	if s.doc.lang != javascript {
-		d.exported = n.Text(s.source)
+		d.exported = []string{n.Text(s.source)}
 	}
 	for p := parent; p != nil; p = p.Parent() {
 		switch p.Type(s.lang) {
 		case nodeExportStatement:
-			d.exported = n.Text(s.source)
+			d.exported = []string{n.Text(s.source)}
 			if s.isDefaultExport(p) {
-				d.exported = nodeDefault
+				d.exported = []string{nodeDefault}
 			}
 		case nodeFunctionDeclaration, nodeFunctionDefinition, nodeFunctionItem,
 			nodeMethodDeclaration, nodeMethodDefinition, nodeArrowFunction, nodeFunctionExpression,
 			nodeFuncLiteral, nodeLambda, nodeClosureExpression:
 			if p == parent && p.ChildByFieldName(fieldName, s.lang) == n {
-				if receiver := p.ChildByFieldName(
-					fieldReceiver,
-					s.lang,
-				); receiver != nil &&
-					receiver.NamedChildCount() > 0 {
-					d.owner = s.typeHint(receiver.NamedChild(0))
-				}
+				d.owner = s.receiverType(p)
 				continue
 			}
-			d.scope = mo.Some(region{
-				start: p.StartByte(),
-				end:   p.EndByte(),
-			})
+			d.scope = mo.Some(s.functionScope(p))
 			return d
-		case nodeBlock, nodeStatementBlock, nodeForStatement, nodeIfStatement:
+		case nodeListComprehension, nodeSetComprehension, nodeDictionaryComprehension, nodeGeneratorExpression:
+			if parent.Type(s.lang) == nodeForInClause {
+				d.scope = mo.Some(region{
+					start: p.StartByte(),
+					end:   p.EndByte(),
+				})
+				d.excluded = region{
+					start: parent.StartByte(),
+					end:   parent.EndByte(),
+				}
+				return d
+			}
+		case nodeBlock, nodeStatementBlock, nodeForStatement, nodeIfStatement,
+			nodeExpressionSwitchStatement, nodeTypeSwitchStatement:
 			if s.doc.lang == python {
 				continue
 			}
@@ -407,6 +500,27 @@ func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 		}
 	}
 	return d
+}
+
+// functionScope excludes Python default expressions evaluated outside the function.
+func (s *scanner) functionScope(p *ts.Node) region {
+	start := p.StartByte()
+	if body := p.ChildByFieldName(fieldBody, s.lang); s.doc.lang == python && body != nil {
+		start = body.StartByte()
+	}
+	return region{
+		start: start,
+		end:   p.EndByte(),
+	}
+}
+
+// receiverType extracts the annotated owner of a Go method.
+func (s *scanner) receiverType(p *ts.Node) string {
+	receiver := p.ChildByFieldName(fieldReceiver, s.lang)
+	if receiver == nil || receiver.NamedChildCount() == 0 {
+		return ""
+	}
+	return s.typeHint(receiver.NamedChild(0))
 }
 
 // visibility excludes a Go or Rust initializer from its new variable's scope.
@@ -434,12 +548,21 @@ func (s *scanner) field(n *ts.Node, names ...string) string {
 	return ""
 }
 
+// baseType strips pointer and instantiation syntax from a Go receiver.
+func baseType(hint string) string {
+	name, _, _ := strings.Cut(strings.TrimLeft(hint, " *"), "[")
+	return name
+}
+
 // typeHint handles explicit annotations and direct construction without evaluating expressions.
 func (s *scanner) typeHint(n *ts.Node) string {
 	if n.Type(s.lang) == nodeExpressionList && n.Parent() != nil {
 		n = n.Parent()
 	}
 	if hint := s.field(n, fieldType); hint != "" {
+		if s.doc.lang == golang {
+			return baseType(hint)
+		}
 		return strings.TrimLeft(hint, ": *&")
 	}
 	value := n.ChildByFieldName(fieldValue, s.lang)
@@ -453,7 +576,9 @@ func (s *scanner) typeHint(n *ts.Node) string {
 				return ""
 			}
 			value = value.NamedChild(0)
-		case nodeNewExpression, nodeCompositeLiteral, nodeStructExpression, nodeCall:
+		case nodeCompositeLiteral:
+			return baseType(s.field(value, fieldType))
+		case nodeNewExpression, nodeStructExpression, nodeCall:
 			return s.field(value, fieldConstructor, fieldType, fieldName, fieldFunction)
 		default:
 			return ""

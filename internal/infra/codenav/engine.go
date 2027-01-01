@@ -187,23 +187,26 @@ const (
 	tsx        = "tsx"
 )
 
+// scriptGrammars maps every supported JS-family module suffix to its embedded parser.
+func scriptGrammars() map[string]string {
+	return map[string]string{
+		jsExtension: javascript, jsxExtension: javascript, mjsExtension: javascript, cjsExtension: javascript,
+		tsExtension: typescript, mtsExtension: typescript, ctsExtension: typescript, tsxExtension: tsx,
+	}
+}
+
 // language restricts parser selection to supported extensions, including JSX in JavaScript.
 func language(path string) string {
-	switch filepath.Ext(path) {
+	ext := filepath.Ext(path)
+	switch ext {
 	case goExtension:
 		return golang
 	case pythonExtension:
 		return python
 	case rustExtension:
 		return rust
-	case jsExtension, jsxExtension, mjsExtension, cjsExtension:
-		return javascript
-	case tsExtension, mtsExtension, ctsExtension:
-		return typescript
-	case tsxExtension:
-		return tsx
 	}
-	return ""
+	return scriptGrammars()[ext]
 }
 
 // family allows JS and TS modules to import one another.
