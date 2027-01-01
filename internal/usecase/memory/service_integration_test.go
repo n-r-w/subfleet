@@ -222,9 +222,68 @@ func TestMemoryIndexesNestedSettlement(t *testing.T) {
 			require.EqualValues(t, 1, hits[0].Chunk.Turn)
 			if name == "legacy" {
 				require.Equal(t, prior[0].Chunk.ID, hits[0].Chunk.ID)
+			} else {
+				verifyIdleParentSearch(t, source, db, store, c, settled)
 			}
 		})
 	}
+}
+
+// verifyIdleParentSearch covers a child completing after its parent's final native event.
+func verifyIdleParentSearch(
+	t *testing.T,
+	source *inspection.Service,
+	db *sqlite.Service,
+	store *memorydb.Service,
+	c memory.Conversation,
+	after memory.Watermark,
+) {
+	t.Helper()
+	// Arrange a later child settlement while the parent's updated time remains unchanged.
+	ctx := t.Context()
+	appendNestedMemoryHistory(t, db, `INSERT INTO session_events VALUES
+ ('sf-2',2,2,'turn_accepted','{"prompt":"follow up"}',103),
+ ('sf-2',3,2,'turn_finished','{"outcome":"completed"}',104);
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES ('sf-2',2,'completed','latebeacon',104,1);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+ ('orch-1','child-owner','sf-2',2),('orch-1','child-owner','sf-2',3);
+ UPDATE sessions SET prompt_number=2,last_event_seq=3,updated_at_ms=104 WHERE id='sf-2';`)
+	req := globalSearch("latebeacon", true)
+	req.Scope, req.SessionID = policy.ScopeCurrent, mo.Some(c.Key)
+	svc := literalService(t, source, store)
+	// Act before catch-up with and without a usable index.
+	fallback, err := literalService(t, source, nil).SearchHistory(ctx, req)
+	require.NoError(t, err)
+	lagging, err := svc.SearchHistory(ctx, req)
+	// Assert the independent point belongs to the settled parent turn.
+	require.NoError(t, err)
+	require.Len(t, fallback.Hits, 1)
+	require.EqualValues(t, 1, fallback.Hits[0].TurnOrdinal)
+	require.Equal(t, fallback, lagging)
+	// Act after catch-up and an idle release of the child handle.
+	next, err := memory.IndexConversationForTest(ctx, svc, c, after)
+	require.NoError(t, err)
+	require.Greater(t, next.SourceCursor, after.SourceCursor)
+	appendNestedMemoryHistory(t, db, `INSERT INTO session_events VALUES ('sf-2',4,2,'session_suspended','{}',105);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','child-owner','sf-2',4);
+ UPDATE sessions SET last_event_seq=4 WHERE id='sf-2';`)
+	eligible, err := source.ResolveEligibleConversations(ctx, memory.HistoryFilter{
+		Scope:             policy.ScopeCurrent,
+		RootID:            c.RootID,
+		ConversationKey:   mo.Some(c.Key),
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		IncludeArchived:   true,
+		IncludeDelegated:  true,
+		IncludeWatermarks: true,
+	})
+	// Assert there is no further parent lag to replay and indexed results are unchanged.
+	require.NoError(t, err)
+	require.Equal(t, next, eligible.Watermarks[c.Key])
+	caughtUp, err := svc.SearchHistory(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, fallback, caughtUp)
 }
 
 // appendNestedMemoryHistory commits a timeline step before the next indexing pass.

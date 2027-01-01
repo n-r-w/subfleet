@@ -68,7 +68,7 @@ func (s *Service) Recall(
 	}
 	ctx, cancel := generationContext(ctx, g)
 	defer cancel()
-	eligible, err := s.recallEligible(ctx, g, caller, req.TargetID, scope)
+	eligible, err := s.recallEligible(ctx, g, caller, req, scope)
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
@@ -93,7 +93,7 @@ func (s *Service) Recall(
 	if rerankActive {
 		candidateLimit = rerankCandidateLimit(limit)
 	}
-	pool, err := s.rankedPool(ctx, g, req.Query, eligible.Conversations, filter, candidateLimit)
+	pool, err := s.rankedPool(ctx, g, req.Query, eligible, filter, candidateLimit)
 	if err != nil {
 		return mcp.RecallResponse{}, err
 	}
@@ -143,10 +143,10 @@ func recallScope(caller mcp.CallerContext, req mcp.RecallRequest) (memory.Scope,
 
 // recallEligible resolves the requested scope, user chat tree, or individual subagent.
 func (s *Service) recallEligible(
-	ctx context.Context, g generation, caller mcp.CallerContext, target mo.Option[string], scope memory.Scope,
+	ctx context.Context, g generation, caller mcp.CallerContext, req mcp.RecallRequest, scope memory.Scope,
 ) (EligibleConversations, error) {
 	filter := HistoryFilter{
-		IncludeWatermarks: false,
+		IncludeWatermarks: len(queryTerms(req.Query)) == 0,
 		Scope:             scope,
 		RootID:            caller.RootID,
 		ProjectKey:        caller.RootProjectKey,
@@ -155,12 +155,12 @@ func (s *Service) recallEligible(
 		IncludeArchived:   true,
 		IncludeDelegated:  true,
 	}
-	if target.IsSome() {
+	if target := req.TargetID; target.IsSome() {
 		conversation, root, err := s.resolveTarget(ctx, g, caller, target)
 		if err != nil {
 			return EligibleConversations{}, err
 		}
-		if conversation.ParentID.IsSome() {
+		if conversation.ParentID.IsSome() && !filter.IncludeWatermarks {
 			return EligibleConversations{
 				Watermarks:              nil,
 				Conversations:           []Conversation{conversation},
@@ -169,6 +169,9 @@ func (s *Service) recallEligible(
 			}, nil
 		}
 		filter.RootID, filter.ProjectKey = root.RootID, root.ProjectKey
+		if conversation.ParentID.IsSome() {
+			filter.ConversationKey = mo.Some(conversation.Key)
+		}
 	}
 	return s.history.ResolveEligibleConversations(ctx, filter)
 }

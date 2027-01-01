@@ -176,13 +176,18 @@ func (s *Service) refreshIndexProgress(
 			return purgeErr
 		}
 	}
+	progress.epoch, progress.positions = g.epoch, indexedWatermarks(indexed)
+	return nil
+}
+
+// indexedWatermarks maps committed replacement boundaries by conversation key.
+func indexedWatermarks(indexed []IndexedConversation) map[string]Watermark {
 	watermarks := make(map[string]Watermark, len(indexed))
 	for i := range indexed {
 		item := &indexed[i]
 		watermarks[item.Conversation.Key] = item.Watermark
 	}
-	progress.epoch, progress.positions = g.epoch, watermarks
-	return nil
+	return watermarks
 }
 
 // removeOrphans purges indexed roots that no longer exist or have opted out.
@@ -224,6 +229,33 @@ func (s *Service) reconcileFingerprint(ctx context.Context, g generation) error 
 	})
 }
 
+// readSettledReplacement returns the complete suffix superseding committed index rows.
+func (s *Service) readSettledReplacement(
+	ctx context.Context,
+	c Conversation,
+	after Watermark,
+) (assembledHistory, int64, error) {
+	history, err := s.readHistory(ctx, c, after, true)
+	if err != nil {
+		return assembledHistory{}, 0, err
+	}
+	// Replayed delegated independent rows can precede their associated prompt. When the
+	// affected replay includes an unbound point, read its full context before replacing.
+	if c.ParentID.IsSome() && after != (Watermark{}) && len(history.turns) != 0 && history.turns[0].number == 0 {
+		history, err = s.readHistory(ctx, c, Watermark{}, true)
+		if err != nil {
+			return assembledHistory{}, 0, err
+		}
+	}
+
+	first := int64(math.MaxInt64)
+	if len(history.turns) != 0 {
+		first = history.turns[0].number
+	}
+
+	return history, first, nil
+}
+
 // indexConversation replaces the complete affected turn range under the generation write fence.
 func (s *Service) indexConversation(
 	ctx context.Context,
@@ -231,7 +263,7 @@ func (s *Service) indexConversation(
 	c Conversation,
 	after Watermark,
 ) (Watermark, error) {
-	history, err := s.readHistory(ctx, c, after, true)
+	history, first, err := s.readSettledReplacement(ctx, c, after)
 	if errors.Is(err, memory.ErrTargetNotFound) {
 		return after, nil
 	}
@@ -241,23 +273,11 @@ func (s *Service) indexConversation(
 	if len(history.turns) == 0 && history.watermark == after {
 		return after, nil
 	}
-	// Replayed delegated independent rows can precede their associated prompt. When the
-	// affected replay includes an unbound point, read its full context before replacing.
-	if c.ParentID.IsSome() && after != (Watermark{}) && len(history.turns) != 0 && history.turns[0].number == 0 {
-		history, err = s.readHistory(ctx, c, Watermark{}, true)
-		if err != nil {
-			return after, err
-		}
-	}
 	if err = s.checkRoot(ctx, g, c.RootID); errors.Is(err, memory.ErrScopeDenied) {
 		return after, nil
 	}
 	if err != nil {
 		return after, err
-	}
-	first := int64(math.MaxInt64)
-	if len(history.turns) != 0 {
-		first = history.turns[0].number
 	}
 	batch := ConversationChunks{
 		Conversation: IndexedConversation{
