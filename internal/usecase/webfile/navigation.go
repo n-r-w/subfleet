@@ -11,6 +11,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // Navigation provides file grants and verified checkout access for symbol queries.
@@ -24,6 +28,11 @@ type Navigation struct {
 var (
 	_ codenav.Access  = (*Navigation)(nil)
 	_ web.FileUsecase = (*Navigation)(nil)
+	// Embedding the file service preserves its existing grant and checkout contracts.
+	_ lifecycle.Files                 = (*Navigation)(nil)
+	_ liveworkspace.FileGrantResolver = (*Navigation)(nil)
+	_ webmonitor.FileGrantIssuer      = (*Navigation)(nil)
+	_ workbench.CheckoutFileSaver     = (*Navigation)(nil)
 )
 
 // NewNavigation connects viewer grants with browser and live review admission.
