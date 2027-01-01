@@ -114,7 +114,7 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   const working = await jump();
   await screen.findByRole('button', { name: 'Back' });
   // Assert
-  expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
+  await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 }));
   expect(working.dom.isConnected).toBe(true);
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   // Act and assert: both lifecycle actions survive the cross-file drill.
@@ -159,12 +159,12 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
     expect(screen.getByRole('button', { name })).toBeVisible();
   }
   expect(working.dom.isConnected).toBe(true);
-  expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
+  await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 }));
   // Act and assert: Close restores the symbol origin without losing the live draft.
   fireEvent.click(close);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Back' })).toBeNull());
   expect(working.state.doc.toString()).toContain('draft');
-  expect(working.state.selection.main).toMatchObject({ anchor: 0, head: 5 });
+  await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 0, head: 5 }));
 });
 
 // A blocked selection retains the narrow drawer; a committed POP dismisses it.

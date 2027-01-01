@@ -514,15 +514,24 @@ it('dismisses the local unsaved-changes dialog when router Discard clears Settin
   const toggle = await screen.findByRole('switch', { name: 'Automatic chat titles' });
   fireEvent.click(toggle);
   fireEvent.keyDown(window, { key: 'Escape' });
-  await findGuardDialog();
+  const localGuard = await findGuardDialog();
 
   await act(async () => {
     await router.navigate(-1);
   });
-  const routerPrompt = await screen.findByText(
-    'Save or discard your changes to Settings before leaving?',
-  );
-  const routerDialog = routerPrompt.closest('[role="dialog"]') as HTMLElement;
+  const routerDialog = await waitFor(() => {
+    const dialog = screen
+      .getAllByRole('dialog')
+      .find(
+        (el) =>
+          el !== localGuard &&
+          !el.classList.contains('sf-settings-dialog') &&
+          el.textContent?.includes('Settings') &&
+          Boolean(within(el).queryByRole('button', { name: 'Discard' })),
+      );
+    if (!dialog) throw Error('Router dirty-guard dialog not mounted');
+    return dialog;
+  });
   fireEvent.click(within(routerDialog).getByRole('button', { name: 'Discard' }));
 
   // Assert the route leaves, the draft resets, and no stale local unsaved prompt remains visible.

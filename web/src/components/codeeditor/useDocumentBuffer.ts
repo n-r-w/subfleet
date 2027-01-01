@@ -182,7 +182,6 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
         saving: true,
       }));
 
-      let settled = false;
       const savePromise = (async (): Promise<boolean> => {
         try {
           const result = await saveFn(serialized, expectedHash);
@@ -228,12 +227,11 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
             saveError: message,
           }));
           return false;
-        } finally {
-          settled = true;
-          pendingSaveRef.current = null;
         }
-      })();
-      if (!settled) pendingSaveRef.current = savePromise;
+      })().finally(() => {
+        pendingSaveRef.current = null;
+      });
+      pendingSaveRef.current = savePromise;
       return savePromise;
     },
     [commit],

@@ -34,7 +34,7 @@ export interface DirtyGuardHandler {
   isDirty: () => boolean;
   /** Reports whether an existing save for this handler is already in flight. */
   isSaving?: () => boolean;
-  /** Saves the active draft and resolves true only when the save succeeds cleanly. */
+  /** Starts or joins a save for the active draft and resolves true when that write succeeds. */
   save: () => Promise<boolean>;
   /** Discards local edits and resets the buffer back to the saved snapshot. */
   discard: () => void;
@@ -122,6 +122,20 @@ function RouterBlockerBridge({
   return null;
 }
 
+/** Reports whether a handler still holds unsaved edits or an in-flight write requiring protection. */
+function isProtectedHandler(handler: DirtyGuardHandler): boolean {
+  return handler.isDirty() || Boolean(handler.isSaving?.());
+}
+
+/** Runs or joins saves for a batch of handlers and reports whether all succeeded with no protected state left. */
+async function saveAndVerifyClean(handlers: DirtyGuardHandler[]): Promise<boolean> {
+  const results = await Promise.allSettled(handlers.map(async (handler) => handler.save()));
+  return (
+    results.every((result) => result.status === 'fulfilled' && result.value) &&
+    handlers.every((handler) => !isProtectedHandler(handler))
+  );
+}
+
 /** Compact 3-action confirmation footer preserving Save / Discard / Cancel semantics. */
 function DirtyGuardFooter({
   handlers,
@@ -144,12 +158,8 @@ function DirtyGuardFooter({
     if (saving || !isLive()) return;
     setSaving(true);
     onSaving();
-    const results = await Promise.allSettled(handlers.map(async (handler) => handler.save()));
-    if (isLive())
-      onDone(
-        results.every((result) => result.status === 'fulfilled' && result.value) &&
-          handlers.every((handler) => !handler.isDirty()),
-      );
+    const ok = await saveAndVerifyClean(handlers);
+    if (isLive()) onDone(ok);
   }
 
   return (
@@ -207,7 +217,7 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
   const dirtyHandlers = useCallback(
     (leavingRoute = false) =>
       handlersRef.current.filter(
-        (item) => (leavingRoute || !item.routeOnly) && (item.isDirty() || item.isSaving?.()),
+        (item) => (leavingRoute || !item.routeOnly) && isProtectedHandler(item),
       ),
     [],
   );
@@ -258,19 +268,14 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
         // Join in-flight saves instead of offering Discard over writes already sent to the server.
         const savingHandlers = handlers.filter((handler) => handler.isSaving?.());
         if (savingHandlers.length > 0) {
-          void Promise.allSettled(savingHandlers.map(async (handler) => handler.save())).then(
-            (results) => {
-              if (!live()) return;
-              const ok =
-                results.every((result) => result.status === 'fulfilled' && result.value) &&
-                savingHandlers.every((handler) => !handler.isDirty() && !handler.isSaving?.());
-              if (!ok) {
-                done(false);
-                return;
-              }
-              step(dirtyHandlers(leavingRoute));
-            },
-          );
+          void saveAndVerifyClean(savingHandlers).then((ok) => {
+            if (!live()) return;
+            if (!ok) {
+              done(false);
+              return;
+            }
+            step(dirtyHandlers(leavingRoute));
+          });
           return;
         }
         const labels = handlers
@@ -340,8 +345,11 @@ export function useDirtyGuard() {
   return useContext(DirtyGuardContext);
 }
 
-/** Registers an active editor with the host guard and attaches beforeunload strictly while dirty. */
-export function useDirtyGuardRegistration(handler: DirtyGuardHandler | null, dirty: boolean) {
+/** Registers an active editor with the host guard and attaches beforeunload while edits or saves are pending. */
+export function useDirtyGuardRegistration(
+  handler: DirtyGuardHandler | null,
+  protectUnload: boolean,
+) {
   const { register } = useContext(DirtyGuardContext);
   const handlerRef = useRef<DirtyGuardHandler | null>(handler);
   handlerRef.current = handler;
@@ -365,12 +373,12 @@ export function useDirtyGuardRegistration(handler: DirtyGuardHandler | null, dir
   }, [hasHandler, register]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!protectUnload) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  }, [protectUnload]);
 }

@@ -418,9 +418,8 @@ describe('DirtyGuardContext', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/second'));
   });
 
-  // Joins an in-flight save before prompting only the remaining non-saving dirty draft.
-  it('joins an in-flight save first and then prompts remaining dirty drafts', async () => {
-    // Arrange
+  /** Mounts one in-flight saving draft alongside one dirty idle draft and returns completion/spy handles. */
+  function renderMixedDrafts() {
     let finishInFlight!: (ok: boolean) => void;
     let inFlight = true;
     const inFlightSave = vi.fn(
@@ -464,10 +463,33 @@ describe('DirtyGuardContext', () => {
         </AntApp>
       </ConfigProvider>,
     );
-
-    // Act: leave while Settings is mid-save and main.go still has unsaved edits.
     const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
     if (!leaveButton) throw Error('Missing leave action');
+    return {
+      leaveButton,
+      finishInFlight: (ok: boolean) => finishInFlight(ok),
+      inFlightSave,
+      inFlightDiscard,
+      otherDiscard,
+      leave,
+      cancel,
+    };
+  }
+
+  // Joins an in-flight save before prompting only the remaining non-saving dirty draft.
+  it('joins an in-flight save first and then prompts remaining dirty drafts', async () => {
+    // Arrange
+    const {
+      leaveButton,
+      finishInFlight,
+      inFlightSave,
+      inFlightDiscard,
+      otherDiscard,
+      leave,
+      cancel,
+    } = renderMixedDrafts();
+
+    // Act: leave while Settings is mid-save and main.go still has unsaved edits.
     fireEvent.click(leaveButton);
 
     // Assert: no Discard modal appears while the in-flight save is pending.
@@ -478,7 +500,8 @@ describe('DirtyGuardContext', () => {
     // Act: finish Settings save; assert only main.go is prompted and discarding proceeds.
     await act(async () => finishInFlight(true));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Save or discard your changes to main.go before leaving?');
+    expect(dialog).toHaveTextContent('main.go');
+    expect(dialog).not.toHaveTextContent('Settings');
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
 
     await waitFor(() => expect(leave).toHaveBeenCalledOnce());
@@ -490,51 +513,9 @@ describe('DirtyGuardContext', () => {
   // Cancels departure without prompting other drafts when an in-flight save fails.
   it('cancels navigation when a joined in-flight save fails', async () => {
     // Arrange
-    let finishInFlight!: (ok: boolean) => void;
-    let inFlight = true;
-    const inFlightSave = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          finishInFlight = (ok) => {
-            inFlight = false;
-            resolve(ok);
-          };
-        }),
-    );
-    const otherDiscard = vi.fn();
-    const leave = vi.fn();
-    const cancel = vi.fn();
-    render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntApp>
-          <NavigationRouter>
-            <DirtyGuardProvider>
-              <GuardHarness
-                label="Settings"
-                initialDirty
-                isSaving={() => inFlight}
-                onSave={inFlightSave}
-                onDiscard={vi.fn()}
-                onNavigate={leave}
-                onCancel={cancel}
-              />
-              <GuardHarness
-                label="main.go"
-                initialDirty
-                onSave={vi.fn().mockResolvedValue(true)}
-                onDiscard={otherDiscard}
-                onNavigate={leave}
-                onCancel={cancel}
-              />
-            </DirtyGuardProvider>
-          </NavigationRouter>
-        </AntApp>
-      </ConfigProvider>,
-    );
+    const { leaveButton, finishInFlight, otherDiscard, leave, cancel } = renderMixedDrafts();
 
     // Act: trigger departure while Settings is mid-save and then fail that save.
-    const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
-    if (!leaveButton) throw Error('Missing leave action');
     fireEvent.click(leaveButton);
     await act(async () => finishInFlight(false));
 
