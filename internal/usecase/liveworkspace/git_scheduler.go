@@ -48,17 +48,24 @@ func (s *Service) ReadAutomaticGit(ctx context.Context, target web.MonitorIntere
 
 // gitOwnerKey groups discovery for the same unverified checkout selector.
 func gitOwnerKey(target web.MonitorInterest) string {
-	return "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" + target.TaskID + ":" + target.SessionID
+	return "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" +
+		target.TaskID + ":" + target.SessionID + ":" + target.WorktreePath
 }
 
 // resolveReviewWatch projects only checkout ownership for scheduled and automatic reads.
 func (s *Service) resolveReviewWatch(ctx context.Context, target web.MonitorInterest) (string, error) {
-	return s.review.ResolveReviewWatch(ctx, ReviewOwner{
-		TaskID:     target.TaskID,
-		SessionID:  mo.EmptyableToOption(target.SessionID),
-		ProjectKey: mo.EmptyableToOption(target.ProjectKey),
-		WorktreeID: mo.EmptyableToOption(target.WorktreeID),
-	})
+	return s.review.ResolveReviewWatch(ctx, monitorOwner(target))
+}
+
+// monitorOwner preserves all checkout selectors for authorization.
+func monitorOwner(target web.MonitorInterest) ReviewOwner {
+	return ReviewOwner{
+		WorktreePath: mo.EmptyableToOption(target.WorktreePath),
+		TaskID:       target.TaskID,
+		SessionID:    mo.EmptyableToOption(target.SessionID),
+		ProjectKey:   mo.EmptyableToOption(target.ProjectKey),
+		WorktreeID:   mo.EmptyableToOption(target.WorktreeID),
+	}
 }
 
 // authorizeWatch schedules each owner's authorization separately from shared physical metadata.
@@ -86,7 +93,7 @@ func (s *Service) knownCheckout(target web.MonitorInterest) string {
 		for _, state := range f.interests {
 			v := state.interest
 			if state.checkout != "" && v.ProjectKey == target.ProjectKey && v.WorktreeID == target.WorktreeID &&
-				v.TaskID == target.TaskID && v.SessionID == target.SessionID {
+				v.WorktreePath == target.WorktreePath && v.TaskID == target.TaskID && v.SessionID == target.SessionID {
 				return state.checkout
 			}
 		}

@@ -27,30 +27,32 @@ type AutomaticGitUsecase interface {
 // automaticTarget selects the owner for computing the physical checkout budget key.
 func automaticTarget(target ReviewTarget, kind MonitorInterestKind) MonitorInterest {
 	return MonitorInterest{
-		Key:        "",
-		Kind:       kind,
-		ProjectKey: target.ProjectKey,
-		WorktreeID: target.WorktreeID.OrEmpty(),
-		TaskID:     target.TaskID,
-		SessionID:  target.SessionID.OrEmpty(),
-		Scope:      "",
-		Path:       "",
-		Token:      "",
+		WorktreePath: target.WorktreePath.OrEmpty(),
+		Key:          "",
+		Kind:         kind,
+		ProjectKey:   target.ProjectKey,
+		WorktreeID:   target.WorktreeID.OrEmpty(),
+		TaskID:       target.TaskID,
+		SessionID:    target.SessionID.OrEmpty(),
+		Scope:        "",
+		Path:         "",
+		Token:        "",
 	}
 }
 
-// fileDecorationTarget selects the Files owner without a session-based override.
+// fileDecorationTarget preserves the Files checkout selector for scheduling.
 func fileDecorationTarget(target FileBrowserTarget) MonitorInterest {
 	return MonitorInterest{
-		Key:        "",
-		Kind:       MonitorSearch,
-		ProjectKey: target.ProjectKey,
-		WorktreeID: target.WorktreeID.OrEmpty(),
-		TaskID:     target.TaskID,
-		SessionID:  "",
-		Scope:      "",
-		Path:       "",
-		Token:      "",
+		WorktreePath: target.WorktreePath.OrEmpty(),
+		Key:          "",
+		Kind:         MonitorSearch,
+		ProjectKey:   target.ProjectKey,
+		WorktreeID:   target.WorktreeID.OrEmpty(),
+		TaskID:       target.TaskID,
+		SessionID:    target.SessionID.OrEmpty(),
+		Scope:        "",
+		Path:         "",
+		Token:        "",
 	}
 }
 

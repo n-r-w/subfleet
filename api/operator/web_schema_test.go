@@ -932,6 +932,12 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.NotNil(t, waitResp.XOmitZero)
 	require.True(t, *waitResp.XOmitZero)
 
+	require.ElementsMatch(
+		t,
+		[]string{"listing", "search", "file", "git", "row", "worktrees", "checkout"},
+		contract.Components.Schemas["WebMonitorInterestKind"].Enum,
+	)
+	require.Equal(t, "string", contract.Components.Schemas["WebMonitorInterest"].Properties["worktree_path"].Type)
 	// Assert all closed string enums carry their exact wire values.
 	for name, values := range map[string][]string{
 		"WebFilePreviewKind":  {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},

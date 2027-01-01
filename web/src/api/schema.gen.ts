@@ -707,7 +707,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read one registered checkout's current availability and Git status, without rebuilding the checkout roster. */
+        /** @description Read one checkout's current availability and Git status, without rebuilding the checkout roster. */
         get: operations["GetCheckoutStatus"];
         put?: never;
         post?: never;
@@ -1168,22 +1168,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/projects/{projectKey}/worktrees/discover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DiscoverExternalWorktrees"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/web/projects/{projectKey}/worktrees/import": {
         parameters: {
             query?: never;
@@ -1435,6 +1419,22 @@ export interface paths {
         };
         /** @description Read the selected task or member's checkout availability and branch. */
         get: operations["GetCheckoutObservation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetTaskCheckouts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2946,14 +2946,11 @@ export interface components {
             /** @description OS username of the daemon, when known. */
             host_user?: string;
             root: string;
-            root_branch?: string;
-            root_path?: string;
             branch?: string;
             unborn: boolean;
             /** @description Some changes were excluded by host policy. Empty files need not mean clean. */
             restricted: boolean;
             files: components["schemas"]["WebChange"][];
-            workspaces: components["schemas"]["WebReviewWorkspace"][];
             initial_git_error?: string;
             project_key?: string;
             git_state?: components["schemas"]["WebGitCheckoutState"];
@@ -3090,6 +3087,8 @@ export interface components {
         };
         /** @description Select a grant or checkout file and exactly one clean hash or logical draft. */
         WebCodeNavigationRequest: {
+            /** @description Live checkout, exclusive with token and recorded selectors. */
+            worktree_path?: string;
             token?: string;
             task_id?: string;
             project_key?: string;
@@ -3259,6 +3258,7 @@ export interface components {
         };
         /** @description Request body for conditional atomic working-tree file save from DiffView. */
         WebDiffFileSaveRequest: {
+            worktree_path?: string;
             /** @description Expected checkout root from Changes, verified against the live checkout. */
             root: string;
             /** @description Checkout-relative slash path of an existing regular file to replace. */
@@ -3332,13 +3332,6 @@ export interface components {
             /** Format: int64 */
             revision: number;
         } & components["schemas"]["WebQueuedMessage"];
-        WebExternalWorktreeCandidate: {
-            path: string;
-            branch: string;
-        };
-        WebExternalWorktreeCandidates: {
-            candidates: components["schemas"]["WebExternalWorktreeCandidate"][];
-        };
         WebFileAvailability: {
             /** @description Granted tokens that currently resolve to regular files on disk. */
             available: string[];
@@ -3424,7 +3417,7 @@ export interface components {
          * @description Machine-readable failure code for file browser listings and search.
          * @enum {string}
          */
-        WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error";
+        WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error" | "unknown_session";
         /** @description Conflict error returned when the file on disk changed before save. */
         WebFileConflictError: {
             /** @enum {string} */
@@ -3465,7 +3458,7 @@ export interface components {
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
          */
-        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "protected_path" | "non_regular_file" | "payload_too_large" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout";
+        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "protected_path" | "non_regular_file" | "payload_too_large" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout" | "unknown_session";
         /** @description Structured error payload returned by Web Monitor file endpoints. */
         WebFileErrorDetail: {
             code: components["schemas"]["WebFileErrorCode"];
@@ -3570,6 +3563,7 @@ export interface components {
             history_error?: string;
         };
         WebGitCheckoutTarget: {
+            worktree_path?: string;
             session_id?: string;
             root: string;
         };
@@ -3932,6 +3926,7 @@ export interface components {
         WebMonitorInterest: {
             key: string;
             kind: components["schemas"]["WebMonitorInterestKind"];
+            worktree_path?: string;
             project_key?: string;
             worktree_id?: string;
             task_id?: string;
@@ -3944,7 +3939,7 @@ export interface components {
          * @description A page's reason for observing an authorized workspace target.
          * @enum {string}
          */
-        WebMonitorInterestKind: "listing" | "search" | "file" | "git" | "row";
+        WebMonitorInterestKind: "listing" | "search" | "file" | "git" | "row" | "worktrees" | "checkout";
         /** @description Coverage and reconciliation hint for one accepted key. */
         WebMonitorItem: {
             key: string;
@@ -3980,6 +3975,10 @@ export interface components {
         };
         /** @description Request to open a file from the Workbench file browser. */
         WebOpenFileRequest: {
+            /** @description Task member for project scope only. */
+            session_id?: string;
+            /** @description Live checkout for project scope only, exclusive with recorded selectors. */
+            worktree_path?: string;
             /** @description Task to which the file grant is attributed, when opening from a chat. */
             task_id?: string;
             /** @description Registered project to which the file grant is attributed, when opening from Project View. */
@@ -4082,8 +4081,9 @@ export interface components {
             branch: string;
             create?: boolean;
         } & components["schemas"]["WebProjectGitCheckoutTarget"];
-        /** @description Project Git commands use the registered checkout selector and the observed root as a precondition. */
+        /** @description Project Git commands use the checkout selector and the observed root as a precondition. */
         WebProjectGitCheckoutTarget: {
+            worktree_path?: string;
             worktree_id?: string;
             root: string;
         };
@@ -4203,6 +4203,7 @@ export interface components {
         };
         /** @description Optional registered linked checkout and initial PTY dimensions. */
         WebProjectTerminalCreateRequest: {
+            worktree_path?: string;
             worktree_id?: string;
             /** Format: int32 */
             cols?: number;
@@ -4221,6 +4222,8 @@ export interface components {
             truncated: boolean;
         };
         WebProjectWorktrees: {
+            unregistered_worktrees?: components["schemas"]["WebUnregisteredWorktree"][];
+            unregistered_error?: string;
             main_checkout: components["schemas"]["WebWorktree"];
             worktrees: components["schemas"]["WebWorktree"][];
         };
@@ -4396,10 +4399,6 @@ export interface components {
             revision: number;
         } & components["schemas"]["WebIntent"];
         WebReviewError: {
-            root_branch?: string;
-            root_path?: string;
-            /** @description Keep other checkouts navigable if the selected checkout failed. */
-            workspaces?: components["schemas"]["WebReviewWorkspace"][];
             initial_git_error?: string;
         } & components["schemas"]["WebReviewProblem"];
         WebReviewProblem: {
@@ -4408,13 +4407,12 @@ export interface components {
             error: string;
         };
         WebReviewWorkspace: {
-            session_id?: string;
+            session_ids?: string[];
+            worktree_path?: string;
             physical_cwd: string;
             root?: string;
             branch?: string;
-            /** Format: int32 */
-            session_count?: number;
-            shared: boolean;
+            is_main?: boolean;
             problem?: components["schemas"]["WebReviewProblem"];
         };
         WebSelection: {
@@ -4866,6 +4864,12 @@ export interface components {
             group_key: string;
             task: components["schemas"]["WebTask"];
         };
+        WebTaskCheckouts: {
+            root_branch?: string;
+            root_path?: string;
+            initial_git_error?: string;
+            workspaces: components["schemas"]["WebReviewWorkspace"][];
+        };
         /** @description Exact roots permanently deleted by the completed request. */
         WebTaskDeleteResult: {
             deleted_ids: string[];
@@ -5044,6 +5048,7 @@ export interface components {
         };
         /** @description Optional member scope and initial PTY dimensions. */
         WebTerminalCreateRequest: {
+            worktree_path?: string;
             session_id?: string;
             /** Format: int32 */
             cols?: number;
@@ -5086,6 +5091,18 @@ export interface components {
         WebTitle: {
             title: string;
         } & components["schemas"]["WebIntent"];
+        WebUnregisteredWorktree: {
+            project_key: string;
+            path: string;
+            branch?: string;
+            detached: boolean;
+            importable: boolean;
+            /** Format: int32 */
+            active_chat_count: number;
+            /** Format: int32 */
+            running_count: number;
+            status?: components["schemas"]["WebWorktreeGitStatus"];
+        };
         /** @description Atomic update for a project's display name, group memberships, or both. */
         WebUpdateProjectGeneral: {
             display_name?: string;
@@ -8024,6 +8041,7 @@ export interface operations {
         parameters: {
             query?: {
                 worktree_id?: string;
+                worktree_path?: string;
                 base?: string;
                 commit?: string;
                 /** @description Apply the background Git read budget. */
@@ -8114,6 +8132,7 @@ export interface operations {
     GetCheckoutStatus: {
         parameters: {
             query?: {
+                worktree_path?: string;
                 worktree_id?: string;
                 automatic?: boolean;
             };
@@ -8143,6 +8162,15 @@ export interface operations {
                     "application/json": components["schemas"]["WebWorkspaceError"];
                 };
             };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -8154,6 +8182,15 @@ export interface operations {
             };
             /** @description The request conflicts with the current state of the server. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebWorkspaceError"];
+                };
+            };
+            /** @description Client error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8179,6 +8216,7 @@ export interface operations {
                 root: string;
                 path: string;
                 worktree_id?: string;
+                worktree_path?: string;
                 layer?: components["schemas"]["WebGitDiffLayer"];
                 base?: string;
                 commit?: string;
@@ -8368,6 +8406,7 @@ export interface operations {
     GetProjectFileDecorations: {
         parameters: {
             query?: {
+                worktree_path?: string;
                 worktree_id?: string;
                 automatic?: boolean;
             };
@@ -8451,6 +8490,7 @@ export interface operations {
     SearchProjectFiles: {
         parameters: {
             query?: {
+                worktree_path?: string;
                 worktree_id?: string;
                 /** @description Name or path query. */
                 q?: string;
@@ -8535,6 +8575,7 @@ export interface operations {
     GetProjectFileTree: {
         parameters: {
             query?: {
+                worktree_path?: string;
                 worktree_id?: string;
                 /** @description Slash-relative directory path; omit for the root. */
                 path?: string;
@@ -9694,6 +9735,7 @@ export interface operations {
             query: {
                 root: string;
                 worktree_id?: string;
+                worktree_path?: string;
                 remote?: string;
                 source?: string;
                 target?: string;
@@ -10441,6 +10483,7 @@ export interface operations {
         parameters: {
             query?: {
                 worktree_id?: string;
+                worktree_path?: string;
             };
             header?: never;
             path: {
@@ -10468,8 +10511,35 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
             /** @description The server cannot find the requested resource. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Client error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10572,6 +10642,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_status?: boolean;
+                include_unregistered?: boolean;
             };
             header?: never;
             path: {
@@ -10601,55 +10672,6 @@ export interface operations {
             };
             /** @description The request conflicts with the current state of the server. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-        };
-    };
-    DiscoverExternalWorktrees: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                projectKey: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebExternalWorktreeCandidates"];
-                };
-            };
-            /** @description The server cannot find the requested resource. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebWorkspaceError"];
-                };
-            };
-            /** @description Client error */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11570,10 +11592,9 @@ export interface operations {
         parameters: {
             query?: {
                 session_id?: string;
+                worktree_path?: string;
                 base?: string;
                 commit?: string;
-                /** @description Return only the selected workspace instead of probing other task checkouts. */
-                selected_only?: boolean;
                 /** @description Apply the background Git read budget. */
                 automatic?: boolean;
             };
@@ -11592,6 +11613,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebChanges"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Access is forbidden. */
@@ -11729,6 +11759,82 @@ export interface operations {
             };
         };
     };
+    GetTaskCheckouts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskCheckouts"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
     CompactTask: {
         parameters: {
             query?: never;
@@ -11789,6 +11895,7 @@ export interface operations {
                 root: string;
                 path: string;
                 session_id?: string;
+                worktree_path?: string;
                 layer?: components["schemas"]["WebGitDiffLayer"];
                 base?: string;
                 commit?: string;
@@ -11978,6 +12085,8 @@ export interface operations {
     GetTaskFileDecorations: {
         parameters: {
             query?: {
+                session_id?: string;
+                worktree_path?: string;
                 automatic?: boolean;
             };
             header?: never;
@@ -12060,6 +12169,8 @@ export interface operations {
     SearchTaskFiles: {
         parameters: {
             query?: {
+                session_id?: string;
+                worktree_path?: string;
                 /** @description Name or path query. */
                 q?: string;
                 /** @description Include entries ignored by Git. */
@@ -12143,6 +12254,8 @@ export interface operations {
     GetTaskFileTree: {
         parameters: {
             query?: {
+                session_id?: string;
+                worktree_path?: string;
                 /** @description Slash-relative directory path; omit for the root. */
                 path?: string;
                 /** @description Include entries ignored by Git. */
@@ -13110,6 +13223,7 @@ export interface operations {
             query: {
                 root: string;
                 session_id?: string;
+                worktree_path?: string;
                 remote?: string;
                 source?: string;
                 target?: string;
@@ -14559,6 +14673,7 @@ export interface operations {
         parameters: {
             query?: {
                 session_id?: string;
+                worktree_path?: string;
             };
             header?: never;
             path: {
@@ -14586,8 +14701,35 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
             /** @description The server cannot find the requested resource. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTerminalError"];
+                };
+            };
+            /** @description Client error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

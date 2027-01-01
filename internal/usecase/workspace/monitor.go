@@ -72,6 +72,10 @@ func (s *Service) ResolveCheckoutWatch(ctx context.Context, interest web.Monitor
 	if !p.IsGit() {
 		return "", workspace.ErrNotGitProject
 	}
+	if interest.WorktreePath != "" {
+		candidate, verifyErr := s.liveWorktrees.VerifyProjectWorktreePath(ctx, p.Key, interest.WorktreePath)
+		return candidate.PhysicalPath, watchBindingError(verifyErr)
+	}
 	if interest.WorktreeID == "" {
 		_, inspectErr := s.inspectProjectMain(ctx, p)
 		return p.RootPath, watchBindingError(inspectErr)

@@ -28,6 +28,8 @@ type MonitorInterest struct {
 	Kind MonitorInterestKind
 	// ProjectKey identifies a project owner.
 	ProjectKey string
+	// WorktreePath selects a live checkout by physical path.
+	WorktreePath string
 	// WorktreeID identifies a selected linked checkout.
 	WorktreeID string
 	// TaskID identifies a task owner.
@@ -52,6 +54,10 @@ const (
 	MonitorFile    MonitorInterestKind = "file"
 	MonitorGit     MonitorInterestKind = "git"
 	MonitorRow     MonitorInterestKind = "row"
+	// MonitorWorktrees observes repository membership.
+	MonitorWorktrees MonitorInterestKind = "worktrees"
+	// MonitorCheckout observes the selected directory and its HEAD.
+	MonitorCheckout MonitorInterestKind = "checkout"
 )
 
 // MonitorScope determines which browser policy must admit a path.

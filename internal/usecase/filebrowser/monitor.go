@@ -28,7 +28,7 @@ func (s *Service) ResolveBrowserWatch(
 		TaskID:       interest.TaskID,
 		ProjectKey:   interest.ProjectKey,
 		SessionID:    mo.EmptyableToOption(interest.SessionID),
-		WorktreePath: mo.None[string](),
+		WorktreePath: mo.EmptyableToOption(interest.WorktreePath),
 		WorktreeID:   mo.EmptyableToOption(interest.WorktreeID),
 	})
 	var path string
@@ -62,11 +62,12 @@ func (s *Service) ResolveBrowserWatch(
 		err = errors.Join(web.ErrBrowserProtectedPath, err)
 	}
 	return liveworkspace.WatchBinding{
-		Path:       path,
-		Mode:       mode,
-		SkipDir:    skip,
-		Hint:       nil,
-		Expires:    mo.None[time.Time](),
-		GrantOwner: mo.None[liveworkspace.GrantOwner](),
+		InventoryRole: liveworkspace.WatchInventoryNone,
+		Path:          path,
+		Mode:          mode,
+		SkipDir:       skip,
+		Hint:          nil,
+		Expires:       mo.None[time.Time](),
+		GrantOwner:    mo.None[liveworkspace.GrantOwner](),
 	}, listingError(err)
 }

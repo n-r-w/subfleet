@@ -58,7 +58,8 @@ func TestGrantMonitorRevocation(t *testing.T) {
 		Revision:     1,
 		Visible:      true,
 		Interests: []web.MonitorInterest{{
-			Key: "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
+			WorktreePath: "",
+			Key:          "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
 			Scope: "", Path: "", Token: token,
 		}},
 	}))
@@ -117,15 +118,16 @@ func TestHiddenGrantEviction(t *testing.T) {
 	}
 	token := grants.IssueGrant(origin, path)
 	interest := web.MonitorInterest{
-		Key:        "file",
-		Kind:       web.MonitorFile,
-		ProjectKey: "",
-		WorktreeID: "",
-		TaskID:     "",
-		SessionID:  "",
-		Scope:      "",
-		Path:       "",
-		Token:      token,
+		WorktreePath: "",
+		Key:          "file",
+		Kind:         web.MonitorFile,
+		ProjectKey:   "",
+		WorktreeID:   "",
+		TaskID:       "",
+		SessionID:    "",
+		Scope:        "",
+		Path:         "",
+		Token:        token,
 	}
 	open := func(visible bool) (webmonitor.MonitorFeed, web.MonitorDemand) {
 		feed, err := svc.OpenFeed(ctx)

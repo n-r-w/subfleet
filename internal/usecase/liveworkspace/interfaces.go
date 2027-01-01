@@ -43,10 +43,16 @@ type ReviewOwner struct {
 	ProjectKey mo.Option[string]
 	// WorktreeID selects a linked checkout instead of the main project.
 	WorktreeID mo.Option[string]
+	// WorktreePath selects a verified physical checkout.
+	WorktreePath mo.Option[string]
 }
 
 // ReviewOwnerResolver authorizes the selected review workspace.
 type ReviewOwnerResolver interface {
+	// ResolveWorktreeInventoryRoot authorizes a live repository anchor.
+	ResolveWorktreeInventoryRoot(context.Context, ReviewOwner) (string, error)
+	// ResolveCheckoutIdentityDir authorizes the active physical directory.
+	ResolveCheckoutIdentityDir(context.Context, ReviewOwner) (string, error)
 	// ResolveReviewWatch returns the verified Git worktree root.
 	ResolveReviewWatch(context.Context, ReviewOwner) (string, error)
 }
@@ -59,6 +65,10 @@ type CheckoutRowResolver interface {
 
 // GitMetadataResolver supplies watchable Git sources and pure subtree pruning policy.
 type GitMetadataResolver interface {
+	// ResolveWorktreeInventoryWatch binds the optional linked checkout registry.
+	ResolveWorktreeInventoryWatch(context.Context, string) (WatchBinding, error)
+	// ResolveCheckoutIdentityWatch binds a checkout directory and optional private HEAD.
+	ResolveCheckoutIdentityWatch(context.Context, string) ([]WatchBinding, error)
 	// ResolveGitWatch finds worktree data and permitted private or shared Git controls.
 	ResolveGitWatch(context.Context, string) ([]WatchBinding, error)
 }
@@ -87,8 +97,25 @@ type GrantInvalidationSource interface {
 	TakeInvalidatedGrants() (tokens []string, overflow bool)
 }
 
+// WatchInventoryRole identifies narrow bindings that require topology reconciliation.
+type WatchInventoryRole uint8
+
+// Native coverage policies for checkout observation.
+const (
+	// WatchInventoryNone uses ordinary repair.
+	WatchInventoryNone WatchInventoryRole = iota
+	// WatchInventoryOptionalChild observes the existing worktrees directory.
+	WatchInventoryOptionalChild
+	// WatchInventoryAbsentParent observes creation of the first linked checkout.
+	WatchInventoryAbsentParent
+	// WatchInventoryCheckoutDir verifies that a selected directory still exists.
+	WatchInventoryCheckoutDir
+)
+
 // WatchBinding is a validated physical path with a specific observation extent.
 type WatchBinding struct {
+	// InventoryRole determines how native loss affects logical coverage.
+	InventoryRole WatchInventoryRole
 	// Path is a canonical physical path admitted by the owning use case.
 	Path string
 	// Mode limits how much of the path is observed.

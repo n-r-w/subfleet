@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
@@ -105,6 +106,21 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 	require.Equal(t, 2, results.Worktrees[0].ActiveChatCount)
 	require.Zero(t, results.Main.ActiveChatCount)
 	require.Equal(t, 1, results.Worktrees[0].RunningCount)
+}
+
+// TestPathRowWatch rejects stale path selectors rather than watching main.
+func TestPathRowWatch(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	ctx, m, p := t.Context(), mockWorkspace(t), projectFixture()
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
+	m.trees.EXPECT().VerifyProjectWorktreePath(ctx, p.Key, "/gone").Return(LiveWorktree{}, workspace.ErrStaleCheckout)
+	var interest web.MonitorInterest
+	interest.ProjectKey, interest.WorktreePath = p.Key, "/gone"
+	// Act
+	_, err := m.svc.ResolveCheckoutWatch(ctx, interest)
+	// Assert
+	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
 }
 
 // TestProjectWorktreeStatusIsolatesBrokenCheckouts keeps sibling previews usable.

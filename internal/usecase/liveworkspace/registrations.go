@@ -93,8 +93,22 @@ func newInterest(f *feed, v web.MonitorInterest) *interestState {
 	}
 }
 
+// awaitingReconciliation reports native failures not yet confirmed against disk.
+func (state *interestState) awaitingReconciliation() bool {
+	for _, r := range state.native {
+		if r.awaitingRetry() {
+			return true
+		}
+	}
+	return false
+}
+
 // registration retains the original target so failed branches can retry at the same generation.
 type registration struct {
+	// inventoryRole survives native retries and matching registration reuse.
+	inventoryRole WatchInventoryRole
+	// parentConfirmed bounds post-arm discovery to one probe per ready period.
+	parentConfirmed bool
 	// target is the immutable native observation request.
 	target WatchTarget
 	// status records the most recent registration state.
@@ -109,6 +123,16 @@ type registration struct {
 	retry Timer
 	// delay is the last scheduled backoff delay.
 	delay time.Duration
+}
+
+// needsReconciliation distinguishes topology changes from ordinary coverage loss.
+func (r *registration) needsReconciliation() bool {
+	return r.inventoryRole == WatchInventoryOptionalChild || r.inventoryRole == WatchInventoryCheckoutDir
+}
+
+// awaitingRetry identifies failed claims whose topology has just been confirmed.
+func (r *registration) awaitingRetry() bool {
+	return r.needsReconciliation() && r.status != 0 && r.status != WatchReady && r.retry == nil
 }
 
 // install admits targets outside the registration lock and drops superseded results.
@@ -135,6 +159,7 @@ func (s *Service) install(ctx context.Context, states []*interestState) {
 func (s *Service) register(state *interestState, bindings []WatchBinding) {
 	state.resolveDelay = 0
 	old := state.native
+	reconcile := false
 	state.native = make(map[string]*registration, len(bindings))
 	if len(bindings) != 0 && (state.interest.Kind == web.MonitorGit || state.interest.Kind == web.MonitorRow) {
 		s.attachGitBatch(state, bindings[0].Path)
@@ -145,6 +170,10 @@ func (s *Service) register(state *interestState, bindings []WatchBinding) {
 			delete(old, previous.target.ID)
 			if previous.target.SkipDir == nil && binding.SkipDir == nil {
 				state.native[previous.target.ID] = previous
+				// The path still exists: a failed native claim needs real backoff.
+				if previous.awaitingRetry() {
+					s.scheduleRetry(previous)
+				}
 				continue
 			}
 			if previous.retry != nil {
@@ -153,19 +182,25 @@ func (s *Service) register(state *interestState, bindings []WatchBinding) {
 		}
 		target := s.watchTarget(binding, previous)
 		r := &registration{
-			target:  target,
-			status:  0,
-			hint:    binding.Hint,
-			cause:   nil,
-			partial: false,
-			retry:   nil,
-			delay:   0,
+			inventoryRole:   binding.InventoryRole,
+			parentConfirmed: false,
+			target:          target,
+			status:          0,
+			hint:            binding.Hint,
+			cause:           nil,
+			partial:         false,
+			retry:           nil,
+			delay:           0,
 		}
 		state.native[target.ID], s.watches[target.ID] = r, state
 		if err := s.watcher.Apply(target); err != nil {
 			slog.DebugContext(context.Background(), "apply native workspace watch", "error", err)
 			r.status, r.cause = WatchUnavailable, err
-			s.scheduleRetry(r)
+			if r.needsReconciliation() {
+				reconcile = true
+			} else {
+				s.scheduleRetry(r)
+			}
 		}
 		if deadline, ok := binding.Expires.Get(); ok {
 			state.grantOwner = binding.GrantOwner
@@ -175,13 +210,17 @@ func (s *Service) register(state *interestState, bindings []WatchBinding) {
 	for _, r := range old {
 		s.retire(r)
 	}
+	if reconcile {
+		s.requestRecheck(state)
+		return
+	}
 	s.refreshCoverage(state)
 }
 
-// matchingRegistration retains healthy controls while a Git pruning policy is being refreshed.
+// matchingRegistration preserves native status and retry history for unchanged claims.
 func matchingRegistration(old map[string]*registration, binding WatchBinding) *registration {
 	for _, r := range old {
-		if r.target.Path == binding.Path && r.target.Mode == binding.Mode {
+		if r.target.Path == binding.Path && r.target.Mode == binding.Mode && r.inventoryRole == binding.InventoryRole {
 			return r
 		}
 	}
@@ -295,31 +334,44 @@ func (s *Service) handleSignal(signal WatchSignal) {
 	case WatchChanged:
 		s.applyHints(state, r, signal.Paths)
 	case WatchReady:
-		if r.status == WatchReady {
-			s.queueDirty(state)
-			return
-		}
-		r.status, r.cause, r.partial, r.delay = WatchReady, nil, false, 0
-		if r.retry != nil {
-			r.retry.Stop()
-			r.retry = nil
-		}
-		s.refreshCoverage(state)
-		if state.recheck && state.feed.visible {
-			s.queueDirty(state)
-		}
+		s.registrationReady(state, r)
 	case WatchLoss, WatchUnavailable:
 		slog.DebugContext(context.Background(), "native workspace coverage lost", "error", signal.Err)
 		r.status, r.cause = signal.Kind, signal.Err
 		r.partial = signal.Unresolved != "" && workspace.IsStrictlyInside(signal.Unresolved, r.target.Path)
+		r.parentConfirmed = false
+		if r.needsReconciliation() {
+			s.requestRecheck(state)
+			return
+		}
 		s.refreshCoverage(state)
 		if signal.Kind == WatchLoss {
 			state.warning = mo.Some(state.item)
-			state.recheck = state.checkout != ""
+			state.recheck = state.recheck || state.checkout != ""
 		}
 		if r.retry == nil {
 			s.scheduleRetry(r)
 		}
+	}
+}
+
+// registrationReady confirms a newly armed optional parent before relying on future events.
+func (s *Service) registrationReady(state *interestState, r *registration) {
+	if r.status == WatchReady {
+		s.queueDirty(state)
+		return
+	}
+	r.status, r.cause, r.partial, r.delay = WatchReady, nil, false, 0
+	if r.retry != nil {
+		r.retry.Stop()
+		r.retry = nil
+	}
+	s.refreshCoverage(state)
+	if r.inventoryRole == WatchInventoryAbsentParent && !r.parentConfirmed {
+		r.parentConfirmed = true
+		s.requestRecheck(state)
+	} else if state.recheck && state.feed.visible {
+		s.queueDirty(state)
 	}
 }
 
@@ -369,6 +421,10 @@ func (s *Service) retryRegistration(state *interestState, r *registration) {
 	if err := s.watcher.Apply(r.target); err != nil {
 		slog.DebugContext(context.Background(), "retry native workspace watch", "error", err)
 		r.cause = err
+		if r.needsReconciliation() {
+			s.requestRecheck(state)
+			return
+		}
 		s.refreshCoverage(state)
 		s.scheduleRetry(r)
 	}
@@ -433,6 +489,10 @@ func (s *Service) queueDirty(state *interestState) {
 			return
 		}
 		state.batch = nil
+		if state.recheck && state.feed.visible {
+			s.recheckBindings(state)
+			return
+		}
 		s.update(state, state.item.State, state.item.Reason, state.item.Message)
 	})
 }
@@ -454,7 +514,15 @@ func (s *Service) applyHints(state *interestState, r *registration, paths []stri
 	}
 }
 
-// recheckBindings reloads verified Git metadata after a control, ignore, or binding change.
+// requestRecheck remembers topology uncertainty across hidden periods and concurrent probes.
+func (s *Service) requestRecheck(state *interestState) {
+	state.recheck = true
+	if state.feed.visible {
+		s.recheckBindings(state)
+	}
+}
+
+// recheckBindings reauthorizes a projection after a control, ignore or topology change.
 func (s *Service) recheckBindings(state *interestState) {
 	if state.recheckCancel != nil {
 		return
@@ -474,13 +542,27 @@ func (s *Service) recheckBindings(state *interestState) {
 			state.recheck = true
 			return
 		}
+		// A native loss during discovery invalidates the probe's earlier snapshot.
+		if state.recheck && state.awaitingReconciliation() {
+			s.queueDirty(state)
+			return
+		}
 		if err != nil {
 			s.releaseRegistrations(state)
 			s.detachGitBatch(state)
 			s.resolutionFailed(state, err)
 			return
 		}
-		s.register(state, bindings)
+		// An unchanged parent vnode event contains no evidence of roster changes.
+		var parent *registration
+		if len(bindings) == 1 && bindings[0].InventoryRole == WatchInventoryAbsentParent {
+			parent = matchingRegistration(state.native, bindings[0])
+		}
+		if parent != nil && parent.status == WatchReady {
+			parent.parentConfirmed = true
+		} else {
+			s.register(state, bindings)
+		}
 		if state.recheck {
 			s.queueDirty(state)
 		}

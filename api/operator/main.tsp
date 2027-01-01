@@ -4106,12 +4106,13 @@ op getWebStream(
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
 /** A page's reason for observing an authorized workspace target. */
-enum WebMonitorInterestKind { listing, search, file, git, row }
+enum WebMonitorInterestKind { listing, search, file, git, row, worktrees, checkout }
 
 /** An owner-specific interest; grant tokens are supplied only in this request body. */
 model WebMonitorInterest {
   @minLength(1) @maxLength(256) key: string;
   kind: WebMonitorInterestKind;
+  worktree_path?: string;
   project_key?: string;
   worktree_id?: string;
   task_id?: string;

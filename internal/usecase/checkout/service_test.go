@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
@@ -541,7 +542,9 @@ func TestMemberDirectory(t *testing.T) {
 	m.git.EXPECT().InspectCheckout(ctx, "/repo").Return(checkoutFixture(projectFixture(), "/repo", false, false), nil)
 	// Act on a foreign member and before and during removal.
 	_, foreign := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", mo.Some("foreign"), mo.None[string]())
-	dir, err := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", member, mo.None[string]())
+	var owner liveworkspace.ReviewOwner
+	owner.TaskID, owner.SessionID = "task", member
+	dir, err := m.svc.ResolveCheckoutIdentityDir(ctx, owner)
 	_, guarded := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", member, mo.None[string]())
 	reviewErr := m.svc.VerifyFileRoot(ctx, webfile.FileCheckout{
 		TaskID:       "task",

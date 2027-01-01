@@ -30,6 +30,92 @@ const (
 	maxIgnoreBytes      = 256 << 10
 )
 
+// Narrow Git metadata names resolved relative to the selected working directory.
+const (
+	inventoryName = "worktrees"
+	identityName  = "HEAD"
+)
+
+// watchPath asks Git to distinguish shared repository paths from private controls.
+func (s *Review) watchPath(ctx context.Context, dir, name string) (string, error) {
+	out, err := gitOutput(ctx, dir, nil, maxIgnoreBytes, revParseCommand, gitPathFormat, gitPathFlag, name)
+	if err != nil {
+		return "", err
+	}
+	path := strings.TrimSuffix(string(out), "\n")
+	if !filepath.IsAbs(path) || s.browser.files.IsDenied(path) {
+		return "", review.ErrProtected
+	}
+	return path, nil
+}
+
+// ResolveWorktreeInventoryWatch observes membership without walking the working tree.
+func (s *Review) ResolveWorktreeInventoryWatch(ctx context.Context, root string) (liveworkspace.WatchBinding, error) {
+	actual, err := s.Worktree(ctx, root)
+	if err != nil {
+		return liveworkspace.WatchBinding{}, err
+	}
+	if actual != root {
+		return liveworkspace.WatchBinding{}, review.ErrStale
+	}
+	path, err := s.watchPath(ctx, root, inventoryName)
+	if err != nil {
+		return liveworkspace.WatchBinding{}, err
+	}
+	common := filepath.Dir(path)
+	if !filepath.IsAbs(common) || s.browser.files.IsDenied(common) {
+		return liveworkspace.WatchBinding{}, review.ErrProtected
+	}
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if dirErr := s.directory(common); dirErr != nil {
+			return liveworkspace.WatchBinding{}, dirErr
+		}
+		binding := gitWatchBinding(common, liveworkspace.WatchModeNarrowDir, nil, absentWorktreesHint(common, path))
+		binding.InventoryRole = liveworkspace.WatchInventoryAbsentParent
+		return binding, nil
+	case err != nil:
+		return liveworkspace.WatchBinding{}, err
+	case !info.IsDir():
+		return liveworkspace.WatchBinding{}, review.ErrStale
+	default:
+		binding := gitWatchBinding(path, liveworkspace.WatchModeNarrowDir, nil, gitControlHint)
+		binding.InventoryRole = liveworkspace.WatchInventoryOptionalChild
+		return binding, nil
+	}
+}
+
+// absentWorktreesHint accepts Linux child paths and Darwin parent-only vnode notifications.
+func absentWorktreesHint(common, child string) func(string) liveworkspace.BindingHint {
+	return func(path string) liveworkspace.BindingHint {
+		if path == common || path == child {
+			return liveworkspace.RecheckHint
+		}
+		return liveworkspace.IgnoreHint
+	}
+}
+
+// ignoreChildWritesHint leaves directory identity changes to native loss detection.
+func ignoreChildWritesHint(string) liveworkspace.BindingHint { return liveworkspace.IgnoreHint }
+
+// ResolveCheckoutIdentityWatch observes the directory and its private HEAD when available.
+func (s *Review) ResolveCheckoutIdentityWatch(ctx context.Context, dir string) ([]liveworkspace.WatchBinding, error) {
+	binding := gitWatchBinding(dir, liveworkspace.WatchModeNarrowDir, nil, ignoreChildWritesHint)
+	binding.InventoryRole = liveworkspace.WatchInventoryCheckoutDir
+	path, err := s.watchPath(ctx, dir, identityName)
+	if errors.Is(err, review.ErrNotRepository) || errors.Is(err, review.ErrProtected) {
+		return []liveworkspace.WatchBinding{binding}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []liveworkspace.WatchBinding{
+		binding,
+		gitWatchBinding(path, liveworkspace.WatchModeNarrowFile, nil, gitRefHint),
+	}, nil
+}
+
 // ResolveGitWatch guards the actual worktree root and discovers the private and common controls through Git.
 func (s *Review) ResolveGitWatch(ctx context.Context, root string) ([]liveworkspace.WatchBinding, error) {
 	actual, err := s.Worktree(ctx, root)
@@ -71,12 +157,13 @@ func gitWatchBinding(path string, mode liveworkspace.WatchMode, skip func(string
 	hint func(string) liveworkspace.BindingHint,
 ) liveworkspace.WatchBinding {
 	return liveworkspace.WatchBinding{
-		Path:       path,
-		Mode:       mode,
-		SkipDir:    skip,
-		Hint:       hint,
-		Expires:    mo.None[time.Time](),
-		GrantOwner: mo.None[liveworkspace.GrantOwner](),
+		InventoryRole: liveworkspace.WatchInventoryNone,
+		Path:          path,
+		Mode:          mode,
+		SkipDir:       skip,
+		Hint:          hint,
+		Expires:       mo.None[time.Time](),
+		GrantOwner:    mo.None[liveworkspace.GrantOwner](),
 	}
 }
 

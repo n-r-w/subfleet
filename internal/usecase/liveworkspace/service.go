@@ -209,6 +209,13 @@ func (s *Service) retainInterest(state *interestState, previouslyVisible bool) {
 		state.recheck = state.recheck || (state.checkout != "" && state.recheckCancel != nil)
 		state.pauseResolution()
 	}
+	if !previouslyVisible && visible &&
+		narrowInterest(state.interest.Kind) {
+		state.recheck = true
+		for _, r := range state.native {
+			r.parentConfirmed = false
+		}
+	}
 	if !previouslyVisible && visible && state.recheck {
 		s.queueDirty(state)
 	}
@@ -258,11 +265,13 @@ func (s *Service) resolve(ctx context.Context, v web.MonitorInterest) ([]WatchBi
 	switch {
 	case v.Token != "" && s.grants != nil:
 		binding, err = s.grants.ResolveGrantWatch(ctx, v.Token)
+	case narrowInterest(v.Kind):
+		return s.resolveNarrow(ctx, v)
 	case v.Kind == web.MonitorGit && s.review != nil:
 		root, err = s.authorizeWatch(ctx, v, s.resolveReviewWatch)
 	case v.Kind == web.MonitorRow && s.rows != nil:
 		root, err = s.authorizeWatch(ctx, v, s.rows.ResolveCheckoutWatch)
-	case v.Token == "" && v.Kind != web.MonitorGit && v.Kind != web.MonitorRow && s.browser != nil:
+	case v.Token == "" && s.browser != nil && browserInterest(v.Kind):
 		binding, err = s.browser.ResolveBrowserWatch(ctx, v)
 	default:
 		err = errors.New("workspace observation is unavailable for this selector")
@@ -277,4 +286,35 @@ func (s *Service) resolve(ctx context.Context, v web.MonitorInterest) ([]WatchBi
 		return nil, errors.New("no observable workspace path")
 	}
 	return []WatchBinding{binding}, nil
+}
+
+// narrowInterest identifies lightweight bindings reauthorized on reveal.
+func narrowInterest(kind web.MonitorInterestKind) bool {
+	return kind == web.MonitorWorktrees || kind == web.MonitorCheckout
+}
+
+// browserInterest restricts filesystem fallback to Files projections.
+func browserInterest(kind web.MonitorInterestKind) bool {
+	return kind == web.MonitorListing || kind == web.MonitorFile || kind == web.MonitorSearch
+}
+
+// resolveNarrow avoids recursive Git metadata discovery for lightweight interests.
+func (s *Service) resolveNarrow(ctx context.Context, v web.MonitorInterest) ([]WatchBinding, error) {
+	if s.git == nil || s.review == nil {
+		return nil, errors.New("checkout observation unavailable")
+	}
+	owner := monitorOwner(v)
+	if v.Kind == web.MonitorCheckout {
+		dir, err := s.review.ResolveCheckoutIdentityDir(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		return s.git.ResolveCheckoutIdentityWatch(ctx, dir)
+	}
+	root, err := s.review.ResolveWorktreeInventoryRoot(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	binding, err := s.git.ResolveWorktreeInventoryWatch(ctx, root)
+	return []WatchBinding{binding}, err
 }

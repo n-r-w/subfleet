@@ -140,10 +140,11 @@ func TestReviewScope(t *testing.T) {
 	require.Equal(t, mo.Some("second"), child.Branch)
 	// Act on a watch for the same delegated member outside the task base.
 	watched, err := checkouts.ResolveReviewWatch(ctx, liveworkspace.ReviewOwner{
-		TaskID:     member.TaskID,
-		SessionID:  member.SessionID,
-		ProjectKey: mo.None[string](),
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		TaskID:       member.TaskID,
+		SessionID:    member.SessionID,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
 	})
 	// Assert the watch observes the selected checkout, not the registered task directory.
 	require.NoError(t, err)

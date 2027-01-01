@@ -124,17 +124,7 @@ func (s *Service) pathRoot(
 	projectKey mo.Option[string],
 	path string,
 ) (liveRoot, error) {
-	var anchor workbench.TaskRepoAnchor
-	var err error
-	if key, project := projectKey.Get(); project {
-		anchor, err = s.resolveProjectAnchor(ctx, key)
-	} else {
-		origins, _, readErr := s.SelectReviewOrigins(ctx, task, mo.None[string]())
-		if readErr != nil {
-			return liveRoot{}, readErr
-		}
-		anchor, err = s.ResolveTaskAnchor(ctx, origins)
-	}
+	anchor, err := s.inventoryAnchor(ctx, task, projectKey)
 	if err != nil {
 		return liveRoot{}, reviewCheckoutError(err)
 	}
@@ -295,6 +285,36 @@ func (s *Service) AuthorizeCheckout(
 	}, nil
 }
 
+// inventoryAnchor shares the verified repository authority of discovery and observation.
+func (s *Service) inventoryAnchor(
+	ctx context.Context,
+	task string,
+	project mo.Option[string],
+) (workbench.TaskRepoAnchor, error) {
+	if key, ok := project.Get(); ok {
+		return s.resolveProjectAnchor(ctx, key)
+	}
+	origins, _, err := s.SelectReviewOrigins(ctx, task, mo.None[string]())
+	if err != nil {
+		return workbench.TaskRepoAnchor{}, err
+	}
+	return s.ResolveTaskAnchor(ctx, origins)
+}
+
+// ResolveWorktreeInventoryRoot returns a live working tree, never its metadata directory.
+func (s *Service) ResolveWorktreeInventoryRoot(ctx context.Context, owner liveworkspace.ReviewOwner) (string, error) {
+	anchor, err := s.inventoryAnchor(ctx, owner.TaskID, owner.ProjectKey)
+	return anchor.Root, err
+}
+
+// ResolveCheckoutIdentityDir verifies the selected directory even for non-Git owners.
+func (s *Service) ResolveCheckoutIdentityDir(ctx context.Context, owner liveworkspace.ReviewOwner) (string, error) {
+	if key, ok := owner.ProjectKey.Get(); ok {
+		return s.ResolveProjectCheckoutDirectory(ctx, key, owner.WorktreeID, owner.WorktreePath)
+	}
+	return s.ResolveTaskCheckoutDirectory(ctx, owner.TaskID, owner.SessionID, owner.WorktreePath)
+}
+
 // ResolveReviewWatch additionally requires the watched task origin to remain inside its Git root.
 func (s *Service) ResolveReviewWatch(ctx context.Context, owner liveworkspace.ReviewOwner) (string, error) {
 	root, err := s.discoverRoot(ctx, selection{
@@ -302,9 +322,9 @@ func (s *Service) ResolveReviewWatch(ctx context.Context, owner liveworkspace.Re
 		session: owner.SessionID,
 		project: owner.ProjectKey,
 		tree:    owner.WorktreeID,
-		path:    mo.None[string](),
+		path:    owner.WorktreePath,
 	})
-	if err != nil || root.project.IsSome() {
+	if err != nil || root.project.IsSome() || root.info.IsSome() {
 		return root.path, err
 	}
 	if !workspace.ContainsPath(root.path, root.cwd) {

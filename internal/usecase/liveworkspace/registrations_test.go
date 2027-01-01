@@ -40,23 +40,25 @@ func TestCoverageReconciliation(t *testing.T) {
 		ready, ok := f.TryNext()
 		require.True(t, ok)
 		interest := web.MonitorInterest{
-			Key:        "search",
-			Kind:       web.MonitorSearch,
-			TaskID:     "task",
-			ProjectKey: "",
-			WorktreeID: "",
-			SessionID:  "",
-			Scope:      "",
-			Path:       "",
-			Token:      "",
+			WorktreePath: "",
+			Key:          "search",
+			Kind:         web.MonitorSearch,
+			TaskID:       "task",
+			ProjectKey:   "",
+			WorktreeID:   "",
+			SessionID:    "",
+			Scope:        "",
+			Path:         "",
+			Token:        "",
 		}
 		browser.EXPECT().ResolveBrowserWatch(gomock.Any(), interest).Return(WatchBinding{
-			Path:       "/workspace",
-			Mode:       WatchModeRecursive,
-			SkipDir:    nil,
-			Hint:       nil,
-			Expires:    mo.None[time.Time](),
-			GrantOwner: mo.None[GrantOwner](),
+			InventoryRole: WatchInventoryNone,
+			Path:          "/workspace",
+			Mode:          WatchModeRecursive,
+			SkipDir:       nil,
+			Hint:          nil,
+			Expires:       mo.None[time.Time](),
+			GrantOwner:    mo.None[GrantOwner](),
 		}, nil)
 		demand := web.MonitorDemand{
 			ConnectionID: ready.Monitor.OrEmpty().ConnectionID,

@@ -29,12 +29,13 @@ func (s *Service) ResolveGrantWatch(ctx context.Context, token string) (livework
 		return liveworkspace.WatchBinding{}, err
 	}
 	return liveworkspace.WatchBinding{
-		Path:       g.key.path,
-		Mode:       liveworkspace.WatchModeNarrowFile,
-		SkipDir:    nil,
-		Hint:       nil,
-		Expires:    mo.Some(g.expiresAt),
-		GrantOwner: owner,
+		InventoryRole: liveworkspace.WatchInventoryNone,
+		Path:          g.key.path,
+		Mode:          liveworkspace.WatchModeNarrowFile,
+		SkipDir:       nil,
+		Hint:          nil,
+		Expires:       mo.Some(g.expiresAt),
+		GrantOwner:    owner,
 	}, nil
 }
 

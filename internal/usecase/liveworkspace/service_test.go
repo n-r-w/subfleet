@@ -27,23 +27,25 @@ func TestHiddenDemandGrace(t *testing.T) {
 		watcher.EXPECT().Signals().Return(signals).AnyTimes()
 		watcher.EXPECT().Close().Return(nil)
 		interest := web.MonitorInterest{
-			Key:        "listing",
-			Kind:       web.MonitorListing,
-			TaskID:     "task",
-			Scope:      web.MonitorScopeProject,
-			ProjectKey: "",
-			WorktreeID: "",
-			SessionID:  "",
-			Path:       "",
-			Token:      "",
+			WorktreePath: "",
+			Key:          "listing",
+			Kind:         web.MonitorListing,
+			TaskID:       "task",
+			Scope:        web.MonitorScopeProject,
+			ProjectKey:   "",
+			WorktreeID:   "",
+			SessionID:    "",
+			Path:         "",
+			Token:        "",
 		}
 		browser.EXPECT().ResolveBrowserWatch(gomock.Any(), interest).Return(WatchBinding{
-			Path:       "/workspace",
-			Mode:       WatchModeNarrowDir,
-			SkipDir:    nil,
-			Hint:       nil,
-			Expires:    mo.None[time.Time](),
-			GrantOwner: mo.None[GrantOwner](),
+			InventoryRole: WatchInventoryNone,
+			Path:          "/workspace",
+			Mode:          WatchModeNarrowDir,
+			SkipDir:       nil,
+			Hint:          nil,
+			Expires:       mo.None[time.Time](),
+			GrantOwner:    mo.None[GrantOwner](),
 		}, nil)
 		applied, released := make(chan WatchTarget, 1), make(chan string, 1)
 		watcher.EXPECT().Apply(gomock.Any()).DoAndReturn(func(target WatchTarget) error {
@@ -124,12 +126,13 @@ func TestHiddenCheckoutRemoval(t *testing.T) {
 		})
 		deadline := time.Now().Add(time.Hour)
 		grants.EXPECT().ResolveGrantWatch(gomock.Any(), "grant").Return(WatchBinding{
-			Path:       "/workspace/file",
-			Mode:       WatchModeNarrowFile,
-			SkipDir:    nil,
-			Hint:       nil,
-			Expires:    mo.Some(deadline),
-			GrantOwner: owner,
+			InventoryRole: WatchInventoryNone,
+			Path:          "/workspace/file",
+			Mode:          WatchModeNarrowFile,
+			SkipDir:       nil,
+			Hint:          nil,
+			Expires:       mo.Some(deadline),
+			GrantOwner:    owner,
 		}, nil)
 		grants.EXPECT().LookupGrantLease("grant").Return(GrantLease{
 			Expires: deadline,
@@ -146,7 +149,8 @@ func TestHiddenCheckoutRemoval(t *testing.T) {
 			Revision:     1,
 			Visible:      true,
 			Interests: []web.MonitorInterest{{
-				Key: "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
+				WorktreePath: "",
+				Key:          "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
 				Scope: "", Path: "", Token: "grant",
 			}},
 		}
@@ -189,12 +193,13 @@ func TestCloseJoinsGrantExpiryCheck(t *testing.T) {
 		watcher.EXPECT().Release(gomock.Any())
 		watcher.EXPECT().Close().Return(nil)
 		grants.EXPECT().ResolveGrantWatch(gomock.Any(), "grant").Return(WatchBinding{
-			Path:       "/workspace/file",
-			Mode:       WatchModeNarrowFile,
-			SkipDir:    nil,
-			Hint:       nil,
-			Expires:    mo.Some(time.Now().Add(time.Second)),
-			GrantOwner: mo.None[GrantOwner](),
+			InventoryRole: WatchInventoryNone,
+			Path:          "/workspace/file",
+			Mode:          WatchModeNarrowFile,
+			SkipDir:       nil,
+			Hint:          nil,
+			Expires:       mo.Some(time.Now().Add(time.Second)),
+			GrantOwner:    mo.None[GrantOwner](),
 		}, nil)
 		inExpiry, allowReturn := make(chan struct{}), make(chan struct{})
 		release := sync.OnceFunc(func() { close(allowReturn) })
@@ -216,7 +221,8 @@ func TestCloseJoinsGrantExpiryCheck(t *testing.T) {
 			Revision:     1,
 			Visible:      true,
 			Interests: []web.MonitorInterest{{
-				Key: "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
+				WorktreePath: "",
+				Key:          "file", Kind: web.MonitorFile, ProjectKey: "", WorktreeID: "", TaskID: "", SessionID: "",
 				Scope: "", Path: "", Token: "grant",
 			}},
 		}))

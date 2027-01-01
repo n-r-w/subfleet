@@ -136,6 +136,21 @@ func (m *MockReviewOwnerResolver) EXPECT() *MockReviewOwnerResolverMockRecorder 
 	return m.recorder
 }
 
+// ResolveCheckoutIdentityDir mocks base method.
+func (m *MockReviewOwnerResolver) ResolveCheckoutIdentityDir(arg0 context.Context, arg1 ReviewOwner) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveCheckoutIdentityDir", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveCheckoutIdentityDir indicates an expected call of ResolveCheckoutIdentityDir.
+func (mr *MockReviewOwnerResolverMockRecorder) ResolveCheckoutIdentityDir(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveCheckoutIdentityDir", reflect.TypeOf((*MockReviewOwnerResolver)(nil).ResolveCheckoutIdentityDir), arg0, arg1)
+}
+
 // ResolveReviewWatch mocks base method.
 func (m *MockReviewOwnerResolver) ResolveReviewWatch(arg0 context.Context, arg1 ReviewOwner) (string, error) {
 	m.ctrl.T.Helper()
@@ -149,6 +164,21 @@ func (m *MockReviewOwnerResolver) ResolveReviewWatch(arg0 context.Context, arg1 
 func (mr *MockReviewOwnerResolverMockRecorder) ResolveReviewWatch(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveReviewWatch", reflect.TypeOf((*MockReviewOwnerResolver)(nil).ResolveReviewWatch), arg0, arg1)
+}
+
+// ResolveWorktreeInventoryRoot mocks base method.
+func (m *MockReviewOwnerResolver) ResolveWorktreeInventoryRoot(arg0 context.Context, arg1 ReviewOwner) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveWorktreeInventoryRoot", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveWorktreeInventoryRoot indicates an expected call of ResolveWorktreeInventoryRoot.
+func (mr *MockReviewOwnerResolverMockRecorder) ResolveWorktreeInventoryRoot(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveWorktreeInventoryRoot", reflect.TypeOf((*MockReviewOwnerResolver)(nil).ResolveWorktreeInventoryRoot), arg0, arg1)
 }
 
 // MockCheckoutRowResolver is a mock of CheckoutRowResolver interface.
@@ -214,6 +244,21 @@ func (m *MockGitMetadataResolver) EXPECT() *MockGitMetadataResolverMockRecorder 
 	return m.recorder
 }
 
+// ResolveCheckoutIdentityWatch mocks base method.
+func (m *MockGitMetadataResolver) ResolveCheckoutIdentityWatch(arg0 context.Context, arg1 string) ([]WatchBinding, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveCheckoutIdentityWatch", arg0, arg1)
+	ret0, _ := ret[0].([]WatchBinding)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveCheckoutIdentityWatch indicates an expected call of ResolveCheckoutIdentityWatch.
+func (mr *MockGitMetadataResolverMockRecorder) ResolveCheckoutIdentityWatch(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveCheckoutIdentityWatch", reflect.TypeOf((*MockGitMetadataResolver)(nil).ResolveCheckoutIdentityWatch), arg0, arg1)
+}
+
 // ResolveGitWatch mocks base method.
 func (m *MockGitMetadataResolver) ResolveGitWatch(arg0 context.Context, arg1 string) ([]WatchBinding, error) {
 	m.ctrl.T.Helper()
@@ -227,6 +272,21 @@ func (m *MockGitMetadataResolver) ResolveGitWatch(arg0 context.Context, arg1 str
 func (mr *MockGitMetadataResolverMockRecorder) ResolveGitWatch(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveGitWatch", reflect.TypeOf((*MockGitMetadataResolver)(nil).ResolveGitWatch), arg0, arg1)
+}
+
+// ResolveWorktreeInventoryWatch mocks base method.
+func (m *MockGitMetadataResolver) ResolveWorktreeInventoryWatch(arg0 context.Context, arg1 string) (WatchBinding, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveWorktreeInventoryWatch", arg0, arg1)
+	ret0, _ := ret[0].(WatchBinding)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveWorktreeInventoryWatch indicates an expected call of ResolveWorktreeInventoryWatch.
+func (mr *MockGitMetadataResolverMockRecorder) ResolveWorktreeInventoryWatch(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveWorktreeInventoryWatch", reflect.TypeOf((*MockGitMetadataResolver)(nil).ResolveWorktreeInventoryWatch), arg0, arg1)
 }
 
 // MockGitHintSource is a mock of GitHintSource interface.

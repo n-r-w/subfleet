@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/infra/fswatch"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
@@ -82,7 +83,17 @@ func TestGitWatchMetadataDistinguishesLinkedControls(t *testing.T) {
 	writeReviewFile(t, linked, "sub/build.log", "keep nested hints conservative\n")
 
 	// Act by discovering watch dependencies through Git, not by inspecting `.git` spelling in the adapter.
-	bindings, err := NewReview(hostfile.New(), parent).ResolveGitWatch(t.Context(), linked)
+	adapter := NewReview(hostfile.New(), parent)
+	identity, err := adapter.ResolveCheckoutIdentityWatch(t.Context(), linked)
+	require.NoError(t, err)
+	require.Len(t, identity, 2)
+	require.Equal(t, liveworkspace.IgnoreHint, identity[0].Hint(filepath.Join(linked, "file")))
+	require.Equal(t, filepath.Join(root, ".git", "worktrees", "linked", "HEAD"), identity[1].Path)
+	require.Equal(t, liveworkspace.IgnoreHint, identity[1].Hint(identity[1].Path+".lock"))
+	inventory, err := adapter.ResolveWorktreeInventoryWatch(t.Context(), linked)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, ".git", "worktrees"), inventory.Path)
+	bindings, err := adapter.ResolveGitWatch(t.Context(), linked)
 
 	// Assert private HEAD and index differ from main but refs and common config are shared.
 	require.NoError(t, err)
@@ -234,4 +245,151 @@ func nextGitWatchSignal(
 		t.Fatal(ctx.Err())
 		return liveworkspace.WatchSignal{}
 	}
+}
+
+// watchRepository substitutes the owner catalog for a single physical repository.
+type watchRepository struct {
+	root   string
+	review *Review
+}
+
+func (r watchRepository) ResolveWorktreeInventoryRoot(
+	ctx context.Context,
+	_ liveworkspace.ReviewOwner,
+) (string, error) {
+	return r.review.Worktree(ctx, r.root)
+}
+
+func (r watchRepository) ResolveCheckoutIdentityDir(ctx context.Context, v liveworkspace.ReviewOwner) (string, error) {
+	return r.review.Worktree(ctx, v.WorktreePath.OrElse(r.root))
+}
+
+func (r watchRepository) ResolveReviewWatch(ctx context.Context, v liveworkspace.ReviewOwner) (string, error) {
+	return r.ResolveCheckoutIdentityDir(ctx, v)
+}
+
+// TestNarrowGitPaths distinguishes non-Git directories, nested anchors and broken metadata.
+func TestNarrowGitPaths(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	root := reviewDir(t)
+	adapter := NewReview(hostfile.New(), root)
+	ctx := t.Context()
+	// Act and assert: a plain directory still supports identity monitoring.
+	bindings, err := adapter.ResolveCheckoutIdentityWatch(ctx, root)
+	require.NoError(t, err)
+	require.Len(t, bindings, 1)
+	_, err = adapter.ResolveWorktreeInventoryWatch(ctx, root)
+	require.Error(t, err)
+	runGit(t, root, "init")
+	nested := filepath.Join(root, "nested")
+	require.NoError(t, os.Mkdir(nested, 0o700))
+	_, err = adapter.ResolveWorktreeInventoryWatch(ctx, nested)
+	require.Error(t, err)
+	// Act and assert: the unarmed parent filters unrelated metadata without following a non-directory.
+	parent, err := adapter.ResolveWorktreeInventoryWatch(ctx, root)
+	require.NoError(t, err)
+	child := filepath.Join(parent.Path, "worktrees")
+	require.Equal(t, liveworkspace.RecheckHint, parent.Hint(parent.Path))
+	require.Equal(t, liveworkspace.RecheckHint, parent.Hint(child))
+	require.Equal(t, liveworkspace.IgnoreHint, parent.Hint(filepath.Join(parent.Path, "index.lock")))
+	require.NoError(t, os.WriteFile(child, nil, 0o600))
+	_, err = adapter.ResolveWorktreeInventoryWatch(ctx, root)
+	require.Error(t, err)
+}
+
+// TestLiveInventory follows real Git topology, private HEAD swaps and checkout deletion.
+func TestLiveInventory(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	parent := reviewDir(t)
+	root, first, second := filepath.Join(parent, "main"), filepath.Join(parent, "one"), filepath.Join(parent, "two")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	runGit(t, root, "init", "-b", "main")
+	runGit(
+		t,
+		root,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.invalid",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"initial",
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	review := NewReview(hostfile.New(), parent)
+	svc := liveworkspace.New(fswatch.New(fswatch.Config{}), liveworkspace.WallClock(), nil, nil, watchRepository{
+		root:   root,
+		review: review,
+	}, nil, review, nil, nil, nil)
+	t.Cleanup(func() { require.NoError(t, svc.Close()) })
+	feed, err := svc.OpenFeed(ctx)
+	require.NoError(t, err)
+	defer feed.Close()
+	ready, ok := feed.TryNext()
+	require.True(t, ok)
+	var interest web.MonitorInterest
+	interest.Key, interest.ProjectKey, interest.Kind = "roster", "project", web.MonitorWorktrees
+	demand := web.MonitorDemand{
+		Revision:     1,
+		ConnectionID: ready.Monitor.OrEmpty().ConnectionID,
+		Visible:      true,
+		Interests:    []web.MonitorInterest{interest},
+	}
+	await := func(state web.MonitorState) {
+		t.Helper()
+		for {
+			event, pending := feed.TryNext()
+			if !pending {
+				select {
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				case <-feed.Wake():
+				}
+				continue
+			}
+			for _, item := range event.Monitor.OrEmpty().Items {
+				if item.State == web.MonitorStarting {
+					continue
+				}
+				if interest.Kind == web.MonitorWorktrees {
+					require.Equal(t, web.MonitorReady, item.State, item.Message)
+				}
+				if item.State == state && item.Dirty {
+					if state == web.MonitorUnavailable {
+						require.Equal(t, "target_unavailable", item.Reason)
+					}
+					return
+				}
+			}
+		}
+	}
+	// Act and assert: each roster operation must produce a covered invalidation.
+	require.NoError(t, svc.ReplaceMonitorDemand(ctx, demand))
+	await(web.MonitorReady)
+	for _, args := range [][]string{
+		{"add", "--detach", first},
+		{"add", "--detach", second},
+		{"remove", second},
+		{"remove", first},
+		{"add", "--detach", first},
+	} {
+		runGit(t, root, append([]string{"worktree"}, args...)...)
+		await(web.MonitorReady)
+	}
+	// Act and assert: monitor the linked checkout independently of inventory.
+	interest.Key, interest.Kind, interest.WorktreePath = "active", web.MonitorCheckout, first
+	demand.Revision++
+	demand.Interests = []web.MonitorInterest{interest}
+	require.NoError(t, svc.ReplaceMonitorDemand(ctx, demand))
+	await(web.MonitorReady)
+	runGit(t, first, "switch", "-c", "topic")
+	await(web.MonitorReady)
+	runGit(t, first, "checkout", "--detach")
+	await(web.MonitorReady)
+	require.NoError(t, os.RemoveAll(first))
+	await(web.MonitorUnavailable)
 }

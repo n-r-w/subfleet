@@ -44,12 +44,13 @@ func TestResolutionRetries(t *testing.T) {
 			rows.EXPECT().ResolveCheckoutWatch(gomock.Any(), selector).Return("/checkout", nil).Times(3),
 		)
 		binding := WatchBinding{
-			Path:       "/checkout",
-			Mode:       WatchModeRecursive,
-			SkipDir:    nil,
-			Hint:       func(string) BindingHint { return RecheckHint },
-			Expires:    mo.None[time.Time](),
-			GrantOwner: mo.None[GrantOwner](),
+			InventoryRole: WatchInventoryNone,
+			Path:          "/checkout",
+			Mode:          WatchModeRecursive,
+			SkipDir:       nil,
+			Hint:          func(string) BindingHint { return RecheckHint },
+			Expires:       mo.None[time.Time](),
+			GrantOwner:    mo.None[GrantOwner](),
 		}
 		gomock.InOrder(
 			git.EXPECT().ResolveGitWatch(gomock.Any(), "/checkout").Return([]WatchBinding{binding}, nil),
@@ -113,21 +114,23 @@ func TestNotRepositoryDoesNotRetry(t *testing.T) {
 		watcher.EXPECT().Signals().Return(signals).AnyTimes()
 		watcher.EXPECT().Close().Return(nil)
 		selector := web.MonitorInterest{
-			Key:        "task-git",
-			Kind:       web.MonitorGit,
-			ProjectKey: "",
-			WorktreeID: "",
-			TaskID:     "task-1",
-			SessionID:  "",
-			Scope:      "",
-			Path:       "",
-			Token:      "",
+			WorktreePath: "/linked",
+			Key:          "task-git",
+			Kind:         web.MonitorGit,
+			ProjectKey:   "",
+			WorktreeID:   "",
+			TaskID:       "task-1",
+			SessionID:    "",
+			Scope:        "",
+			Path:         "",
+			Token:        "",
 		}
 		reviews.EXPECT().ResolveReviewWatch(gomock.Any(), ReviewOwner{
-			TaskID:     selector.TaskID,
-			SessionID:  mo.None[string](),
-			ProjectKey: mo.None[string](),
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.Some("/linked"),
+			TaskID:       selector.TaskID,
+			SessionID:    mo.None[string](),
+			ProjectKey:   mo.None[string](),
+			WorktreeID:   mo.None[string](),
 		}).Return("", review.ErrNotRepository).Times(1)
 		s := New(watcher, WallClock(), nil, nil, reviews, nil, nil, nil, nil, nil)
 		t.Cleanup(func() { require.NoError(t, s.Close()) })
@@ -233,14 +236,15 @@ func TestGitResolutionSharesMetadata(t *testing.T) {
 // rowInterest selects the registered checkout used by the resolution scenarios.
 func rowInterest() web.MonitorInterest {
 	return web.MonitorInterest{
-		Key:        "row",
-		Kind:       web.MonitorRow,
-		TaskID:     "",
-		ProjectKey: "project",
-		WorktreeID: "checkout",
-		SessionID:  "",
-		Scope:      "",
-		Path:       "",
-		Token:      "",
+		WorktreePath: "",
+		Key:          "row",
+		Kind:         web.MonitorRow,
+		TaskID:       "",
+		ProjectKey:   "project",
+		WorktreeID:   "checkout",
+		SessionID:    "",
+		Scope:        "",
+		Path:         "",
+		Token:        "",
 	}
 }

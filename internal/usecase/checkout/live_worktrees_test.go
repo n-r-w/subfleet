@@ -3,15 +3,18 @@
 package checkout
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"testing"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -116,9 +119,16 @@ func TestMissingTaskFallback(t *testing.T) {
 	info.GitCommonDir = mo.Some("/foreign/.git")
 	m.git.EXPECT().InspectCheckout(ctx, "/linked").Return(info, nil)
 	// Act and assert the live member must still belong to the recorded repository.
-	anchor, err = m.svc.ResolveTaskAnchor(ctx, origins)
-	require.NoError(t, err)
-	require.Equal(t, "/linked", anchor.Root)
+	source := NewMockReviewOrigins(gomock.NewController(t))
+	m.svc.origins = source
+	source.EXPECT().
+		ReviewDirectories(ctx, "task").
+		Return([]ReviewOrigin{ReviewOrigin(launch), ReviewOrigin(member)}, nil)
+	var owner liveworkspace.ReviewOwner
+	owner.TaskID = "task"
+	root, watchErr := m.svc.ResolveWorktreeInventoryRoot(ctx, owner)
+	require.NoError(t, watchErr)
+	require.Equal(t, "/linked", root)
 	_, err = m.svc.ResolveTaskAnchor(ctx, origins)
 	require.ErrorIs(t, err, review.ErrMissingDirectory)
 }
@@ -207,6 +217,22 @@ func TestReviewPathBinding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mo.Some(info), selected.Checkout)
 	require.Equal(t, tree.BaseRef, selected.BaseRef)
+
+	// Act and assert: both watch projections verify the live selector independently of main.
+	var owner liveworkspace.ReviewOwner
+	owner.ProjectKey, owner.WorktreePath = target.ProjectKey, target.WorktreePath
+	for _, resolve := range []func(context.Context, liveworkspace.ReviewOwner) (string, error){
+		m.svc.ResolveReviewWatch, m.svc.ResolveCheckoutIdentityDir,
+	} {
+		m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return(tree.Path, nil).Times(2)
+		m.repo.EXPECT().CheckoutGuarded(ctx, tree.Path).Return(false, nil)
+		m.git.EXPECT().ListLinkedWorktrees(ctx, p.RootPath).Return([]workspace.LinkedWorktreeEntry{entry}, nil)
+		m.git.EXPECT().InspectCheckout(ctx, tree.Path).Return(info, nil)
+		m.roots.EXPECT().Worktree(ctx, tree.Path).Return(tree.Path, nil)
+		watched, watchErr := resolve(ctx, owner)
+		require.NoError(t, watchErr)
+		require.Equal(t, tree.Path, watched)
+	}
 	// Arrange a host denial and then a missing directory on subsequent requests.
 	m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return("", workspace.ErrWorkingDirectoryProtected)
 	m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return("", fs.ErrNotExist)

@@ -1328,25 +1328,31 @@ func (e WebMemorySearchScope) Valid() bool {
 
 // Defines values for WebMonitorInterestKind.
 const (
-	File    WebMonitorInterestKind = "file"
-	Git     WebMonitorInterestKind = "git"
-	Listing WebMonitorInterestKind = "listing"
-	Row     WebMonitorInterestKind = "row"
-	Search  WebMonitorInterestKind = "search"
+	WebMonitorInterestKindCheckout  WebMonitorInterestKind = "checkout"
+	WebMonitorInterestKindFile      WebMonitorInterestKind = "file"
+	WebMonitorInterestKindGit       WebMonitorInterestKind = "git"
+	WebMonitorInterestKindListing   WebMonitorInterestKind = "listing"
+	WebMonitorInterestKindRow       WebMonitorInterestKind = "row"
+	WebMonitorInterestKindSearch    WebMonitorInterestKind = "search"
+	WebMonitorInterestKindWorktrees WebMonitorInterestKind = "worktrees"
 )
 
 // Valid indicates whether the value is a known member of the WebMonitorInterestKind enum.
 func (e WebMonitorInterestKind) Valid() bool {
 	switch e {
-	case File:
+	case WebMonitorInterestKindCheckout:
 		return true
-	case Git:
+	case WebMonitorInterestKindFile:
 		return true
-	case Listing:
+	case WebMonitorInterestKindGit:
 		return true
-	case Row:
+	case WebMonitorInterestKindListing:
 		return true
-	case Search:
+	case WebMonitorInterestKindRow:
+		return true
+	case WebMonitorInterestKindSearch:
+		return true
+	case WebMonitorInterestKindWorktrees:
 		return true
 	default:
 		return false
@@ -4131,11 +4137,12 @@ type WebMonitorInterest struct {
 	ProjectKey *string                `json:"project_key,omitempty"`
 
 	// Scope Path boundary used when opening a file in the browser.
-	Scope      *WebOpenFileScope `json:"scope,omitempty"`
-	SessionId  *string           `json:"session_id,omitempty"`
-	TaskId     *string           `json:"task_id,omitempty"`
-	Token      *string           `json:"token,omitempty"`
-	WorktreeId *string           `json:"worktree_id,omitempty"`
+	Scope        *WebOpenFileScope `json:"scope,omitempty"`
+	SessionId    *string           `json:"session_id,omitempty"`
+	TaskId       *string           `json:"task_id,omitempty"`
+	Token        *string           `json:"token,omitempty"`
+	WorktreeId   *string           `json:"worktree_id,omitempty"`
+	WorktreePath *string           `json:"worktree_path,omitempty"`
 }
 
 // WebMonitorInterestKind A page's reason for observing an authorized workspace target.

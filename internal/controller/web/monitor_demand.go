@@ -81,16 +81,20 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, req webapi.ReplaceMo
 	interests := make([]MonitorInterest, 0, len(body.Interests))
 	keys := make(map[string]struct{}, len(body.Interests))
 	for _, v := range body.Interests {
+		if !validMonitorFields(v) {
+			return webapi.ReplaceMonitorDemand400JSONResponse{Error: invalidMonitorDemand}, nil
+		}
 		interest := MonitorInterest{
-			Key:        v.Key,
-			Kind:       MonitorInterestKind(v.Kind),
-			ProjectKey: lo.FromPtr(v.ProjectKey),
-			WorktreeID: lo.FromPtr(v.WorktreeId),
-			TaskID:     lo.FromPtr(v.TaskId),
-			SessionID:  lo.FromPtr(v.SessionId),
-			Scope:      MonitorScope(lo.FromPtr(v.Scope)),
-			Path:       lo.FromPtr(v.Path),
-			Token:      lo.FromPtr(v.Token),
+			WorktreePath: lo.FromPtr(v.WorktreePath),
+			Key:          v.Key,
+			Kind:         MonitorInterestKind(v.Kind),
+			ProjectKey:   lo.FromPtr(v.ProjectKey),
+			WorktreeID:   lo.FromPtr(v.WorktreeId),
+			TaskID:       lo.FromPtr(v.TaskId),
+			SessionID:    lo.FromPtr(v.SessionId),
+			Scope:        MonitorScope(lo.FromPtr(v.Scope)),
+			Path:         lo.FromPtr(v.Path),
+			Token:        lo.FromPtr(v.Token),
 		}
 		if _, duplicate := keys[interest.Key]; duplicate || !validMonitorInterest(interest) {
 			return webapi.ReplaceMonitorDemand400JSONResponse{Error: invalidMonitorDemand}, nil
@@ -119,6 +123,18 @@ func (s *Service) ReplaceMonitorDemand(ctx context.Context, req webapi.ReplaceMo
 	}
 }
 
+// validMonitorFields checks presence before optional strings are flattened.
+func validMonitorFields(v webapi.WebMonitorInterest) bool {
+	if validateSelectors(v.SessionId, v.WorktreePath) != nil || validateSelectors(v.WorktreeId, v.WorktreePath) != nil {
+		return false
+	}
+	kind := MonitorInterestKind(v.Kind)
+	if kind == MonitorWorktrees || kind == MonitorCheckout || kind == MonitorRow {
+		return v.Scope == nil && v.Path == nil && v.Token == nil
+	}
+	return true
+}
+
 // validMonitorInterest validates the selector union without resolving filesystem paths or revealing grants.
 func validMonitorInterest(v MonitorInterest) bool {
 	if strings.TrimSpace(v.Key) == "" || len(v.Key) > maxMonitorKey {
@@ -130,31 +146,47 @@ func validMonitorInterest(v MonitorInterest) bool {
 	if !validMonitorOwner(v) {
 		return false
 	}
-	browserScope := v.Scope == MonitorScopeProject || (v.Scope == MonitorScopeHost && v.WorktreeID == "")
+	return validOwnerProjection(v)
+}
+
+// validOwnerProjection limits checkout selection to project-scoped observations.
+func validOwnerProjection(v MonitorInterest) bool {
+	selected := hasCheckoutSelector(v)
+	browserScope := v.Scope == MonitorScopeProject || (v.Scope == MonitorScopeHost && !selected)
+	unscoped := v.Scope == "" && v.Path == ""
 	switch v.Kind {
 	case MonitorListing:
 		return browserScope
 	case MonitorFile:
 		return browserScope && v.Path != ""
-	case MonitorSearch, MonitorGit:
-		return v.Scope == "" && v.Path == ""
+	case MonitorSearch:
+		return (v.Scope == "" || v.Scope == MonitorScopeProject) && v.Path == ""
+	case MonitorWorktrees:
+		return !selected && unscoped
+	case MonitorCheckout, MonitorGit:
+		return unscoped
 	case MonitorRow:
-		return v.ProjectKey != "" && v.Scope == "" && v.Path == ""
+		return v.ProjectKey != "" && unscoped
 	default:
 		return false
 	}
 }
 
-// validGrantInterest permits exactly one standalone grant selector.
-func validGrantInterest(v MonitorInterest) bool {
-	return v.Kind == MonitorFile && v.ProjectKey == "" && v.TaskID == "" && v.SessionID == "" &&
-		v.WorktreeID == "" && v.Scope == "" && v.Path == ""
+// hasCheckoutSelector identifies overrides forbidden for host, grant and inventory demand.
+func hasCheckoutSelector(v MonitorInterest) bool {
+	return v.WorktreePath != "" || v.SessionID != "" || v.WorktreeID != ""
 }
 
-// validMonitorOwner keeps task review and Files ownership distinct.
+// validGrantInterest permits exactly one standalone grant selector.
+func validGrantInterest(v MonitorInterest) bool {
+	return v.Kind == MonitorFile && v.ProjectKey == "" && v.TaskID == "" && !hasCheckoutSelector(v) && v.Scope == "" &&
+		v.Path == ""
+}
+
+// validMonitorOwner accepts exactly one owner and its corresponding selector family.
 func validMonitorOwner(v MonitorInterest) bool {
 	if v.ProjectKey != "" {
 		return v.TaskID == "" && v.SessionID == ""
 	}
-	return v.TaskID != "" && v.WorktreeID == "" && (v.SessionID == "" || v.Kind == MonitorGit)
+	return v.TaskID != "" && v.WorktreeID == ""
 }

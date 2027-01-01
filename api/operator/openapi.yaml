@@ -12550,6 +12550,8 @@ components:
           maxLength: 256
         kind:
           $ref: '#/components/schemas/WebMonitorInterestKind'
+        worktree_path:
+          type: string
         project_key:
           type: string
         worktree_id:
@@ -12573,6 +12575,8 @@ components:
         - file
         - git
         - row
+        - worktrees
+        - checkout
       description: A page's reason for observing an authorized workspace target.
     WebMonitorItem:
       type: object
