@@ -2,7 +2,7 @@ import { hashKey, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { fetchCheckoutObservation } from '../api/client';
 import { type TaskCard, workspaceTargetKey } from '../api/types';
-import { isSelectableWorktree, worktreeCountsQuery } from '../components/projects/worktreeOverview';
+import { isSelectableWorktree, worktreeCountsQuery } from '../components/projects/worktreeCounts';
 import {
   isMonitorOwnerRemoved,
   useMonitorConnected,

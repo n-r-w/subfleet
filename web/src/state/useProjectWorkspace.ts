@@ -2,17 +2,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../api/client';
-import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
+import {
+  type ProjectSummary,
+  type ProjectWorktrees,
+  type WorkspaceTarget,
+  workspaceTargetKey,
+} from '../api/types';
 import { checkoutLaunchPreset } from '../components/chats/checkoutLaunchPreset';
 import { projectSummaryQuery } from '../components/chats/useTaskLifecycle';
-import {
-  isSelectableWorktree,
-  useWorktreeOverview,
-  worktreeCountsQuery,
-  worktreeStatusQuery,
-} from '../components/projects/worktreeOverview';
+import { isSelectableWorktree, useProjectCounts } from '../components/projects/worktreeCounts';
 import { useNavigationHistory } from './NavigationHistoryContext';
 import { isWorkspaceFileQuery } from './useFileBrowser';
+
 import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
 /** Route selection and transient state owned by the Workbench. */
@@ -21,8 +22,10 @@ interface ProjectWorkspaceOptions {
   projectKey?: string;
   /** Registered linked checkout selected in the route. */
   worktreeId?: string;
+  /** Selected physical checkout. */ worktreePath?: string;
   /** Whether project checkout labels are visible. */
   exposed: boolean;
+  /** Worktrees settings are in view. */ worktreesTabExposed?: boolean;
   /** Removes affected tree and host browsing state. */
   purgeScopes: (matches: (key: string) => boolean) => void;
   /** Replaces the checkout selection with main. */
@@ -30,29 +33,52 @@ interface ProjectWorkspaceOptions {
   /** Keep a denied inspection reachable until dismissal. */ hasActiveInspection?: boolean;
 }
 
-/** A single authoritative roster for header selection, Inspector and worktree management. */
-export function useProjectRoster(
-  key: string,
-  enabled: boolean,
-  isGit: boolean,
-  exposed: boolean,
-  selected?: string,
+/** Resolves the same route against lightweight membership or status-enriched display rows. */
+export function projectCheckouts(
+  project: ProjectSummary['project'] | undefined,
+  inventory: ProjectWorktrees | undefined,
+  worktreePath?: string,
+  worktreeId?: string,
 ) {
-  const counts = useQuery({ ...worktreeCountsQuery(key), enabled });
-  const status = useQuery({ ...worktreeStatusQuery(key), enabled: enabled && isGit });
-  const inventory = useWorktreeOverview(
-    key,
-    exposed && isGit,
-    isGit && !status.isError ? status.data : undefined,
-    counts.data,
+  const projectKey = project?.key;
+  const worktrees = inventory?.worktrees.filter(isSelectableWorktree) ?? [];
+  const main = inventory?.main_checkout;
+  const unregistered = inventory?.unregistered_worktrees ?? [];
+  const selected = worktreePath
+    ? (worktrees.find((tree) => tree.path === worktreePath && !tree.missing_on_disk) ??
+      unregistered.find((tree) => tree.path === worktreePath))
+    : worktreeId
+      ? worktrees.find(({ id }) => id === worktreeId)
+      : main;
+  const activeBase = selected?.path ?? (!worktreeId && !worktreePath ? project?.path : undefined);
+  const launch =
+    project && selected && projectKey
+      ? 'importable' in selected
+        ? checkoutLaunchPreset({ kind: 'project', projectKey, cwd: project.path })
+        : checkoutLaunchPreset({
+            projectKey,
+            cwd: selected.path,
+            missingOnDisk: selected.missing_on_disk,
+            ...(selected.id
+              ? { kind: 'linked', worktreeId: selected.id }
+              : { kind: project.is_git ? 'main' : 'folder' }),
+          })
+      : undefined;
+
+  return {
+    main,
+    checkoutCount: Number(!!main) + worktrees.length + unregistered.length,
+    worktrees,
+    unregistered,
+    activeBase,
     selected,
-  );
-  return { counts, status, inventory };
+    launch,
+  };
 }
 
 /** Observes project registration and checkout membership for the active workspace. */
 export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
-  const { projectKey, worktreeId } = options;
+  const { projectKey, worktreeId, worktreePath } = options;
   const client = useQueryClient();
   const navigate = useNavigate();
   const history = useNavigationHistory();
@@ -64,32 +90,10 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   });
   const registered = summary.data?.registered === true;
   const project = registered ? summary.data?.project : undefined;
-  const roster = useProjectRoster(
-    key,
-    visible && !!project,
-    !!project?.is_git,
-    options.exposed,
-    worktreeId,
-  );
-  const { counts, status, inventory } = roster;
-  const worktrees = inventory?.worktrees.filter(isSelectableWorktree) ?? [];
-  const main = inventory?.main_checkout;
-  const selected = worktreeId ? worktrees.find(({ id }) => id === worktreeId) : main;
+  const counts = useProjectCounts(key, visible && !!project, !!project?.is_git);
   const target: WorkspaceTarget | undefined = projectKey
-    ? { kind: 'project', projectKey, worktreeId }
+    ? { kind: 'project', projectKey, worktreeId, worktreePath }
     : undefined;
-  const launch =
-    project && selected && projectKey
-      ? checkoutLaunchPreset({
-          projectKey,
-          cwd: selected.path,
-          missingOnDisk: selected.missing_on_disk,
-          ...(worktreeId
-            ? { kind: 'linked', worktreeId }
-            : { kind: project.is_git ? 'main' : 'folder' }),
-        })
-      : undefined;
-
   // Cached data can keep the view usable, but only a settled current observation can dismiss it.
   const projectGone =
     summary.isFetchedAfterMount &&
@@ -148,7 +152,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const previousMissing = useRef<{ projectKey: string; ids: Set<string | undefined> }>(undefined);
   useEffect(() => {
     if (previousMissing.current?.projectKey !== projectKey) previousMissing.current = undefined;
-    const data = inventory;
+    const data = counts.data;
     if (!projectKey || !data) return;
     const before = previousMissing.current?.ids;
     const ids = new Set<string | undefined>();
@@ -173,20 +177,22 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
         refetchType: workspaceVisible() ? 'active' : 'none',
       }),
     );
-  }, [client, inventory, projectKey]);
+  }, [client, counts.data, projectKey]);
 
   return {
     checkoutGone,
     summary,
-    roster,
     counts,
-    status,
+    exposed: options.exposed,
+    scanWorktrees:
+      visible &&
+      !!project &&
+      options.exposed &&
+      !options.hasActiveInspection &&
+      options.worktreesTabExposed !== false,
     project,
-    main,
-    worktrees,
-    selected,
     target,
-    launch,
+    ...projectCheckouts(project, counts.data, worktreePath, worktreeId),
     purgeProject,
     purgeCheckout: (key: string, id: string) => {
       if (key === projectKey && id === worktreeId)

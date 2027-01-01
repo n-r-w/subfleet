@@ -37,13 +37,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sf-project-checkout-switcher {
+.sf-project-checkout-group + .sf-project-checkout-group {
+  border-top: 1px solid var(--sf-border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.sf-project-checkout-switcher.sf-checkout-switcher-trigger {
   width: auto;
   min-width: 72px;
-  max-width: 170px;
+  max-width: 220px;
 }
-.sf-project-checkout-switcher-compact {
-  max-width: 120px;
+.sf-project-checkout-switcher[data-compact="true"] {
+  max-width: 140px;
 }
 .sf-project-overview:not([hidden]) {
   display: flex;

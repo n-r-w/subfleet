@@ -1,12 +1,12 @@
 import { CheckOutlined, DownOutlined } from '@ant-design/icons';
 import { Popover } from 'antd';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { TaskCheckouts } from '../../api/types';
 import type { TaskSelection } from '../../state/useReview';
 import { abbreviateHomePath, detachedCheckoutLabel, formatCount } from '../../utils/format';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { EntityIcon } from '../ui/EntityIcon';
-import { availablePopupHeight, pickerAlign } from '../ui/popupAlign';
+import { pickerAlign, usePopupHeight } from '../ui/popupAlign';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 
 /** Minimum active subagent checkout count that enables inline popover filtering. */
@@ -113,18 +113,11 @@ export function CheckoutSwitcher({
   refresh,
 }: CheckoutSwitcherProps) {
   const [open, setOpen] = useState(false);
-  const [maxHeight, setMaxHeight] = useState<number>();
+
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
 
-  // Measure available height on open and keep it synced while the viewport resizes.
-  useEffect(() => {
-    if (!open) return;
-    const measure = () => setMaxHeight(availablePopupHeight(triggerRef.current));
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [open]);
+  const maxHeight = usePopupHeight(open, triggerRef);
 
   function closePopover(restoreFocus: boolean) {
     setOpen(false);

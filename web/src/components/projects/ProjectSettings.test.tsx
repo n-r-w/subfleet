@@ -693,6 +693,99 @@ function worktrees(status?: WorktreeGitStatus, running = 0) {
   };
 }
 
+// Both populated membership caches must be usable while post-import discovery is pending.
+it.each([true, false])(
+  'reconciles an inline import with registration cache present: %s',
+  async (cached) => {
+    // Arrange
+    const created = {
+      id: 'imported',
+      project_key: 'p',
+      path: '/tmp/live',
+      branch: 'outside',
+      ownership: 'external',
+    };
+    const gate = responseGate();
+    let imported = false;
+    const settings = mountWorktrees((url) => {
+      if (url.pathname.endsWith('/import')) {
+        imported = true;
+        return Response.json(created);
+      }
+      if (imported) return gate.promise;
+      return Response.json({
+        ...worktrees(),
+        unregistered_worktrees: [
+          { path: created.path, branch: created.branch, importable: true, detached: false },
+        ],
+      });
+    });
+    const key = ['worktreeCounts', 'p', 'registered'];
+    if (cached) settings.client.setQueryData(key, worktrees());
+    try {
+      // Act
+      fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+      // Assert
+      expect(await screen.findByRole('button', { name: 'Forget outside' })).toBeVisible();
+      expect(settings.client.getQueryData(['worktreeCounts', 'p', 'all'])).toMatchObject({
+        unregistered_worktrees: [],
+        worktrees: expect.arrayContaining([created]),
+      });
+      if (cached)
+        expect(settings.client.getQueryData(key)).toMatchObject({
+          worktrees: expect.arrayContaining([created]),
+        });
+      else expect(settings.client.getQueryData(key)).toBeUndefined();
+    } finally {
+      gate.resolve(Response.json(worktrees()));
+      settings.close();
+    }
+  },
+);
+
+// A failed discovery is not evidence that a dirty linked checkout is clean or gone.
+it('retains the last scanned path status during partial failure and clears on empty retry', async () => {
+  // Arrange
+  let phase = 'ready';
+  const settings = mountWorktrees((url) => {
+    const full = url.searchParams.get('include_status') === 'true';
+    const tree = {
+      project_key: 'p',
+      path: '/tmp/live',
+      branch: 'outside',
+      active_chat_count: 0,
+      running_count: 0,
+      importable: true,
+      detached: false,
+      status: full ? { ...clean, modified_count: 4 } : undefined,
+    };
+    return Response.json({
+      ...worktrees(),
+      unregistered_worktrees: phase === 'ready' ? [tree] : [],
+      unregistered_error: phase === 'failed' ? 'Discovery failed' : undefined,
+    });
+  });
+  try {
+    await screen.findByText('4 modified');
+    // Act
+    phase = 'failed';
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh worktrees' }));
+    // Assert
+    await screen.findByText(/Discovery failed/);
+    expect(screen.getByText(/Out of date/)).toBeVisible();
+    expect(screen.getByText('4 modified')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copy path for main' })).toBeVisible();
+    // Act
+    phase = 'empty';
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // Assert
+    await waitFor(() => expect(screen.queryByText('outside')).toBeNull());
+    expect(screen.queryByText(/Discovery failed/)).toBeNull();
+  } finally {
+    settings.close();
+  }
+});
+
 // Identical commits are not evidence of a merge, and paths copy without abbreviation.
 it('shows matching branch tips and copies full checkout paths', async () => {
   // Arrange a local main branch at the same commit as the linked checkout.

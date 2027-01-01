@@ -19,7 +19,7 @@ type CheckoutLaunchTarget = {
   /** Whether the selected checkout is unavailable on disk. */
   missingOnDisk?: boolean;
 } & (
-  | { /** Launches in main or a plain folder. */ kind: 'main' | 'folder' }
+  | { /** Launches in main or a plain folder. */ kind: 'main' | 'folder' | 'project' }
   | {
       /** Launches in a registered linked checkout. */ kind: 'linked' /** Immutable worktree identity. */;
       worktreeId: string;

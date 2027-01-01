@@ -21,6 +21,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '[data-find-match] .sf-payload-fade',
     '.sf-memory-settings',
     '.sf-changes-toolbar',
+    '.sf-inspector-checkout',
     '.sf-files-git-marker',
     '.sf-files-coverage',
     '.sf-html-preview-actions',
@@ -40,9 +41,14 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
   ],
   deferredModules: [
     {
+      label: 'Checkout display and project status scans',
+      pattern:
+        /(^|\/)src\/components\/(changes\/checkoutView|projects\/worktreeOverview)\.ts(\?|$)/,
+    },
+    {
       label: 'Git changes, reviews, writing and chat title preferences',
       pattern:
-        /(^|\/)src\/components\/(changes\/(ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab|NotificationSettingsSection|ChatTitlesForm|ProjectChatTitleSettingsTab))\.tsx(\?|$)/,
+        /(^|\/)src\/components\/(changes\/(InspectorCheckoutBar|ChangesPanel|HostedReviewView|DiffView|DiffViewerPage)|settings\/(SettingsModal|ProjectGitSettingsTab|NotificationSettingsSection|ChatTitlesForm|ProjectChatTitleSettingsTab))\.tsx(\?|$)/,
     },
     {
       label: 'xterm.js and addons',
@@ -109,7 +115,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     {
       label: 'Project Workspace and dialogs',
       pattern:
-        /(^|\/)src\/components\/projects\/(ProjectWorkspace|ProjectWorktreesPanel|AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
+        /(^|\/)src\/components\/projects\/(ProjectCheckoutSwitcher|ProjectWorkspace|ProjectWorktreesPanel|AddProjectModal|ProjectSettingsModal)\.tsx(\?|$)/,
     },
     {
       label: 'FileViewerPage',

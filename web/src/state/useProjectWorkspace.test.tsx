@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -22,7 +22,12 @@ const mainOnly = {
 };
 
 /** Mounts the real query and routing hooks against the supplied daemon responses. */
-function workspace(summary: Response, inventory: () => Response, worktreeId?: string) {
+function workspace(
+  summary: Response,
+  inventory: () => Response,
+  worktreeId?: string,
+  worktreePath?: string,
+) {
   const fetch = vi.fn(async (url: string) => (url.endsWith('/summary') ? summary : inventory()));
   vi.stubGlobal('fetch', fetch);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,6 +35,7 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
     projectKey: 'p',
     exposed: true,
     worktreeId,
+    worktreePath,
     resetCheckout: vi.fn(),
     purgeScopes: vi.fn(),
   };
@@ -45,6 +51,48 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+// The physical route keeps its launch and editor capabilities tied to live membership.
+it('resolves a path across external registration, failure, disappearance and recovery', async () => {
+  // Arrange
+  const path = '/tmp/live';
+  const tree = { ...mainOnly.main_checkout, path, branch: 'outside', active_chat_count: 0 };
+  let data: object = {
+    ...mainOnly,
+    unregistered_worktrees: [{ ...tree, importable: true, detached: false }],
+  };
+  const work = workspace(
+    Response.json({ project, registered: true }),
+    () => Response.json(data),
+    undefined,
+    path,
+  );
+  expect(work.result.current.activeBase).toBeUndefined();
+  await waitFor(() => expect(work.result.current.activeBase).toBe(path));
+  expect(work.result.current.launch).toEqual({ projectKey: 'p', cwd: project.path });
+  // Act
+  data = {
+    ...mainOnly,
+    worktrees: [{ ...tree, id: 'ext', ownership: 'external' }],
+    unregistered_error: 'Failed',
+  };
+  await act(async () => {
+    await work.result.current.counts.refetch();
+  });
+  // Assert
+  await waitFor(() => expect(work.result.current.selected).toMatchObject({ id: 'ext' }));
+  expect(work.result.current.activeBase).toBe(path);
+  expect(work.result.current.unregistered).toHaveLength(0);
+  // Act
+  data = mainOnly;
+  await act(async () => {
+    await work.result.current.counts.refetch();
+  });
+  // Assert
+  await waitFor(() => expect(work.result.current.activeBase).toBeUndefined());
+  expect(work.result.current.launch).toBeUndefined();
+  expect(work.resetCheckout).not.toHaveBeenCalled();
+});
 
 // A confirmed non-existent or unregistered project leaves Project View and purges its browser state.
 it.each([404, 200])('leaves a confirmed missing project (HTTP %s)', async (status) => {
@@ -117,7 +165,7 @@ it('keeps a missing plain folder visible without offering a launch preset', asyn
   expect(work.result.current.launch).toBeUndefined();
   expect(work.fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/v1/web/projects/p/summary',
-    '/api/v1/web/projects/p/worktrees?include_status=false',
+    '/api/v1/web/projects/p/worktrees?include_status=false&include_unregistered=true',
   ]);
   expect(work.result.current.location.pathname).toBe('/projects/p');
 });

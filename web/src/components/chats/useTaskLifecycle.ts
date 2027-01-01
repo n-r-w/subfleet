@@ -100,6 +100,7 @@ interface ActiveOwnerContext {
   routeProjectKey?: string;
   /** Selected linked worktree ID when inspecting a project checkout on /projects/:projectKey. */
   selectedWorktreeId?: string;
+  /** Selected physical checkout for path-based aliases. */ selectedWorktreePath?: string;
   /** Confirmed archive status of the active task, or undefined while unknown. */
   archived?: boolean;
 }
@@ -150,12 +151,13 @@ function isPermanentDelete(
 function removesActiveWorktree(
   projectKey: string,
   worktreeId: string,
+  worktreePath: string,
   owner: ActiveOwnerContext,
 ): boolean {
   return (
     Boolean(owner.routeProjectKey) &&
     owner.routeProjectKey === projectKey &&
-    owner.selectedWorktreeId === worktreeId
+    (owner.selectedWorktreeId === worktreeId || owner.selectedWorktreePath === worktreePath)
   );
 }
 
@@ -174,7 +176,8 @@ function affectsActiveOwner(
         if (!worktreeOptions) return false;
         const worktree = taskRemovableWorktree(action.task);
         return Boolean(
-          worktree && removesActiveWorktree(action.task.project.key, worktree.id, owner),
+          worktree &&
+            removesActiveWorktree(action.task.project.key, worktree.id, worktree.path, owner),
         );
       }
       if (owner.selected) return owner.selected === action.task.id;
@@ -304,6 +307,7 @@ export function useTaskLifecycle({
   project,
   routeProjectKey,
   selectedWorktreeId,
+  selectedWorktreePath,
   archived,
   projectGroupScopeKey,
   dismiss,
@@ -320,6 +324,7 @@ export function useTaskLifecycle({
   routeProjectKey?: string;
   /** Selected linked worktree ID when inspecting a project checkout on /projects/:projectKey. */
   selectedWorktreeId?: string;
+  /** Selected physical checkout for path-based aliases. */ selectedWorktreePath?: string;
   archived?: boolean;
   /** Canonical active global group scope key; changing it cancels any open Empty archive dialog. */
   projectGroupScopeKey?: string;
@@ -348,6 +353,7 @@ export function useTaskLifecycle({
     project,
     routeProjectKey,
     selectedWorktreeId,
+    selectedWorktreePath,
     archived,
     projectGroupScopeKey,
     reconcileDeleted,
@@ -416,6 +422,7 @@ export function useTaskLifecycle({
       project,
       routeProjectKey,
       selectedWorktreeId,
+      selectedWorktreePath,
       archived,
       projectGroupScopeKey,
       reconcileDeleted,
@@ -620,6 +627,7 @@ export function useTaskLifecycle({
       project: latest.current.project,
       routeProjectKey: latest.current.routeProjectKey,
       selectedWorktreeId: latest.current.selectedWorktreeId,
+      selectedWorktreePath: latest.current.selectedWorktreePath,
       archived: latest.current.archived,
     };
   }
@@ -767,6 +775,7 @@ export function useTaskLifecycle({
     const blocksActiveWorkspace = removesActiveWorktree(
       target.task.project.key,
       target.worktree.id,
+      target.worktree.path,
       currentOwner(),
     );
     busyRef.current = true;
@@ -788,7 +797,12 @@ export function useTaskLifecycle({
       void executeWorktreeRetry(target, options);
     };
     if (
-      removesActiveWorktree(target.task.project.key, target.worktree.id, currentOwner()) &&
+      removesActiveWorktree(
+        target.task.project.key,
+        target.worktree.id,
+        target.worktree.path,
+        currentOwner(),
+      ) &&
       hasDirty()
     ) {
       confirmNavigation(dispatch);

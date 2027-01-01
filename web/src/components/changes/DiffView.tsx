@@ -89,19 +89,13 @@ import {
   projectFileTarget,
   showInFilesLabels,
 } from './changeFiles';
+import { checkoutReference, Layers, Problem, previews } from './checkoutView';
 import {
   DiffOverviewScrollbar,
   type DiffSectionEntry,
   useDiffOverview,
 } from './DiffOverviewScrollbar';
-import {
-  checkoutReference,
-  Layers,
-  matchesDiffSelection,
-  Problem,
-  previews,
-  type useCheckout,
-} from './useCheckout';
+import { matchesDiffSelection, type useCheckout } from './useCheckout';
 import './changes.css';
 
 /** Loads the CodeMirror merge diff surface lazily and isolates chunk failures in ChunkErrorBoundary. */

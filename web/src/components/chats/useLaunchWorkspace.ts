@@ -10,7 +10,7 @@ import {
 } from '../../api/client';
 import type { Project, ProjectGitRefs } from '../../api/types';
 import type { LaunchPreset } from '../../state/useWorkbench';
-import { worktreeCountsQuery } from '../projects/worktreeOverview';
+import { worktreeCountsQuery } from '../projects/worktreeCounts';
 
 /** A branch returned by the daemon's Git picker. */
 type LaunchRef = ProjectGitRefs['local_branches'][number];

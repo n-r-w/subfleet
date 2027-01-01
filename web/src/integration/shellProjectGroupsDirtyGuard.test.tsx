@@ -893,8 +893,69 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
     });
   });
 
-  // Deleting a chat with opt-in removal of the currently inspected linked worktree guards dirty edits on /projects/:projectKey.
-  it('guards opt-in linked worktree deletion matching the inspected project checkout while leaving chat-only and other checkouts unguarded', async () => {
+  // Import must not interrupt edits begun while registration was pending.
+  it('keeps a dirty checkout file on its path after inline import', async () => {
+    // Arrange
+    const path = '/home/dev/work/outside';
+    const tree = {
+      project_key: workProject.key,
+      path,
+      branch: 'outside',
+      active_chat_count: 0,
+      running_count: 0,
+    };
+    const created = {
+      ...tree,
+      id: 'external',
+      ownership: 'external',
+      missing_on_disk: false,
+      chat_count: 0,
+    };
+    let imported = false;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), location.origin);
+      const shared =
+        defaultProjectGroupsShellResponse(url) ??
+        defaultMainFileResponse(url, init, { kind: 'project', id: workProject.key }, path);
+      if (shared) return shared;
+      if (url.pathname.endsWith('/tasks'))
+        return Response.json({ ...page, projects: [workProject], tasks: [], groups: [] });
+      if (url.pathname.endsWith('/summary'))
+        return Response.json({ project: workProject, registered: true });
+      if (url.pathname.endsWith('/git-refs'))
+        return Response.json({ local_branches: [], remote_branches: [] });
+      if (url.pathname.endsWith('/worktrees/import')) return pending;
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({
+          main_checkout: { path: workProject.path },
+          worktrees: imported ? [created] : [],
+          unregistered_worktrees: imported ? [] : [{ ...tree, detached: false, importable: true }],
+        });
+      return Response.json({});
+    });
+    const { router } = mountGuardedShell(
+      `/projects/${workProject.key}?worktree_path=${path}&panel=files`,
+    );
+    const button = await screen.findByRole('button', { name: 'Import' });
+    // Act
+    fireEvent.click(button);
+    const { textbox } = await openDirtyBrowserFile('keep-this-edit');
+    imported = true;
+    await act(async () => finish(Response.json(created)));
+    // Assert
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(new URLSearchParams(router.state.location.search).get('worktree_path')).toBe(path);
+    expect(queryUnsavedDialog()).toBeUndefined();
+    expect(textbox).toHaveTextContent('keep-this-edit');
+  });
+
+  // Both route forms must guard opt-in removal of the inspected linked checkout.
+  const routes = ['checkout=wt-1', 'worktree_path=/home/dev/work/wt-1'];
+  it.each(routes)('guards removal of the inspected worktree for %s', async (selector) => {
     // Arrange a registered Git project with two managed linked worktrees and one chat in each.
     const wt1Path = '/home/dev/work/wt-1';
     const wt2Path = '/home/dev/work/wt-2';
@@ -1024,7 +1085,7 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
       return Response.json({});
     });
 
-    mountGuardedShell(`/projects/${workProject.key}?checkout=wt-1&panel=files`);
+    const { client } = mountGuardedShell(`/projects/${workProject.key}?${selector}&panel=files`);
     const { stage } = await openDirtyBrowserFile('linked-worktree-unsaved-edit');
     const chatsPane = screen.getByRole('complementary', { name: 'Chats' });
 
@@ -1042,6 +1103,7 @@ describe('Project groups, destructive lifecycle actions, and dirty editor naviga
       name: 'Delete chat & worktree',
     });
     await waitFor(() => expect(deleteWithWorktreeBtn).toBeEnabled());
+    expect(client.getQueryData(['worktreeDeletePreview', workProject.key, 'wt-1'])).toBeDefined();
     fireEvent.click(deleteWithWorktreeBtn);
 
     // Assert Unsaved changes guard intercepts before either DELETE and Cancel keeps draft and worktree intact.

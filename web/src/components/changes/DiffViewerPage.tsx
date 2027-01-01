@@ -37,8 +37,9 @@ import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
 import { restrictedPathsNotice } from './changeFiles';
+import { Problem } from './checkoutView';
 import { DiffView } from './DiffView';
-import { Problem, useCheckout } from './useCheckout';
+import { useCheckout } from './useCheckout';
 
 /** Only granted destinations need the standalone file viewer. */
 const LazyInspection = lazy(() =>

@@ -1,16 +1,15 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { Button, type MenuProps, Select, Spin } from 'antd';
+import { Button, type MenuProps, Spin } from 'antd';
 import { type ReactNode, useRef } from 'react';
 import type { Worktree } from '../../api/types';
 import { useManualRead } from '../../state/readFeedback';
-import type { useProjectWorkspace } from '../../state/useProjectWorkspace';
+import { projectCheckouts, type useProjectWorkspace } from '../../state/useProjectWorkspace';
 import type { Review } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { abbreviateHomePath, formatCount } from '../../utils/format';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
-import { pickerAlign, useSearchListHeight } from '../ui/popupAlign';
 import { ReadStatus } from '../ui/ReadIssue';
 import {
   COMPACT_EDITOR_WIDTH,
@@ -24,27 +23,24 @@ import {
   WIDE_EDITOR_WIDTH,
 } from '../ui/useElementWidth';
 import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
+import { ProjectCheckoutSwitcher } from './ProjectCheckoutSwitcher';
 import ProjectSettings from './ProjectSettings';
 import { checkoutBranchLabel } from './worktreeLabels';
+import { useProjectStatus } from './worktreeOverview';
 import './project-workspace.css';
 
 /** Fixed layout metrics used to stage Tier 2 compaction before Tier 3 overflow. */
 const PROJECT_HEADER_BASE_RESERVED = 180;
-const PROJECT_SWITCHER_WIDE_WIDTH = 176;
-const PROJECT_SWITCHER_COMPACT_WIDTH = 126;
+const PROJECT_SWITCHER_WIDE_WIDTH = 220 + HEADER_ACTION_GAP;
+const PROJECT_SWITCHER_COMPACT_WIDTH = 140 + HEADER_ACTION_GAP;
 
 /** Project View labels shared across its overview and preview modes. */
 const labels = {
-  checkout: 'Checkout',
   newChat: 'New chat',
   retry: 'Retry',
   missing: 'Missing on disk',
   editorUnavailable: 'Checkout directory is missing on disk',
   folder: 'Folder',
-
-  main: 'Main',
-
-  external: 'External',
 
   activeChat: 'active chat',
   activeChats: 'active chats',
@@ -69,12 +65,10 @@ interface ProjectWorkspaceProps {
   /** Opens global group management. */ onManageGroups: () => void;
   /** Refreshes workspace summaries after mutations. */ onWorkspaceChanged: () => void;
   /** Selects a checkout, clearing any stale preview. */
-  onSelectCheckout: (id?: string) => void;
-}
-
-/** Visible role badge for non-default checkouts; ordinary managed worktrees rely on the worktree icon. */
-function checkoutRole(tree: Worktree): string | undefined {
-  return !tree.id ? labels.main : tree.ownership === 'external' ? labels.external : undefined;
+  onSelectCheckout: Review['selectProjectCheckout'];
+  /** Reconcile navigation after registering an external worktree. */ onImported: (
+    tree: Worktree,
+  ) => void;
 }
 
 /** Hosts the project overview or an inline preview without covering the Inspector. */
@@ -88,30 +82,41 @@ export default function ProjectWorkspace({
   onManageGroups,
   onWorkspaceChanged,
   onSelectCheckout,
+  onImported,
   observation,
 }: ProjectWorkspaceProps) {
-  const listHeight = useSearchListHeight();
   const closeOverflow = useRef<(() => void) | null>(null);
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
-  const { project, launch, selected, main, worktrees, summary, counts } = workspace;
+  const { project, summary, counts } = workspace;
+  const { worktreePath, worktreeId } = review.projectSelection;
+  const roster = useProjectStatus(
+    project?.key ?? '',
+    counts,
+    !!project?.is_git,
+    workspace.exposed,
+    workspace.scanWorktrees,
+    worktreePath ? `path:${worktreePath}` : worktreeId ? `id:${worktreeId}` : 'main',
+  );
+  const checkouts = projectCheckouts(project, roster.inventory, worktreePath, worktreeId);
+  const { launch, selected, checkoutCount: count, activeBase: path } = checkouts;
   const summaryRead = useManualRead(summary.refetch);
   const countsRead = useManualRead(counts.refetch);
 
   const currentBranch = observation ? observation.branch : selected?.branch;
-  const path =
-    project && !review.projectSelection.worktreePath
-      ? (selected?.path ?? (!review.checkout ? project.path : undefined))
-      : undefined;
+
+  const alternate = !!(review.checkout || review.projectSelection.worktreePath);
+  const editorPath = path ?? review.projectSelection.worktreePath;
+  const disabled =
+    !path || !!(selected && 'missing_on_disk' in selected && selected.missing_on_disk);
   const editorMenu = useHeaderEditorMenu({
-    absPath: path,
+    absPath: editorPath,
     isDir: true,
-    disabled: Boolean(selected?.missing_on_disk),
+    disabled,
     disabledReason: labels.editorUnavailable,
     onAction: () => closeOverflow.current?.(),
   });
   const activePreview = !!preview;
-  const checkouts = project ? (main ? [main, ...worktrees] : worktrees) : [];
-  const hasSwitcher = Boolean(project?.is_git && checkouts.length > 1);
+  const hasSwitcher = project?.is_git && (count > 1 || alternate);
   const editorWidth =
     headerWidth >= EDITOR_WIDE_MIN_WIDTH || headerWidth === 0
       ? WIDE_EDITOR_WIDTH
@@ -148,31 +153,12 @@ export default function ProjectWorkspace({
   if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
 
   const checkoutSwitcher = hasSwitcher && (
-    <Select
-      listHeight={listHeight}
-      popupAlign={pickerAlign}
-      className={
-        compactSwitcher
-          ? 'sf-project-checkout-switcher sf-project-checkout-switcher-compact'
-          : 'sf-project-checkout-switcher'
-      }
-      aria-label={labels.checkout}
-      size="small"
-      variant="outlined"
-      showSearch={{ optionFilterProp: 'label' }}
-      optionLabelProp="branch"
-      popupMatchSelectWidth={230}
-      value={review.checkout ?? ''}
-      options={checkouts.map((tree) => {
-        const branch = checkoutBranchLabel(tree === selected ? currentBranch : tree.branch);
-        const role = checkoutRole(tree);
-        return {
-          value: tree.id ?? '',
-          label: role ? `${branch} · ${role}` : branch,
-          branch,
-        };
-      })}
-      onChange={(id) => onSelectCheckout(id || undefined)}
+    <ProjectCheckoutSwitcher
+      workspace={{ ...checkouts, counts }}
+      compact={compactSwitcher}
+      branch={currentBranch}
+      alternate={alternate}
+      select={onSelectCheckout}
     />
   );
   // Keep the workspace root and preview child slot stable across pending, error, and loaded project states.
@@ -190,15 +176,19 @@ export default function ProjectWorkspace({
               {checkoutSwitcher}
               {!overflowKeys.has('editor') && (
                 <OpenInEditorButton
-                  absPath={path}
+                  absPath={editorPath}
                   isDir
-                  disabled={Boolean(selected?.missing_on_disk)}
+                  disabled={disabled}
                   disabledTitle={labels.editorUnavailable}
                 />
               )}
               <IconButton
                 icon={<PlusOutlined aria-hidden />}
-                label={selected?.branch ? `New chat in ${selected.branch}` : labels.newChat}
+                label={
+                  selected?.branch && !('importable' in selected)
+                    ? `New chat in ${selected.branch}`
+                    : labels.newChat
+                }
                 disabled={!launch || !onLaunch}
                 onClick={() => launch && onLaunch?.(launch)}
               />
@@ -212,16 +202,16 @@ export default function ProjectWorkspace({
               {!project.is_git
                 ? labels.folder
                 : selected &&
-                  (selected.id ? (
+                  (alternate ? (
                     <WorktreeLabel>{checkoutBranchLabel(currentBranch)}</WorktreeLabel>
                   ) : (
                     checkoutBranchLabel(currentBranch)
                   ))}
               {path && <code title={path}> · {abbreviateHomePath(path, homePath)}</code>}
-              {!!summary.data?.active_count && (
+              {!!selected && selected.active_chat_count > 0 && (
                 <span>
                   {' '}
-                  · {formatCount(summary.data.active_count, labels.activeChat, labels.activeChats)}
+                  · {formatCount(selected.active_chat_count, labels.activeChat, labels.activeChats)}
                 </span>
               )}
             </div>
@@ -231,14 +221,18 @@ export default function ProjectWorkspace({
       {preview}
       {project ? (
         <div className="sf-project-overview" hidden={activePreview} inert={activePreview}>
-          {!project.is_git && selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
+          {!project.is_git &&
+            selected &&
+            'missing_on_disk' in selected &&
+            selected.missing_on_disk && <div role="alert">{labels.missing}</div>}
           <ProjectSettings
             project={project}
             preview={activePreview}
             homePath={homePath}
-            count={checkouts.length}
-            roster={workspace.roster}
-            checkout={review.checkout}
+            count={count}
+            roster={roster}
+            checkout={review.projectSelection}
+            onImported={onImported}
             onSelectCheckout={onSelectCheckout}
             onLaunch={onLaunch}
             onManageGroups={onManageGroups}

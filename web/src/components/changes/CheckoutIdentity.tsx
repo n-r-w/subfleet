@@ -4,9 +4,10 @@ import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { ChangesRefresh } from './ChangesRefresh';
 import { RemovedCheckoutsDisclosure, type ReviewWorkspace } from './CheckoutSwitcher';
 import { restrictedPathsNotice } from './changeFiles';
+import { isNotRepository, notRepositoryLabel, Problem } from './checkoutView';
 import { GitErrorNotice } from './GitErrorNotice';
 import type { useReviewStatus } from './reviewPair';
-import { type CheckoutProps, isNotRepository, notRepositoryLabel, Problem } from './useCheckout';
+import type { CheckoutProps } from './useCheckout';
 import './checkout-switcher.css';
 
 // Review navigation labels for the root and delegated checkouts.

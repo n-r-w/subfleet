@@ -17,7 +17,8 @@ import { useReferenceActions } from '../files/ReferenceActions';
 import { ActionRow, RowDropdown, treeDepthStyle, useRowMenu } from '../ui/ActionRow';
 import { Chevron } from '../ui/Disclosure';
 import { IconButton, menuItemWithReason } from '../ui/ViewHeader';
-import { checkoutReference, Layers, matchesDiffSelection } from './useCheckout';
+import { checkoutReference, Layers } from './checkoutView';
+import { matchesDiffSelection } from './useCheckout';
 import './changes.css';
 import {
   conflictPreview,

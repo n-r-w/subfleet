@@ -23,6 +23,7 @@ import {
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
@@ -63,7 +64,6 @@ import { useWorkbench } from '../../state/useWorkbench';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
-import { InspectorCheckoutBar } from '../changes/InspectorCheckoutBar';
 import type { ReviewDraft } from '../changes/reviewPair';
 import { matchesDiffSelection, useCheckout } from '../changes/useCheckout';
 import { useCheckoutIdentity, useDetailCheckout } from '../changes/useCheckoutIdentity';
@@ -73,10 +73,10 @@ import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
-
 import { useTryCloseForegroundFind } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton } from '../find/FindTrigger';
 import { ProjectDialogs } from '../projects/ProjectDialogs';
+import { projectSettingsTab } from '../projects/projectSettingsTabs';
 import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
@@ -121,6 +121,13 @@ const CenterInspectionStage = lazy(() =>
 );
 /** The Changes inspector is not part of the default Activity entry graph. */
 const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
+/** The Chat Inspector checkout switcher loads only when a checkout-scoped tab needs it. */
+const InspectorCheckoutBar = lazy(() =>
+  import('../changes/InspectorCheckoutBar').then(({ InspectorCheckoutBar }) => ({
+    default: InspectorCheckoutBar,
+  })),
+);
+const CHECKOUT_BAR_LOAD_ERROR = 'Checkout switcher could not be loaded.';
 /** The Project View and its styles load only on a project route. */
 const ProjectWorkspace = lazy(() => import('../projects/ProjectWorkspace'));
 /** Inline recovery title when Project View cannot load. */
@@ -304,6 +311,9 @@ function WorkbenchShell({
   const projectWorkspace = useProjectWorkspace({
     projectKey,
     worktreeId,
+    worktreePath: projectPath,
+    worktreesTabExposed:
+      projectSettingsTab(true, new URLSearchParams(location.search)) === 'worktrees',
     exposed: !boardOpen && !terminalExpanded && !panels.overlay,
     purgeScopes: (matches) => fileBrowser.purgeScopes(matches),
     resetCheckout: () => route.selectProjectCheckout({}, true),
@@ -431,20 +441,40 @@ function WorkbenchShell({
   const member = selection?.kind === 'session' ? selection.sessionId : undefined;
   const pathSelection = selection?.kind === 'path' ? selection.worktreePath : undefined;
   const checkoutTarget: WorkspaceTarget | undefined = projectKey
-    ? projectPath
-      ? { kind: 'project', projectKey, worktreePath: projectPath }
-      : projectTarget
+    ? projectTarget
     : id && selection
       ? { kind: 'task', taskId: id, sessionId: member, worktreePath: pathSelection }
       : undefined;
   const filesTarget = checkoutTarget;
   const fileBrowser = useFileBrowser(filesTarget);
+  const { hasDirty } = useDirtyGuard();
+  // Import may settle after a checkout switch, inspection or edit.
+  const promotion = { projectKey, projectPath, centerStageActive, hasDirty, fileBrowser, route };
+  const latestPromotion = useRef(promotion);
+  useLayoutEffect(() => {
+    latestPromotion.current = promotion;
+  });
+  function promoteImported(created: import('../../api/types').Worktree) {
+    const current = latestPromotion.current;
+    if (
+      !created.id ||
+      current.projectKey !== created.project_key ||
+      current.projectPath !== created.path ||
+      current.centerStageActive ||
+      current.hasDirty()
+    )
+      return;
+    const project = { kind: 'project', projectKey: created.project_key } as const;
+    current.fileBrowser.rekeyScope(
+      workspaceTargetKey({ ...project, worktreePath: created.path }),
+      workspaceTargetKey({ ...project, worktreeId: created.id }),
+    );
+    current.route.selectProjectCheckout({ worktreeId: created.id }, true);
+  }
   const { root: chatRoot, activeWorkspaces, removedWorkspaces } = roster;
   const activeRow = selectedWorkspace(roster, member, pathSelection);
   const registeredBase = projectKey
-    ? projectPath
-      ? undefined
-      : (projectWorkspace.selected?.path ?? (!worktreeId ? project?.path : undefined))
+    ? projectWorkspace.activeBase
     : member
       ? (snapshot?.sessions.find((s) => s.id === member)?.physical_cwd ??
         (sessionDetail?.session.id === member ? sessionDetail.session.physical_cwd : undefined))
@@ -487,6 +517,7 @@ function WorkbenchShell({
     project: activeTaskProject,
     routeProjectKey: projectKey,
     selectedWorktreeId: worktreeId,
+    selectedWorktreePath: projectPath,
     archived: lifecycleArchived,
     projectGroupScopeKey: projectGroups.scopeKey,
     dismiss,
@@ -932,7 +963,9 @@ function WorkbenchShell({
     )
       setFocusMode('none');
   }, [focusMode, panels.desktop, route.panel, terminalKey, inspectionKind]);
-  const linkedRoot = projectKey ? !!worktreeId : snapshot?.task.worktree?.is_linked;
+  const linkedRoot = projectKey
+    ? !!(worktreeId || projectPath)
+    : snapshot?.task.worktree?.is_linked;
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
   const [reviewDrafts, setReviewDrafts] = useState(() => new Map<string, ReviewDraft>());
@@ -1470,7 +1503,7 @@ function WorkbenchShell({
                 >
                   <ProjectWorkspace
                     workspace={projectWorkspace}
-                    observation={projectPath ? undefined : observation}
+                    observation={observation}
                     review={route}
                     preview={centerStageActive ? inspection : undefined}
                     headerCovered={focusMode === 'center'}
@@ -1478,7 +1511,8 @@ function WorkbenchShell({
                     onLaunch={work.live ? work.setLaunchPreset : undefined}
                     onManageGroups={handleOpenGroupSettings}
                     onWorkspaceChanged={refreshWorkspace}
-                    onSelectCheckout={(next) => route.selectProjectCheckout({ worktreeId: next })}
+                    onSelectCheckout={route.selectProjectCheckout}
+                    onImported={promoteImported}
                   />
                 </Suspense>
               </ChunkErrorBoundary>
@@ -1603,19 +1637,25 @@ function WorkbenchShell({
         >
           {id && route.panel !== 'activity' && !unresolved && (
             <>
-              <InspectorCheckoutBar
-                root={chatRoot}
-                activeWorkspaces={activeWorkspaces}
-                removedWorkspaces={removedWorkspaces}
-                observation={observation}
-                session={member}
-                detailSession={sessionId}
-                worktreePath={pathSelection}
-                linkedRoot={linkedRoot}
-                homePath={homePath}
-                refresh={() => void roster.refetch()}
-                select={route.selectTaskCheckout}
-              />
+              {(activeWorkspaces.length > 0 || !!member || !!pathSelection) && (
+                <ChunkErrorBoundary key="checkout-bar" errorTitle={CHECKOUT_BAR_LOAD_ERROR}>
+                  <Suspense fallback={null}>
+                    <InspectorCheckoutBar
+                      root={chatRoot}
+                      activeWorkspaces={activeWorkspaces}
+                      removedWorkspaces={removedWorkspaces}
+                      observation={observation}
+                      session={member}
+                      detailSession={sessionId}
+                      worktreePath={pathSelection}
+                      linkedRoot={linkedRoot}
+                      homePath={homePath}
+                      refresh={() => void roster.refetch()}
+                      select={route.selectTaskCheckout}
+                    />
+                  </Suspense>
+                </ChunkErrorBoundary>
+              )}
               <ReadIssue query={roster} label={roster.stale ? checkoutLabels.stale : undefined} />
             </>
           )}

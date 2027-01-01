@@ -6,7 +6,7 @@ import { emptyProjectPage } from '../test/fixtures';
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { daemon, linked, repo, route } from '../test/projectWorkspace';
 import { browse, page, StubEventSource, task } from '../test/shell';
-import { chooseOption, connect } from '../test/workbench';
+import { connect } from '../test/workbench';
 
 /** Inspect the center surface, separately from sidebar names and controls. */
 const center = () => within(screen.getByRole('main'));
@@ -20,6 +20,203 @@ const gitInspector = () => screen.getByRole('button', { name: 'Changes, Files, a
 describe('Project Workspace in the Workbench', () => {
   registerMonitorShellHooks();
   beforeEach(() => localStorage.clear());
+
+  // A path remains selectable and can be registered without changing the physical checkout.
+  it('switches by path from General and promotes an inline import', async () => {
+    // Arrange
+    const base = {
+      project_key: repo.key,
+      active_chat_count: 0,
+      running_count: 0,
+      missing_on_disk: false,
+      chat_count: 0,
+    };
+    const outside = {
+      ...base,
+      path: '/tmp/other/topic',
+      branch: 'outside',
+      importable: true,
+      detached: false,
+      active_chat_count: 3,
+    };
+    const created = {
+      ...base,
+      path: outside.path,
+      branch: outside.branch,
+      active_chat_count: 3,
+      id: 'ext',
+      ownership: 'external',
+    };
+    let imported = false;
+    const calls = daemon(repo, (url) => {
+      if (url.pathname.endsWith('/worktrees/import')) {
+        imported = true;
+        return Response.json(created);
+      }
+      if (url.pathname.endsWith('/worktrees'))
+        return Response.json({
+          main_checkout: { ...base, path: repo.root_path, branch: 'main' },
+          worktrees: [
+            { ...base, ...linked, ownership: 'external' },
+            ...(imported ? [created] : []),
+          ],
+          unregistered_worktrees: [
+            ...(imported ? [] : [outside]),
+            ...['one', 'two'].map((name) => ({
+              ...base,
+              path: `/tmp/${name}`,
+              detached: true,
+              importable: false,
+            })),
+          ],
+        });
+    });
+    browse(`${route}?tab=general`, { browser: true });
+    await connect();
+    // Act
+    fireEvent.click(await center().findByRole('button', { name: 'Checkout' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Checkout' }));
+    // Assert
+    await waitFor(() => expect(menu.getByText('Main checkout')).toBeVisible());
+    expect(menu.getByText('Registered worktrees')).toBeVisible();
+    expect(menu.getByText('External')).toBeVisible();
+    expect(menu.getByText('Unregistered worktrees')).toBeVisible();
+    fireEvent.change(menu.getByRole('textbox'), { target: { value: 'other/' } });
+    expect(menu.queryByText('Detached HEAD')).toBeNull();
+    fireEvent.click(menu.getByRole('button', { name: /outside.*other\/topic/ }));
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get('worktree_path')).toBe(outside.path),
+    );
+    expect(
+      within(
+        center().getByRole('heading', { name: repo.name }).closest('header') as HTMLElement,
+      ).getByText(/3 active chats/),
+    ).toBeVisible();
+    expect(center().getByRole('button', { name: 'New chat' })).toBeEnabled();
+    expect(calls.mock.calls.some(([url]) => String(url).includes('include_status=true'))).toBe(
+      false,
+    );
+    // Act
+    fireEvent.click(center().getByRole('tab', { name: 'Worktrees' }));
+    const group = within(await center().findByRole('region', { name: 'Unregistered worktrees' }));
+    expect(group.getAllByRole('button', { name: /Copy path/ })).toHaveLength(3);
+    expect(group.queryByRole('button', { name: /Remove|Forget/ })).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: 'Import' }));
+    // Assert
+    await waitFor(() => expect(location.search).toContain('checkout=ext'));
+    expect(center().getByRole('button', { name: /outside.*External/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+  });
+
+  // Import completion must use the current route rather than the one that began registration.
+  it.each(['inspection', 'another checkout'])(
+    'does not interrupt a later %s during import',
+    async (next) => {
+      // Arrange
+      const created = {
+        ...linked,
+        project_key: repo.key,
+        ownership: 'external',
+        active_chat_count: 0,
+        running_count: 0,
+        missing_on_disk: false,
+      };
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      let imported = false;
+      daemon(repo, (url) => {
+        if (url.pathname.endsWith('/summary'))
+          return Response.json({
+            project: emptyProjectPage(repo).projects[0],
+            registered: true,
+            active_count: 7,
+          });
+        if (url.pathname.endsWith('/worktrees/import')) return pending;
+        if (url.pathname.endsWith('/worktrees'))
+          return Response.json({
+            main_checkout: { path: repo.root_path, branch: 'main' },
+            worktrees: imported ? [created] : [],
+            unregistered_worktrees: imported
+              ? []
+              : [
+                  {
+                    project_key: repo.key,
+                    path: linked.path,
+                    branch: linked.branch,
+                    active_chat_count: 0,
+                    importable: true,
+                    detached: false,
+                  },
+                ],
+          });
+      });
+      browse(`${route}?worktree_path=${linked.path}`, { browser: true });
+      const button = await center().findByRole('button', { name: 'Import' });
+      const header = within(
+        center().getByRole('heading', { name: repo.name }).closest('header') as HTMLElement,
+      );
+      expect(header.queryByText(/active chat/)).toBeNull();
+      // Act
+      fireEvent.click(button);
+      if (next === 'inspection') {
+        fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
+        await center().findByRole('region', { name: 'Diff' });
+      } else {
+        fireEvent.click(center().getByRole('button', { name: /main.*Main/ }));
+        await waitFor(() => expect(location.search).not.toContain('worktree_path'));
+      }
+      const before = location.href;
+      imported = true;
+      await act(async () => finish(Response.json(created)));
+      // Assert
+      await waitFor(() => expect(button).not.toBeInTheDocument());
+      expect(location.href).toBe(before);
+      if (next === 'inspection') {
+        expect(center().getByRole('region', { name: 'Diff' })).toBeVisible();
+        expect(header.getByRole('button', { name: 'Open in VS Code' })).not.toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+        fireEvent.click(
+          within(center().getByRole('region', { name: 'Diff' })).getByRole('button', {
+            name: 'Back',
+          }),
+        );
+        expect(await center().findByRole('button', { name: /topic.*External/ })).toHaveAttribute(
+          'aria-current',
+          'true',
+        );
+      }
+    },
+  );
+
+  // Even an empty inventory must allow leaving an unavailable alternate.
+  it('keeps main reachable from a disappeared path', async () => {
+    // Arrange
+    daemon(repo, (url) =>
+      url.pathname.endsWith('/worktrees')
+        ? Response.json({ main_checkout: { path: repo.root_path, branch: 'main' }, worktrees: [] })
+        : undefined,
+    );
+    // Act
+    browse(`${route}?worktree_path=/gone`, { browser: true });
+    // Assert
+    fireEvent.click(await center().findByRole('button', { name: 'Checkout' }));
+    expect(center().getByRole('button', { name: 'Open in VS Code' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    fireEvent.click(
+      await within(await screen.findByRole('dialog', { name: 'Checkout' })).findByRole('button', {
+        name: /main/i,
+      }),
+    );
+    await waitFor(() => expect(location.search).not.toContain('worktree_path'));
+  });
 
   // At capacity, the selected checkout stays live and overflow is disclosed in the same view.
   it('admits a selected checkout at the end of an overflowing roster', async () => {
@@ -69,6 +266,82 @@ describe('Project Workspace in the Workbench', () => {
     expect(center().getByText('Some live updates may be missed')).toBeVisible();
   });
 
+  // A path refusal rechecks membership without dropping the route.
+  it.each([403, 409, 422])(
+    'refreshes discovery after a path status refusal (%s)',
+    async (status) => {
+      // Arrange
+      let demand: MonitorDemand | undefined;
+      let reads = 0;
+      let refused = false;
+      const path = '/tmp/live';
+      const calls = daemon(repo, (url, init) => {
+        if (url.pathname.endsWith('/monitor/demand')) {
+          demand = JSON.parse(String(init?.body)) as MonitorDemand;
+          return Response.json({ revision: demand.revision }, { status: 202 });
+        }
+        if (
+          url.pathname.endsWith('/checkout-status') &&
+          url.searchParams.get('worktree_path') === path
+        ) {
+          refused = true;
+          return Response.json({ error: 'Unavailable' }, { status });
+        }
+        if (url.pathname.endsWith('/worktrees')) {
+          if (url.searchParams.get('include_status') === 'false') reads++;
+          return Response.json({
+            main_checkout: { project_key: repo.key, path: repo.root_path, branch: 'main' },
+            worktrees: [],
+            unregistered_worktrees: refused
+              ? []
+              : [
+                  {
+                    project_key: repo.key,
+                    path,
+                    branch: 'outside',
+                    importable: true,
+                    detached: false,
+                  },
+                ],
+          });
+        }
+      });
+      browse(`${route}?worktree_path=${path}`, { browser: true });
+      await center().findByRole('button', { name: 'Import' });
+      const stream = StubEventSource.instances.at(-1);
+      await act(async () => stream?.emitEvent('monitor_ready', { connection_id: 'paths' }));
+      const row = () =>
+        demand?.interests.find((item) => item.kind === 'row' && item.worktree_path === path);
+      await waitFor(
+        () =>
+          expect(demand?.interests).toContainEqual(
+            expect.objectContaining({ kind: 'row', worktree_path: path }),
+          ),
+        { timeout: 1000 },
+      );
+      expect(
+        demand?.interests.some(
+          (item) => item.kind === 'worktrees' && item.project_key === repo.key,
+        ),
+      ).toBe(true);
+      // Act
+      const before = reads;
+      await act(async () =>
+        stream?.emitEvent('monitor_update', {
+          revision: demand?.revision,
+          items: [{ key: row()?.key, state: 'ready', dirty: true }],
+        }),
+      );
+      // Assert
+      await waitFor(() => expect(reads).toBeGreaterThan(before));
+      expect(
+        calls.mock.calls.some(([url]) => String(url).includes('checkout-status?worktree_path=')),
+      ).toBe(true);
+      await waitFor(() => expect(center().queryByRole('button', { name: 'Import' })).toBeNull());
+      expect(new URLSearchParams(location.search).get('worktree_path')).toBe(path);
+    },
+  );
+
   // A scoped row refresh wins over an older full scan without refreshing roster counts.
   it('updates one visible checkout while a previous full scan is still pending', async () => {
     // Arrange the lightweight roster and hold its independent full status scan.
@@ -117,9 +390,8 @@ describe('Project Workspace in the Workbench', () => {
 
     // Act on one dirty row and then finish the older status scan.
     const rosterReads = () =>
-      fetch.mock.calls.filter(([input]) =>
-        /\/worktrees(?:\?include_status=false)?$/.test(String(input)),
-      ).length;
+      fetch.mock.calls.filter(([input]) => /\/worktrees\?include_status=false/.test(String(input)))
+        .length;
     const before = rosterReads();
     expect(before).toBe(1);
     await act(async () =>
@@ -336,11 +608,16 @@ describe('Project Workspace in the Workbench', () => {
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(overview).toBeVisible();
     expect(overview.scrollTop).toBe(90);
-    expect(center().getByRole('combobox', { name: 'Checkout' })).toBeVisible();
+    expect(center().getByRole('button', { name: 'Checkout' })).toBeVisible();
     // Act on the row in the restored Changes tab, not the previously mounted tab.
     fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
-    await center().findByRole('combobox', { name: 'Checkout' });
-    await chooseOption('Checkout', 'topic');
+    await center().findByRole('button', { name: 'Checkout' });
+    fireEvent.click(await center().findByRole('button', { name: 'Checkout' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Checkout' })).getByRole('button', {
+        name: /topic/,
+      }),
+    );
     // Assert a fresh target and no stale preview, then exercise the other scoped tabs.
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(location.search).toContain(`checkout=${linked.id}`);
@@ -376,7 +653,7 @@ describe('Project Workspace in the Workbench', () => {
       'aria-pressed',
       'true',
     );
-    expect(launch.getByRole('button', { name: /topic.*\/work\/topic/i })).toHaveAttribute(
+    expect(await launch.findByRole('button', { name: /topic.*\/work\/topic/i })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -411,9 +688,9 @@ describe('Project Workspace in the Workbench', () => {
 
     // The active Git read supersedes a stale inventory branch in the project header.
     await waitFor(() =>
-      expect(
-        center().getByRole('combobox', { name: 'Checkout' }).closest('.ant-select'),
-      ).toHaveTextContent(checkoutState.branch ?? ''),
+      expect(center().getByRole('button', { name: 'Checkout' })).toHaveTextContent(
+        checkoutState.branch ?? '',
+      ),
     );
     // Act by drafting from Changes while keeping the project checkout switcher available.
     fireEvent.click(await inspector().findByRole('button', { name: 'Create PR' }));
@@ -421,7 +698,7 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.change(await hosted.findByRole('textbox', { name: 'Title' }), {
       target: { value: 'Draft retained' },
     });
-    expect(center().getByRole('combobox', { name: 'Checkout' })).toBeVisible();
+    expect(center().getByRole('button', { name: 'Checkout' })).toBeVisible();
 
     // Act and assert: a file replaces the form, and reopening it replaces the diff.
     fireEvent.click(inspector().getByRole('button', { name: /guide\.md/ }));
@@ -815,7 +1092,12 @@ describe('Project Workspace in the Workbench', () => {
     });
     // Act
     fireEvent.click(center().getByRole('button', { name: 'Save' }));
-    await chooseOption('Checkout', 'topic');
+    fireEvent.click(await center().findByRole('button', { name: 'Checkout' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Checkout' })).getByRole('button', {
+        name: /topic/,
+      }),
+    );
     await waitFor(() => expect(location.search).toContain('checkout=w_topic'));
     await act(async () => finish(Response.json({ error: 'Name rejected' }, { status: 400 })));
     // Assert

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { availablePopupHeight } from '../ui/popupAlign';
+import { usePopupHeight } from '../ui/popupAlign';
 import { InspectorCheckoutBar } from './InspectorCheckoutBar';
 
 // The list uses the larger side, including space exceeding a typical dialog height.
@@ -11,11 +11,17 @@ it('fits checkout lists above or below the trigger as the viewport changes', () 
   try {
     // Act
     vi.stubGlobal('innerHeight', 1200);
-    const below = availablePopupHeight(trigger);
+    const ref = { current: trigger };
+    const { result, rerender } = renderHook((open: boolean) => usePopupHeight(open, ref), {
+      initialProps: false,
+    });
+    rerender(true);
+    const below = result.current;
     vi.stubGlobal('innerHeight', 600);
+    fireEvent(window, new Event('resize'));
     // Assert
     expect(below).toBe(678);
-    expect(availablePopupHeight(trigger)).toBe(464);
+    expect(result.current).toBe(464);
   } finally {
     vi.unstubAllGlobals();
   }

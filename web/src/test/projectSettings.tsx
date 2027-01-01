@@ -2,9 +2,9 @@ import { ConfigProvider } from 'antd';
 import { type ComponentProps, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import ProjectSettings from '../components/projects/ProjectSettings';
+import { useProjectRoster } from '../components/projects/worktreeOverview';
 import SettingsModal, { type SettingsTab } from '../components/settings/SettingsModal';
 import type { NotificationPreferences } from '../state/useNotifications';
-import { useProjectRoster } from '../state/useProjectWorkspace';
 import { NavigationRouter } from './NavigationRouter';
 
 /** No-op browser notification stub for tests mounting SettingsModal. */

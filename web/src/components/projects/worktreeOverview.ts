@@ -1,10 +1,17 @@
-import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { fetchCheckoutStatus } from '../../api/client';
-import { type ProjectWorktrees, type Worktree, workspaceTargetKey } from '../../api/types';
+import { ApiError, fetchCheckoutStatus } from '../../api/client';
+import type { ProjectWorktrees, Worktree } from '../../api/types';
 import { getProjectWorktrees } from '../../api/workspace';
-import { useMonitorRows } from '../../state/useLiveWorkspace';
+import { useMonitorRows, type WorktreeRowKey } from '../../state/useLiveWorkspace';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import {
+  isSelectableWorktree,
+  retainPaths,
+  type Unregistered,
+  useProjectCounts,
+  worktreeCountsQuery,
+} from './worktreeCounts';
 
 /** A result is ordered by when the observation began, not how long it took. */
 interface Observation<T> {
@@ -20,19 +27,24 @@ async function observe<T>(read: () => Promise<T>): Promise<Observation<T>> {
   return { started, data: await read() };
 }
 
-/** Reads the live checkout roster and chat counts without scanning Git. */
-export function worktreeCountsQuery(key: string | undefined) {
-  return queryOptions({
-    queryKey: ['worktreeCounts', key],
-    queryFn: ({ signal }) => getProjectWorktrees(key ?? '', false, signal),
-  });
+/** Registered and physical status may advance independently on partial discovery. */
+interface StatusScan extends Observation<ProjectWorktrees> {
+  /** Start time of the last successful unregistered scan. */ pathsStarted: number;
 }
 
 /** Scans Git on mount and on explicit refresh, independently of live count updates. */
 export function worktreeStatusQuery(key: string) {
   return queryOptions({
     queryKey: ['worktreeInitialStatus', key],
-    queryFn: ({ signal }) => observe(() => getProjectWorktrees(key, true, signal)),
+    queryFn: async ({ signal, client, queryKey }) => {
+      const scan = await observe(() => getProjectWorktrees(key, true, signal, true));
+      const previous = client.getQueryData<StatusScan>(queryKey);
+      return {
+        ...scan,
+        pathsStarted: scan.data.unregistered_error ? (previous?.pathsStarted ?? 0) : scan.started,
+        data: retainPaths(scan.data, previous?.data),
+      };
+    },
     staleTime: Infinity,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
@@ -44,63 +56,117 @@ export function worktreeStatusQuery(key: string) {
 export function worktreeOverview(
   status?: ProjectWorktrees,
   live?: ProjectWorktrees,
-  rows: Observation<Worktree>[] = [],
+  rows: (Observation<Worktree> & {
+    /** Identity requested, independent of response ID. */ key: WorktreeRowKey;
+  })[] = [],
   fullStarted = 0,
+  pathsStarted = fullStarted,
 ): ProjectWorktrees | undefined {
   const roster = live ?? status;
   if (!roster) return undefined;
-  const scans = new Map(status?.worktrees.map((tree) => [tree.id, tree]));
-  const observations = new Map(rows.map((row) => [row.data.id, row]));
-  function merge(tree: Worktree, scan?: Worktree) {
-    const row = observations.get(tree.id);
+  const scans = new Map<WorktreeRowKey, Worktree | Unregistered>();
+  if (status) {
+    scans.set('main', status.main_checkout);
+    for (const tree of status.worktrees) scans.set(rowKey(tree), tree);
+    for (const tree of status.unregistered_worktrees ?? []) scans.set(rowKey(tree), tree);
+  }
+  const observations = new Map(rows.map((row) => [row.key, row]));
+  function merge<T extends Worktree | Unregistered>(tree: T): T {
+    const key = rowKey(tree);
+    const row = observations.get(key);
+    const scan = scans.get(key);
     if (
       row &&
-      row.started > fullStarted &&
+      row.started > ('importable' in tree ? pathsStarted : fullStarted) &&
       row.data.project_key === tree.project_key &&
       row.data.path === tree.path
     ) {
       const { branch, missing_on_disk, status } = row.data;
+      if ('importable' in tree)
+        return {
+          ...tree,
+          branch,
+          status,
+          detached: !branch && !missing_on_disk,
+          importable: !!branch && !missing_on_disk,
+        };
       return { ...tree, branch, missing_on_disk, status };
     }
-    // An older full scan may describe another branch or a path the roster no longer admits.
-    return !tree.missing_on_disk && scan?.path === tree.path && scan.branch === tree.branch
+    return !('missing_on_disk' in tree && tree.missing_on_disk) &&
+      scan?.path === tree.path &&
+      scan.branch === tree.branch
       ? { ...tree, status: scan.status }
       : tree;
   }
   return {
-    main_checkout: merge(roster.main_checkout, status?.main_checkout),
-    worktrees: roster.worktrees.map((tree) => merge(tree, scans.get(tree.id))),
+    ...roster,
+    main_checkout: merge(roster.main_checkout),
+    worktrees: roster.worktrees.map(merge),
+    unregistered_worktrees: roster.unregistered_worktrees?.map(merge),
   };
+}
+
+/** Stable request identity even for rows whose responses omit the ID. */
+function rowKey(tree: Worktree | Unregistered): WorktreeRowKey {
+  return 'importable' in tree ? `path:${tree.path}` : tree.id ? `id:${tree.id}` : 'main';
 }
 
 /** Watches only roster rows represented in an exposed project view or settings panel. */
 export function useWorktreeOverview(
   projectKey: string,
   exposed: boolean,
-  full?: Observation<ProjectWorktrees>,
+  full?: StatusScan,
   live?: ProjectWorktrees,
-  selectedId?: string,
+  selected?: WorktreeRowKey,
 ) {
   const roster = live ?? full?.data;
   const rows = roster
-    ? [roster.main_checkout, ...roster.worktrees.filter(isSelectableWorktree)]
+    ? [
+        roster.main_checkout,
+        ...roster.worktrees.filter(isSelectableWorktree),
+        ...(roster.unregistered_worktrees ?? []),
+      ]
     : [];
   const client = useQueryClient();
   const visible = useWorkspaceVisible();
-  const ticks = useMonitorRows(
-    exposed ? rows.map((row) => ({ project_key: projectKey, worktree_id: row.id })) : [],
-    selectedId ? `id:${selectedId}` : 'main',
-  );
-  const requests = rows.map(({ id, path }) =>
-    queryOptions({
-      queryKey: [
-        'checkoutStatus',
-        workspaceTargetKey({ kind: 'project', projectKey, worktreeId: id }),
-        path,
-      ],
-      queryFn: ({ signal }) => observe(() => fetchCheckoutStatus(projectKey, id, true, signal)),
-    }),
-  );
+  const owners = rows.map((tree) => ({
+    project_key: projectKey,
+    ...('importable' in tree ? { worktree_path: tree.path } : { worktree_id: tree.id }),
+  }));
+  // A retained path can now be represented by its registered ID after import.
+  const alias = selected?.startsWith('path:')
+    ? roster?.worktrees.find(
+        (tree) => `path:${tree.path}` === selected && isSelectableWorktree(tree),
+      )
+    : undefined;
+  const ticks = useMonitorRows(exposed ? owners : [], alias ? rowKey(alias) : (selected ?? 'main'));
+  const requests = rows.map((tree) => {
+    const key = rowKey(tree);
+    const path = 'importable' in tree ? tree.path : undefined;
+    return queryOptions({
+      queryKey: ['checkoutStatus', projectKey, key, tree.path],
+      queryFn: async ({ signal }) => {
+        try {
+          const observation = await observe(() =>
+            fetchCheckoutStatus(
+              projectKey,
+              'importable' in tree ? undefined : tree.id,
+              true,
+              signal,
+              path,
+            ),
+          );
+          return { ...observation, key };
+        } catch (error) {
+          if (path && error instanceof ApiError && [403, 409, 422].includes(error.status))
+            void client.invalidateQueries({
+              queryKey: worktreeCountsQuery(projectKey, 'all').queryKey,
+            });
+          throw error;
+        }
+      },
+    });
+  });
   const results = useQueries({
     queries: requests.map((options) => ({ ...options, enabled: false })),
   });
@@ -118,13 +184,35 @@ export function useWorktreeOverview(
       void client.fetchQuery(request).catch(() => undefined);
     });
   }, [requests, results, ticks, exposed, visible, client]);
-  const observed = results.flatMap((result) => (result.isSuccess ? [result.data] : []));
-  return worktreeOverview(full?.data, live, observed, full?.started);
+  const observed = results.flatMap((result) => (result.data ? [result.data] : []));
+  return worktreeOverview(full?.data, live, observed, full?.started, full?.pathsStarted);
 }
 
-/** Selectable Project View checkouts exclude lingering provisioning diagnostics. */
-export function isSelectableWorktree(
-  tree: Worktree,
-): tree is Worktree & { /** Registered linked checkout ID. */ id: string } {
-  return !!tree.id && tree.cleanup_diagnostic === undefined;
+/** Combines project membership with the scans visible in project settings. */
+export function useProjectRoster(key: string, enabled: boolean, isGit: boolean, exposed: boolean) {
+  const counts = useProjectCounts(key, enabled, isGit);
+  return useProjectStatus(key, counts, isGit, exposed, enabled && exposed);
+}
+
+/** Observes exposed checkout rows and requests a full scan only for visible worktree settings. */
+export function useProjectStatus(
+  key: string,
+  counts: ReturnType<typeof useProjectCounts>,
+  isGit: boolean,
+  exposed: boolean,
+  worktreesTabExposed: boolean,
+  selected?: WorktreeRowKey,
+) {
+  const status = useQuery({
+    ...worktreeStatusQuery(key),
+    enabled: isGit && worktreesTabExposed,
+  });
+  const inventory = useWorktreeOverview(
+    key,
+    exposed && isGit,
+    isGit ? status.data : undefined,
+    counts.data,
+    selected,
+  );
+  return { counts, status, inventory };
 }

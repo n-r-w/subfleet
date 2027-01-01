@@ -27,6 +27,13 @@ const VENDOR_GROUPS = [
     name: 'vendor-router-query',
     test: /node_modules\/(react-router|@tanstack\/(react-query|query-core))\//,
   },
+  // Keep controls used only by the diff, review and settings views out of the shell vendor chunk.
+  {
+    name: 'vendor-antd-forms',
+    test: /node_modules\/(antd\/es|@rc-component)\/(segmented|checkbox|switch)\//,
+    priority: 1,
+    includeDependenciesRecursively: false,
+  },
   { name: 'vendor-antd', test: /node_modules\/(antd|@ant-design|@rc-component|@emotion|stylis)\// },
   {
     name: 'vendor-editor',

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Worktree } from '../../api/types';
-import { isSelectableWorktree, worktreeOverview } from './worktreeOverview';
+import { isSelectableWorktree } from './worktreeCounts';
+import { worktreeOverview } from './worktreeOverview';
 
 /** A verified registered checkout before any browser selections. */
 const ready: Worktree = {
@@ -13,6 +14,44 @@ const ready: Worktree = {
   running_count: 0,
   missing_on_disk: false,
 };
+
+// Physical rows must not collide with main when neither has an ID.
+it.each([undefined, 'topic'])('updates path eligibility for branch %s', (branch) => {
+  // Arrange
+  const tree = { ...ready, id: undefined, branch, detached: !!branch, importable: !branch };
+  const main_checkout = { ...ready, id: undefined, path: '/main', branch: 'main' };
+  // Act
+  const merged = worktreeOverview(
+    undefined,
+    { main_checkout, worktrees: [], unregistered_worktrees: [tree] },
+    [{ key: 'path:/linked', started: 1, data: tree }],
+  );
+  // Assert
+  expect(merged?.unregistered_worktrees?.[0]).toMatchObject({
+    detached: !branch,
+    importable: !!branch,
+  });
+  expect(merged?.main_checkout.branch).toBe('main');
+});
+
+// A failed path scan cannot roll back to an older row probe or erase the more recent probe.
+it('orders path status against its last successful scan independently of registered status', () => {
+  // Arrange
+  const tree = { ...ready, id: undefined, branch: 'scanned', importable: true, detached: false };
+  const live = {
+    main_checkout: { ...ready, id: undefined, path: '/main' },
+    worktrees: [],
+    unregistered_worktrees: [tree],
+  };
+  const scan = { ...live, unregistered_error: 'Discovery failed' };
+  const probe = { key: 'path:/linked' as const, data: { ...tree, branch: 'probed' } };
+  // Act
+  const before = worktreeOverview(scan, live, [{ ...probe, started: 1 }], 4, 2);
+  const after = worktreeOverview(scan, live, [{ ...probe, started: 3 }], 4, 2);
+  // Assert
+  expect(before?.unregistered_worktrees?.[0]?.branch).toBe('scanned');
+  expect(after?.unregistered_worktrees?.[0]?.branch).toBe('probed');
+});
 
 // Cheap inventory adds live counts and membership without a full Git rescan.
 it('merges current membership and counts with the checkout status', () => {
@@ -68,14 +107,19 @@ it('accepts a newer scoped branch, availability and status as one observation', 
 
   // Act and assert: only the observation's fields replace the roster presentation fields.
   expect(
-    worktreeOverview(delayed, live, [{ started: 2, data: scoped }], 1)?.main_checkout,
+    worktreeOverview(delayed, live, [{ key: 'main', started: 2, data: scoped }], 1)?.main_checkout,
   ).toMatchObject({ branch: 'next', missing_on_disk: true, chat_count: 7 });
   expect(
-    worktreeOverview(delayed, live, [{ started: 1, data: scoped }], 2)?.main_checkout.branch,
+    worktreeOverview(delayed, live, [{ key: 'main', started: 1, data: scoped }], 2)?.main_checkout
+      .branch,
   ).toBe('main');
   expect(
-    worktreeOverview(delayed, live, [{ started: 3, data: { ...scoped, path: '/elsewhere' } }], 2)
-      ?.main_checkout.branch,
+    worktreeOverview(
+      delayed,
+      live,
+      [{ key: 'main', started: 3, data: { ...scoped, path: '/elsewhere' } }],
+      2,
+    )?.main_checkout.branch,
   ).toBe('main');
 });
 

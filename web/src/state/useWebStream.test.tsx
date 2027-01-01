@@ -15,7 +15,8 @@ import type {
   TranscriptEntry,
   WebSessionDetail,
 } from '../api/types';
-import { worktreeCountsQuery, worktreeStatusQuery } from '../components/projects/worktreeOverview';
+import { worktreeCountsQuery } from '../components/projects/worktreeCounts';
+import { worktreeStatusQuery } from '../components/projects/worktreeOverview';
 import { detail } from '../test/fixtures';
 import { transcriptHistory } from '../test/transcript';
 import {
@@ -584,9 +585,13 @@ describe('useWebStream hook', () => {
     async (event) => {
       // Arrange status and count observers using the production API client.
       const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      let countReads = 0;
+      let countReads = 0,
+        allReads = 0;
       const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-        if (String(input).endsWith('false')) countReads++;
+        if (String(input).includes('include_status=true')) return Response.json({});
+        if (String(input).endsWith('include_unregistered=true'))
+          return Response.json({ running_count: ++allReads });
+        countReads++;
         return Response.json({ running_count: countReads });
       });
       try {
@@ -595,6 +600,7 @@ describe('useWebStream hook', () => {
             useWebStream({});
             useQuery(worktreeStatusQuery('p'));
             useQuery(worktreeCountsQuery('p'));
+            useQuery(worktreeCountsQuery('p', 'all'));
           },
           {
             wrapper: ({ children }) => (
@@ -603,18 +609,26 @@ describe('useWebStream hook', () => {
           },
         );
         await act(async () => {});
-        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenCalledTimes(3);
         fetch.mockClear();
 
         // Act by emitting a broad invalidation.
         await act(async () => FakeEventSource.instances[0]?.emitEvent(event, {}));
 
-        // Assert the only fetch was lightweight and that its value reached the cache.
-        expect(fetch).toHaveBeenCalledOnce();
-        expect(fetch.mock.calls[0]?.[0]).toBe(
-          '/api/v1/web/projects/p/worktrees?include_status=false',
+        // Assert both roster scopes refresh independently without a status scan.
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+          expect.arrayContaining([
+            '/api/v1/web/projects/p/worktrees?include_status=false',
+            '/api/v1/web/projects/p/worktrees?include_status=false&include_unregistered=true',
+          ]),
         );
-        expect(queryClient.getQueryData(['worktreeCounts', 'p'])).toEqual({ running_count: 2 });
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(queryClient.getQueryData(['worktreeCounts', 'p', 'all'])).toEqual({
+          running_count: 2,
+        });
+        expect(queryClient.getQueryData(['worktreeCounts', 'p', 'registered'])).toEqual({
+          running_count: 2,
+        });
       } finally {
         fetch.mockRestore();
       }

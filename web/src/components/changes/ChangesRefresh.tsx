@@ -2,8 +2,9 @@ import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { IconButton } from '../ui/ViewHeader';
+import { isNotRepository } from './checkoutView';
 import { reviewKind, type useReviewStatus } from './reviewPair';
-import { type CheckoutProps, isNotRepository } from './useCheckout';
+import type { CheckoutProps } from './useCheckout';
 
 /** Header feedback and labels for each independently refreshed source. */
 const labels = {
