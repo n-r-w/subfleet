@@ -258,24 +258,28 @@ export function measureSplitChunkMetrics(
   for (const chunk of merge.chunks) {
     const desc = describeDiffChunk(chunk, docA, docB);
 
-    // Combine A and B bounds for modifications so unequal deleted/added spans measure accurately.
-    let top: number;
-    let bottom: number;
-    if (desc.hasA && desc.hasB) {
-      const boundsA = measureDocRange(viewA, desc.fromA, desc.endA, offsetA);
-      const boundsB = measureDocRange(viewB, desc.fromB, desc.endB, offsetB);
-      top = Math.min(boundsA.top, boundsB.top);
-      bottom = Math.max(boundsA.bottom, boundsB.bottom);
-    } else if (desc.hasB) {
-      ({ top, bottom } = measureDocRange(viewB, desc.fromB, desc.endB, offsetB));
-    } else {
-      ({ top, bottom } = measureDocRange(viewA, desc.fromA, desc.endA, offsetA));
+    // Keep side-specific bounds for the ruler and their union for navigation.
+    const splitRanges = [];
+    if (desc.hasA) {
+      splitRanges.push({
+        kind: 'del' as const,
+        ...measureDocRange(viewA, desc.fromA, desc.endA, offsetA),
+      });
     }
+    if (desc.hasB) {
+      splitRanges.push({
+        kind: 'add' as const,
+        ...measureDocRange(viewB, desc.fromB, desc.endB, offsetB),
+      });
+    }
+    const top = Math.min(...splitRanges.map((range) => range.top));
+    const bottom = Math.max(...splitRanges.map((range) => range.bottom));
 
     metrics.push({
       kind: desc.kind,
       startLine: desc.startLine,
       endLine: desc.endLine,
+      splitRanges,
       top,
       height: Math.max(1, bottom - top),
     });

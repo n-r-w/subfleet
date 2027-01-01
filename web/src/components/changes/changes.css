@@ -703,6 +703,14 @@
   background: var(--sf-diff-ruler-del);
 }
 
+.sf-diff-ruler-mark[data-split][data-kind="add"] {
+  left: 50%;
+}
+
+.sf-diff-ruler-mark[data-split][data-kind="del"] {
+  right: 50%;
+}
+
 .sf-diff-ruler-mark[data-kind="mod"] {
   background: linear-gradient(
     90deg,

@@ -1,7 +1,7 @@
-import type { DiffChunkKind } from '../codeeditor/diffChunks';
+import type { DiffChunkKind, DiffChunkMetric } from '../codeeditor/diffChunks';
 
 /** One positioned change entry across all rendered text sections in DiffView. */
-export interface DiffOverviewMarker {
+export interface DiffOverviewMarker extends Pick<DiffChunkMetric, 'splitRanges'> {
   /** Snapshot-local identifier combining section key and chunk index. */
   id: string;
   /** Key of the displayed section owning this chunk. */
@@ -40,6 +40,8 @@ export interface RulerThumbMetrics {
 
 /** Positioned marker rectangle ready for rendering inside the overview rail. */
 export interface PositionedRulerMark {
+  /** Color of this range, independent of the navigation target's kind. */
+  kind: DiffChunkKind;
   /** Underlying diff marker metadata. */
   marker: DiffOverviewMarker;
   /** Top offset in CSS pixels within the rail track. */
@@ -189,13 +191,18 @@ export function computeRulerMarks(
 ): PositionedRulerMark[] {
   if (scrollHeight <= 0 || trackHeight <= 0 || markers.length === 0) return [];
   const scale = trackHeight / scrollHeight;
-  return markers.map((entry) => {
-    const height = Math.min(
-      trackHeight,
-      Math.max(minMarkHeightPx, Math.max(1, entry.height) * scale),
-    );
-    const maxTop = Math.max(0, trackHeight - height);
-    const top = Math.max(0, Math.min(maxTop, entry.top * scale));
-    return { marker: entry, top, height };
+  return markers.flatMap((marker) => {
+    const ranges = marker.splitRanges ?? [
+      { kind: marker.kind, top: marker.top, bottom: marker.top + marker.height },
+    ];
+    return ranges.map(({ kind, top: start, bottom }) => {
+      const height = Math.min(
+        trackHeight,
+        Math.max(minMarkHeightPx, Math.max(1, bottom - start) * scale),
+      );
+      const maxTop = Math.max(0, trackHeight - height);
+      const top = Math.max(0, Math.min(maxTop, start * scale));
+      return { marker, kind, top, height };
+    });
   });
 }

@@ -206,6 +206,7 @@ export function useDiffOverview({
           sectionKey: entry.key,
           chunkIndex,
           kind: metric.kind,
+          splitRanges: metric.splitRanges,
           top: metric.top,
           height: metric.height,
           label: formatDiffChunkLabel(metric.kind, metric.startLine, metric.endLine, entry.title),
@@ -693,12 +694,13 @@ export const DiffOverviewScrollbar = memo(function DiffOverviewScrollbar({
             style={{ top: `${(offsetTop / Math.max(1, snapshot.markerScrollHeight)) * 100}%` }}
           />
         ))}
-        {marks.map(({ marker, top, height }) => (
+        {marks.map(({ marker, kind, top, height }) => (
           <div
-            key={marker.id}
+            key={`${marker.id}:${kind}`}
             className="sf-diff-ruler-mark"
             data-testid="diff-ruler-mark"
-            data-kind={marker.kind}
+            data-kind={kind}
+            data-split={marker.splitRanges ? 'true' : undefined}
             data-marker-id={marker.id}
             data-hovered={hoveredTip?.markerId === marker.id ? 'true' : undefined}
             title={marker.label}

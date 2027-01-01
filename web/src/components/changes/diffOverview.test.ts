@@ -116,4 +116,25 @@ describe('diffOverview', () => {
     expect(midMark.top).toBeCloseTo(250, 1);
     expect(midMark.height).toBeCloseTo(20, 1);
   });
+
+  it('projects unequal split ranges independently while retaining one navigation target', () => {
+    // Arrange
+    const change: DiffOverviewMarker = {
+      ...marker('change', 100, 400),
+      kind: 'mod',
+      splitRanges: [
+        { kind: 'del', top: 100, bottom: 500 },
+        { kind: 'add', top: 100, bottom: 150 },
+      ],
+    };
+
+    // Act
+    const marks = computeRulerMarks([change], 1000, 200);
+
+    // Assert
+    expect(marks).toMatchObject([
+      { marker: change, kind: 'del', top: 20, height: 80 },
+      { marker: change, kind: 'add', top: 20, height: 10 },
+    ]);
+  });
 });
