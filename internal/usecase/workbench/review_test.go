@@ -317,10 +317,19 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 		},
 	}
 
-	owner := ReviewSelection{TaskID: target.TaskID, SessionID: target.SessionID, ProjectKey: none, WorktreeID: none}
+	owner := ReviewSelection{
+		TaskID:     target.TaskID,
+		SessionID:  target.SessionID,
+		ProjectKey: none,
+		WorktreeID: none,
+	}
 	origins.EXPECT().
 		ResolveReviewRoot(ctx, owner, mo.Some(root)).
-		Return(ReviewRoot{Path: root, ProjectKey: none, BaseRef: none}, nil).
+		Return(ReviewRoot{
+			Path:       root,
+			ProjectKey: none,
+			BaseRef:    none,
+		}, nil).
 		Times(4)
 	files.EXPECT().Diff(ctx, root, path, review.LayerLocal).Return(localDiff, nil)
 	files.EXPECT().Diff(ctx, root, path, review.LayerStaged).Return(review.Diff{
@@ -570,7 +579,11 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	}
 	bindings.EXPECT().
 		ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
-		Return(ReviewRoot{Path: info.Root, ProjectKey: mo.None[string](), BaseRef: mo.None[string]()}, nil)
+		Return(ReviewRoot{
+			Path:       info.Root,
+			ProjectKey: mo.None[string](),
+			BaseRef:    mo.None[string](),
+		}, nil)
 	bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
 	bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
 	git.EXPECT().CommittedDiff(gomock.Any(), info.Root, missing.OrEmpty(), "local.go").
@@ -594,7 +607,11 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		// Arrange the checkout and either a valid pin or a discovered default.
 		bindings.EXPECT().
 			ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
-			Return(ReviewRoot{Path: info.Root, ProjectKey: mo.None[string](), BaseRef: mo.None[string]()}, nil)
+			Return(ReviewRoot{
+				Path:       info.Root,
+				ProjectKey: mo.None[string](),
+				BaseRef:    mo.None[string](),
+			}, nil)
 		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
 		bindings.EXPECT().ResolveCheckoutBinding(gomock.Any(), info).Return(mo.Some("project"), base, nil)
 		if tc.requested.IsNone() {

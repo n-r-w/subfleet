@@ -228,7 +228,11 @@ func TestNavigationAliases(t *testing.T) {
 			// Act and assert even a current hash cannot authorize an alias write.
 			_, saveErr := files.SaveFile(
 				ctx,
-				web.SaveFileCommand{Token: loc.Token, ExpectedHash: view.ContentHash.MustGet(), Content: "bad"},
+				web.SaveFileCommand{
+					Token:        loc.Token,
+					ExpectedHash: view.ContentHash.MustGet(),
+					Content:      "bad",
+				},
 			)
 			require.ErrorIs(t, saveErr, web.ErrFileGrantInvalid)
 		}
@@ -296,8 +300,15 @@ func TestNavigationAliases(t *testing.T) {
 	require.NoError(t, os.WriteFile(nextPath, []byte(body), 0o600))
 	// Act on the previously issued external token.
 	next, err := nav.NavigateCode(ctx, web.CodeNavigationCommand{
-		Token: external, ExpectedHash: mo.None[string](), Target: web.ReviewTarget{}, Root: "", Path: "",
-		Content: mo.Some("import {value} from './next'\nvalue"), Line: 1, Character: 0, References: false,
+		Token:        external,
+		ExpectedHash: mo.None[string](),
+		Target:       web.ReviewTarget{},
+		Root:         "",
+		Path:         "",
+		Content:      mo.Some("import {value} from './next'\nvalue"),
+		Line:         1,
+		Character:    0,
+		References:   false,
 	})
 	// Assert the grant remains pinned and never upgrades on re-entry.
 	require.NoError(t, err)
@@ -318,7 +329,11 @@ func TestNavigationAliases(t *testing.T) {
 	require.NoError(t, err)
 	saved, err := files.SaveFile(
 		ctx,
-		web.SaveFileCommand{Token: writable, ExpectedHash: view.ContentHash.MustGet(), Content: "changed"},
+		web.SaveFileCommand{
+			Token:        writable,
+			ExpectedHash: view.ContentHash.MustGet(),
+			Content:      "changed",
+		},
 	)
 	// Assert it still permits replacement.
 	require.NoError(t, err)

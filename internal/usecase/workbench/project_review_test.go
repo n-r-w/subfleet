@@ -38,7 +38,11 @@ func TestProjectChangesHostUser(t *testing.T) {
 				ProjectKey: "project",
 				WorktreeID: none,
 			}
-			selected := ReviewRoot{ProjectKey: mo.Some(target.ProjectKey), Path: "/registered", BaseRef: none}
+			selected := ReviewRoot{
+				ProjectKey: mo.Some(target.ProjectKey),
+				Path:       "/registered",
+				BaseRef:    none,
+			}
 			owner := ReviewSelection{
 				TaskID:     "",
 				SessionID:  none,

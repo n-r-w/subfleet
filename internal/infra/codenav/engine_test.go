@@ -28,7 +28,10 @@ func query(t *testing.T, path, text string, line, col int, refs bool, files map[
 		if !ok {
 			return nav.Snapshot{}, fs.ErrNotExist
 		}
-		return nav.Snapshot{Path: p, Text: s}, nil
+		return nav.Snapshot{
+			Path: p,
+			Text: s,
+		}, nil
 	}).AnyTimes()
 	return nav.Query{
 		Root:       "/w",

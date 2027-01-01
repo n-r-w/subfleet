@@ -154,7 +154,10 @@ func (w *navigationWorkspace) Read(ctx context.Context, path string) (codenav.Sn
 	if err != nil {
 		return codenav.Snapshot{}, err
 	}
-	return codenav.Snapshot{Path: source.path, Text: codenav.LogicalText(string(source.data))}, nil
+	return codenav.Snapshot{
+		Path: source.path,
+		Text: codenav.LogicalText(string(source.data)),
+	}, nil
 }
 
 // Grant rechecks the target and preserves existing rights on same-file jumps.

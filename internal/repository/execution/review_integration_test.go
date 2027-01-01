@@ -134,8 +134,15 @@ func TestReviewScope(t *testing.T) {
 	require.Equal(t, mo.Some("second"), child.Branch)
 	// Act on a watch for the same delegated member outside the task base.
 	watched, err := checkouts.ResolveReviewWatch(ctx, web.MonitorInterest{
-		Key: "member", Kind: web.MonitorGit, TaskID: member.TaskID, SessionID: member.SessionID.MustGet(),
-		ProjectKey: "", WorktreeID: "", Scope: "", Path: "", Token: "",
+		Key:        "member",
+		Kind:       web.MonitorGit,
+		TaskID:     member.TaskID,
+		SessionID:  member.SessionID.MustGet(),
+		ProjectKey: "",
+		WorktreeID: "",
+		Scope:      "",
+		Path:       "",
+		Token:      "",
 	})
 	// Assert the watch observes the selected checkout, not the registered task directory.
 	require.NoError(t, err)
@@ -268,7 +275,11 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	ack, err := viewer.SaveFile(
 		ctx,
-		web.SaveFileCommand{Token: local.Token, Content: "viewer", ExpectedHash: saved.ContentHash},
+		web.SaveFileCommand{
+			Token:        local.Token,
+			Content:      "viewer",
+			ExpectedHash: saved.ContentHash,
+		},
 	)
 	require.NoError(t, err)
 	// Arrange loss of membership while the grant and content hash remain valid.
@@ -276,7 +287,9 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	// Act through both save paths after removal.
 	_, grantErr := viewer.SaveFile(ctx, web.SaveFileCommand{
-		Token: local.Token, Content: "unexpected", ExpectedHash: ack.ContentHash.MustGet(),
+		Token:        local.Token,
+		Content:      "unexpected",
+		ExpectedHash: ack.ContentHash.MustGet(),
 	})
 	_, diffErr := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
 		Target:       member,

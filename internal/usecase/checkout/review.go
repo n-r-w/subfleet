@@ -122,7 +122,12 @@ func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot,
 		if root != p.PhysicalCWD {
 			return liveRoot{}, review.ErrStale
 		}
-		return liveRoot{path: root, cwd: p.PhysicalCWD, project: mo.Some(p.ProjectKey), base: p.BaseRef}, nil
+		return liveRoot{
+			path:    root,
+			cwd:     p.PhysicalCWD,
+			project: mo.Some(p.ProjectKey),
+			base:    p.BaseRef,
+		}, nil
 	}
 	origins, index, err := s.selectOrigin(ctx, target.task, target.session)
 	if err != nil {
@@ -133,7 +138,12 @@ func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot,
 	if err != nil {
 		return liveRoot{}, err
 	}
-	return liveRoot{path: root, cwd: cwd, project: mo.None[string](), base: mo.None[string]()}, nil
+	return liveRoot{
+		path:    root,
+		cwd:     cwd,
+		project: mo.None[string](),
+		base:    mo.None[string](),
+	}, nil
 }
 
 // selectedRoot checks the caller's precondition only after live discovery.
@@ -168,7 +178,11 @@ func (s *Service) ResolveReviewRoot(
 	if err != nil {
 		return workbench.ReviewRoot{}, err
 	}
-	return workbench.ReviewRoot{Path: root.path, ProjectKey: root.project, BaseRef: root.base}, nil
+	return workbench.ReviewRoot{
+		Path:       root.path,
+		ProjectKey: root.project,
+		BaseRef:    root.base,
+	}, nil
 }
 
 // VerifyDiffRoot authorizes a conditional working-tree save.
@@ -208,7 +222,11 @@ func (s *Service) AuthorizeCheckout(
 			return gitops.AuthorizedCheckout{}, err
 		}
 	}
-	return gitops.AuthorizedCheckout{Root: root.path, ProjectKey: key, WorktreeBaseRef: base}, nil
+	return gitops.AuthorizedCheckout{
+		Root:            root.path,
+		ProjectKey:      key,
+		WorktreeBaseRef: base,
+	}, nil
 }
 
 // ResolveReviewWatch additionally requires the watched task origin to remain inside its Git root.
