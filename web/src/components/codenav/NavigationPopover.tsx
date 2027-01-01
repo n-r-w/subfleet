@@ -1,7 +1,15 @@
 import { CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Button } from 'antd';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { CodeNavigationResponse } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
@@ -106,6 +114,10 @@ export function NavigationPopover({
       window.removeEventListener('pointerdown', outside, true);
     };
   }, [view, dismiss]);
+  // Resizing needs the latest selection without measuring a filtered list again.
+  const revealSelection = useEffectEvent(() => {
+    if (selected) document.getElementById(selected)?.scrollIntoView({ block: 'nearest' });
+  });
   const displayed = result || loading;
   useLayoutEffect(() => {
     const element = panel.current;
@@ -130,9 +142,13 @@ export function NavigationPopover({
       style.top = `${layout.top}px`;
       style.transform = layout.above ? 'translateY(-100%)' : '';
     }
+    function resize() {
+      place();
+      revealSelection();
+    }
     place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
   }, [displayed, hit]);
   useLayoutEffect(() => {
     if (result) (input.current ?? panel.current)?.focus({ preventScroll: true });
@@ -140,7 +156,7 @@ export function NavigationPopover({
   useLayoutEffect(() => {
     // A changed filter can move the same indexed option to another group.
     void filter;
-    if (selected) document.getElementById(selected)?.scrollIntoView({ block: 'nearest' });
+    if (selected) revealSelection();
   }, [selected, filter]);
   if (!displayed) return null;
   const message = !result

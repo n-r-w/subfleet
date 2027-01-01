@@ -244,6 +244,15 @@ describe('CodeSourceSurface', () => {
     );
     // Act
     fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    // Arrange a resize after keyboard navigation to a later result.
+    const active = screen.getByRole('option', { selected: true });
+    const reveal = vi.fn();
+    active.scrollIntoView = reveal;
+    // Act
+    fireEvent.resize(window);
+    // Assert
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest' });
+    // Act
     fireEvent.keyDown(filter, { key: 'Enter' });
     // Assert
     expect(onJump.mock.calls[0]?.[0]).toEqual(locations[2]);
