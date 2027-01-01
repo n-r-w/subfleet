@@ -57,7 +57,7 @@ func (state nativeState) checkIdle(expectedID string) error {
 	case state.ID != expectedID:
 		return fmt.Errorf("opened Pi session %q instead of %q", state.ID, expectedID)
 	case state.File == "":
-		return errors.New("backend Pi conversation is nonpersistent: get_state reported no sessionFile")
+		return errors.New("saved Pi conversation is nonpersistent: get_state reported no sessionFile")
 	case state.Streaming || state.Pending != 0:
 		return errors.New("backend Pi conversation already has active or queued work")
 	}
