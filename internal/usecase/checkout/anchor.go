@@ -78,7 +78,8 @@ func (s *Service) ResolveTaskAnchor(
 	for _, member := range origins[1:] {
 		candidate, memberErr := s.originAnchor(ctx, member.PhysicalCWD)
 		if errors.Is(memberErr, review.ErrStale) {
-			return workbench.TaskRepoAnchor{}, memberErr
+			// Keep the diagnostic only if no later member verifies.
+			err = memberErr
 		}
 		if ctx.Err() != nil {
 			return workbench.TaskRepoAnchor{}, ctx.Err()

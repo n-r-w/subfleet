@@ -101,7 +101,7 @@ func TestMissingTaskFallback(t *testing.T) {
 	member.PhysicalCWD = "/linked/src"
 	member.SessionID = mo.Some("member")
 	origins := []workbench.ReviewOrigin{launch, member}
-	m.roots.EXPECT().Worktree(ctx, launch.PhysicalCWD).Return("", review.ErrMissingDirectory).Times(3)
+	m.roots.EXPECT().Worktree(ctx, launch.PhysicalCWD).Return("", review.ErrMissingDirectory).Times(4)
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory(p.RootPath).Return(p.RootPath, nil)
 	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil)
@@ -111,8 +111,12 @@ func TestMissingTaskFallback(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, p.RootPath, anchor.Root)
 	require.True(t, anchor.AllowMain)
-	// Arrange loss of registration, then replacement of the member repository.
-	m.repo.EXPECT().GetProject(ctx, p.Key).Return(workspace.Project{}, workspace.ErrProjectNotFound).Times(2)
+	// Arrange a stale earlier member after registration is lost.
+	stale := member
+	stale.PhysicalCWD = "/stale"
+	stale.SessionID = mo.Some("stale")
+	m.roots.EXPECT().Worktree(ctx, stale.PhysicalCWD).Return("", review.ErrStale).Times(2)
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(workspace.Project{}, workspace.ErrProjectNotFound).Times(3)
 	m.roots.EXPECT().Worktree(ctx, member.PhysicalCWD).Return("/linked", nil).Times(2)
 	info := checkoutFixture(p, "/linked", true, false)
 	m.git.EXPECT().InspectCheckout(ctx, "/linked").Return(info, nil)
@@ -123,14 +127,20 @@ func TestMissingTaskFallback(t *testing.T) {
 	m.svc.origins = source
 	source.EXPECT().
 		ReviewDirectories(ctx, "task").
-		Return([]ReviewOrigin{ReviewOrigin(launch), ReviewOrigin(member)}, nil)
+		Return([]ReviewOrigin{ReviewOrigin(launch), ReviewOrigin(stale), ReviewOrigin(member)}, nil)
 	var owner liveworkspace.ReviewOwner
 	owner.TaskID = "task"
 	root, watchErr := m.svc.ResolveWorktreeInventoryRoot(ctx, owner)
 	require.NoError(t, watchErr)
 	require.Equal(t, "/linked", root)
+	// Act after the surviving checkout changes repository.
 	_, err = m.svc.ResolveTaskAnchor(ctx, origins)
+	// Assert a foreign repository cannot anchor the task.
 	require.ErrorIs(t, err, review.ErrMissingDirectory)
+	// Act with only the stale member.
+	_, err = m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{launch, stale})
+	// Assert the stale diagnostic survives.
+	require.ErrorIs(t, err, review.ErrStale)
 }
 
 // TestLiveInventoryFailures distinguishes broken siblings from unavailable inventory and guard state.

@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -662,6 +663,32 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	}
 }
 
+// TestCheckoutRosterAnchorTimeout rejects incomplete inventory after a child Git timeout.
+func TestCheckoutRosterAnchorTimeout(t *testing.T) {
+	t.Parallel()
+	// Arrange a successful root observation followed by an independent timeout.
+	bindings := NewMockWorkspaceCheckouts(gomock.NewController(t))
+	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
+	info := workspace.UnavailableCheckout()
+	info.Root = "/root"
+	info.MissingOnDisk = false
+	info.GitCommonDir = mo.Some("/root/.git")
+	origins := []ReviewOrigin{{
+		PhysicalCWD:     info.Root,
+		GitCommonDir:    info.GitCommonDir,
+		SessionID:       mo.None[string](),
+		InitialGitError: mo.None[string](),
+	}}
+	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), info.Root).Return(info.Root, nil)
+	bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, context.DeadlineExceeded)
+	// Act with a live parent context.
+	_, err := reviewer.Checkouts(t.Context(), "task")
+	// Assert callers can distinguish timeout from an absent anchor.
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
 // TestCheckoutRoster groups live and removed members before sorted unclaimed siblings.
 func TestCheckoutRoster(t *testing.T) {
 	t.Parallel()
@@ -671,7 +698,7 @@ func TestCheckoutRoster(t *testing.T) {
 	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
 	common := mo.Some("/main/.git")
 	origins := []ReviewOrigin{}
-	for i, path := range []string{"/root", "/member", "/member", "/gone", "/guard"} {
+	for i, path := range []string{"/root", "/member", "/member/src", "/gone", "/guard", "/redirect"} {
 		origins = append(origins, ReviewOrigin{
 			PhysicalCWD:     path,
 			GitCommonDir:    common,
@@ -695,6 +722,12 @@ func TestCheckoutRoster(t *testing.T) {
 		bindings.EXPECT().ReviewWorktree(gomock.Any(), path).Return(path, nil)
 		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), path).Return(info, nil)
 	}
+	for cwd, root := range map[string]string{"/member/src": "/member", "/redirect": "/z"} {
+		info.Root = root
+		bindings.EXPECT().ReviewWorktree(gomock.Any(), cwd).Return(root, nil)
+		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), root).Return(info, nil)
+	}
+	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/z").Return(false, nil).AnyTimes()
 	bindings.EXPECT().ReviewWorktree(gomock.Any(), "/gone").Return("", review.ErrMissingDirectory)
 	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/member").Return(false, nil).AnyTimes()
 	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/guard").Return(true, nil)

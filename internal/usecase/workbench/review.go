@@ -83,6 +83,11 @@ func (s *Reviewer) Checkouts(ctx context.Context, task string) (web.TaskCheckout
 	anchor, anchorErr := s.bindings.ResolveTaskAnchor(ctx, origins)
 	common := mo.Some(anchor.GitCommonDir)
 	if anchorErr != nil {
+		// Only expected absence permits a roster limited to recorded disclosures.
+		if !errors.Is(anchorErr, checkout.ErrMissingDirectory) && !errors.Is(anchorErr, checkout.ErrNotRepository) &&
+			!errors.Is(anchorErr, workspace.ErrNoWorkingDirectory) && !errors.Is(anchorErr, checkout.ErrStale) {
+			return web.TaskCheckouts{}, anchorErr
+		}
 		common = origins[0].GitCommonDir
 	}
 	if common.IsNone() {
@@ -229,7 +234,8 @@ type reviewCheckout struct {
 
 // isSibling requires live linked metadata from the same repository but not the chat checkout.
 func (w reviewCheckout) isSibling(root, common mo.Option[string]) bool {
-	return w.inspectErr == nil && w.info.IsLinked && w.info.GitCommonDir == common && w.Root != root
+	return w.inspectErr == nil && w.info.IsLinked && w.info.GitCommonDir == common && w.Root != root &&
+		workspace.ContainsPath(w.Root.OrEmpty(), w.PhysicalCWD)
 }
 
 // reviewWorkspace observes the review root under the same authorization used by Diff.
