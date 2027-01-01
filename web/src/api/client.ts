@@ -1,3 +1,4 @@
+import { formatLineHash } from './lineHash';
 import type { components, operations } from './schema.gen';
 import {
   ApiError,
@@ -973,7 +974,7 @@ export function buildFileViewerRoute(
   baseDir?: string,
 ): string {
   const query = baseDir ? `?base=${encodeURIComponent(baseDir)}` : '';
-  const hash = lineStart ? `#L${lineStart}${lineEnd ? `-L${lineEnd}` : ''}` : '';
+  const hash = formatLineHash({ lineStart, lineEnd });
   return `/files/${encodeURIComponent(token)}${query}${hash}`;
 }
 

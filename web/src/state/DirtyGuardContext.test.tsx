@@ -4,26 +4,33 @@ import { useRef, useState } from 'react';
 import {
   createMemoryRouter,
   Link,
-  MemoryRouter,
   Outlet,
   RouterProvider,
   useLocation,
   useNavigate,
 } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { NavigationRouter } from '../test/NavigationRouter';
 import { DirtyGuardProvider, useDirtyGuard, useDirtyGuardRegistration } from './DirtyGuardContext';
+import { NavigationHistoryProvider } from './NavigationHistoryContext';
 
 /** Minimal harness exposing guard registration and a guarded navigation trigger. */
 function GuardHarness({
+  label = 'main.go',
   initialDirty,
+  isSaving,
   onSave,
   onDiscard,
   onNavigate,
+  onCancel,
 }: {
+  label?: string;
   initialDirty: boolean;
+  isSaving?: () => boolean;
   onSave: () => Promise<boolean>;
   onDiscard: () => void;
   onNavigate: () => void;
+  onCancel?: () => void;
 }) {
   const [dirty, setDirty] = useState(initialDirty);
   const dirtyRef = useRef(initialDirty);
@@ -31,6 +38,7 @@ function GuardHarness({
   useDirtyGuardRegistration(
     {
       isDirty: () => dirtyRef.current,
+      isSaving,
       save: async () => {
         const ok = await onSave();
         if (ok) {
@@ -44,12 +52,12 @@ function GuardHarness({
         dirtyRef.current = false;
         setDirty(false);
       },
-      label: 'main.go',
+      label,
     },
     dirty,
   );
   return (
-    <button type="button" onClick={() => confirmNavigation(onNavigate)}>
+    <button type="button" onClick={() => confirmNavigation(onNavigate, onCancel)}>
       Leave
     </button>
   );
@@ -59,9 +67,11 @@ function renderHarness(props: Parameters<typeof GuardHarness>[0]) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <AntApp>
-        <DirtyGuardProvider>
-          <GuardHarness {...props} />
-        </DirtyGuardProvider>
+        <NavigationRouter>
+          <DirtyGuardProvider>
+            <GuardHarness {...props} />
+          </DirtyGuardProvider>
+        </NavigationRouter>
       </AntApp>
     </ConfigProvider>,
   );
@@ -70,17 +80,22 @@ function renderHarness(props: Parameters<typeof GuardHarness>[0]) {
 /** Root layout mounting DirtyGuardProvider inside a data router. */
 function DataRouterRootLayout() {
   return (
-    <DirtyGuardProvider>
-      <Outlet />
-    </DirtyGuardProvider>
+    <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+      <DirtyGuardProvider>
+        <Outlet />
+      </DirtyGuardProvider>
+    </NavigationHistoryProvider>
   );
 }
 
 /** Dirty file route used to verify data-router blocking on Link and browser Back navigation. */
 function DirtyFilePage({
+  isSaving,
   onSave,
   onDiscard,
 }: {
+  /** Optional in-flight save predicate for deferred router-blocker tests. */
+  isSaving?: () => boolean;
   /** Save handler invoked when the guard modal chooses Save. */
   onSave: () => Promise<boolean>;
   /** Discard handler invoked when the guard modal chooses Discard. */
@@ -93,6 +108,7 @@ function DirtyFilePage({
   useDirtyGuardRegistration(
     {
       isDirty: () => dirtyRef.current,
+      isSaving,
       save: async () => {
         const ok = await onSave();
         if (ok) {
@@ -126,6 +142,30 @@ function DirtyFilePage({
 }
 
 describe('DirtyGuardContext', () => {
+  // Each endangered draft is independently readable.
+  it('lists every named draft in the confirmation', async () => {
+    // Arrange
+    const props = { initialDirty: true, onSave: vi.fn(), onDiscard: vi.fn(), onNavigate: vi.fn() };
+    render(
+      <AntApp>
+        <NavigationRouter>
+          <DirtyGuardProvider>
+            <GuardHarness {...props} />
+            <GuardHarness {...props} label="other.ts" />
+          </DirtyGuardProvider>
+        </NavigationRouter>
+      </AntApp>,
+    );
+    // Act
+    const [leave] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leave) throw Error('Missing leave action');
+    fireEvent.click(leave);
+    // Assert
+    expect((await screen.findAllByRole('listitem')).map((item) => item.textContent)).toEqual([
+      'main.go',
+      'other.ts',
+    ]);
+  });
   // Clean buffers run navigation synchronously without opening a confirmation modal.
   it('proceeds immediately without prompting when the active editor is clean', () => {
     // Arrange a clean registered editor.
@@ -247,7 +287,7 @@ describe('DirtyGuardContext', () => {
           ],
         },
       ],
-      { initialEntries: ['/start', '/files/tok1'], initialIndex: 1 },
+      { initialEntries: ['/start', '/files/tok1?panel=files'], initialIndex: 1 },
     );
 
     render(
@@ -263,6 +303,14 @@ describe('DirtyGuardContext', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/files/tok1#L42'));
     expect(screen.queryByRole('dialog')).toBeNull();
 
+    // Act & Assert: same-document POP keeps the draft alive.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe('?panel=files');
+    await act(async () => {
+      await router.navigate(1);
+    });
     // Act & Assert: browser Back (POP) to /start is blocked; Cancel keeps URL and draft intact.
     await act(async () => {
       await router.navigate(-2);
@@ -289,22 +337,266 @@ describe('DirtyGuardContext', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // DirtyGuardProvider degrades gracefully inside legacy MemoryRouter tests without a data router.
-  it('renders cleanly inside a legacy MemoryRouter without throwing', () => {
-    // Arrange & Act by mounting DirtyGuardProvider inside MemoryRouter.
+  // Two drafts share a decision, including partial save failure.
+  it.each([
+    ['Cancel', true, false],
+    ['Discard all', true, true],
+    ['Save all', true, true],
+    ['Save all', false, false],
+  ] as const)('handles %s with second save success %s', async (action, ok, leaves) => {
+    // Arrange
+    const discard = vi.fn(),
+      save = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(ok),
+      leave = vi.fn();
+    const props = { initialDirty: true, onSave: save, onDiscard: discard, onNavigate: leave };
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <AntApp>
-          <MemoryRouter initialEntries={['/']}>
+          <NavigationRouter>
             <DirtyGuardProvider>
-              <span data-testid="legacy-ok">ok</span>
+              <GuardHarness {...props} />
+              <GuardHarness {...props} />
             </DirtyGuardProvider>
-          </MemoryRouter>
+          </NavigationRouter>
+        </AntApp>
+      </ConfigProvider>,
+    );
+    // Act
+    const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leaveButton) throw Error('Missing leave action');
+    fireEvent.click(leaveButton);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(discard).toHaveBeenCalledTimes(action === 'Discard all' ? 2 : 0);
+    expect(save).toHaveBeenCalledTimes(action === 'Save all' ? 2 : 0);
+    expect(leave).toHaveBeenCalledTimes(leaves ? 1 : 0);
+  });
+  // A stale save must not proceed or reset a newer blocked departure.
+  it('keeps the newest blocker live across an earlier save', async () => {
+    // Arrange
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          element: <DataRouterRootLayout />,
+          children: [
+            {
+              path: '/files/:token',
+              element: <DirtyFilePage onSave={() => pending} onDiscard={vi.fn()} />,
+            },
+            { path: '*', element: <div /> },
+          ],
+        },
+      ],
+      { initialEntries: ['/files/a'] },
+    );
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <RouterProvider router={router} />
+        </AntApp>
+      </ConfigProvider>,
+    );
+    // Act
+    await act(async () => {
+      await router.navigate('/first');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 });
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    await act(async () => {
+      await router.navigate('/second');
+    });
+    await act(async () => finish(true));
+    // Assert
+    expect(router.state.location.pathname).toBe('/files/a');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/second'));
+  });
+
+  // Joins an in-flight save before prompting only the remaining non-saving dirty draft.
+  it('joins an in-flight save first and then prompts remaining dirty drafts', async () => {
+    // Arrange
+    let finishInFlight!: (ok: boolean) => void;
+    let inFlight = true;
+    const inFlightSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishInFlight = (ok) => {
+            inFlight = false;
+            resolve(ok);
+          };
+        }),
+    );
+    const inFlightDiscard = vi.fn();
+    const otherSave = vi.fn().mockResolvedValue(true);
+    const otherDiscard = vi.fn();
+    const leave = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <NavigationRouter>
+            <DirtyGuardProvider>
+              <GuardHarness
+                label="Settings"
+                initialDirty
+                isSaving={() => inFlight}
+                onSave={inFlightSave}
+                onDiscard={inFlightDiscard}
+                onNavigate={leave}
+                onCancel={cancel}
+              />
+              <GuardHarness
+                label="main.go"
+                initialDirty
+                onSave={otherSave}
+                onDiscard={otherDiscard}
+                onNavigate={leave}
+                onCancel={cancel}
+              />
+            </DirtyGuardProvider>
+          </NavigationRouter>
         </AntApp>
       </ConfigProvider>,
     );
 
-    // Assert child content rendered without error.
-    expect(screen.getByTestId('legacy-ok')).toHaveTextContent('ok');
+    // Act: leave while Settings is mid-save and main.go still has unsaved edits.
+    const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leaveButton) throw Error('Missing leave action');
+    fireEvent.click(leaveButton);
+
+    // Assert: no Discard modal appears while the in-flight save is pending.
+    expect(inFlightSave).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(leave).not.toHaveBeenCalled();
+
+    // Act: finish Settings save; assert only main.go is prompted and discarding proceeds.
+    await act(async () => finishInFlight(true));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Save or discard your changes to main.go before leaving?');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+    await waitFor(() => expect(leave).toHaveBeenCalledOnce());
+    expect(inFlightDiscard).not.toHaveBeenCalled();
+    expect(otherDiscard).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  // Cancels departure without prompting other drafts when an in-flight save fails.
+  it('cancels navigation when a joined in-flight save fails', async () => {
+    // Arrange
+    let finishInFlight!: (ok: boolean) => void;
+    let inFlight = true;
+    const inFlightSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishInFlight = (ok) => {
+            inFlight = false;
+            resolve(ok);
+          };
+        }),
+    );
+    const otherDiscard = vi.fn();
+    const leave = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <NavigationRouter>
+            <DirtyGuardProvider>
+              <GuardHarness
+                label="Settings"
+                initialDirty
+                isSaving={() => inFlight}
+                onSave={inFlightSave}
+                onDiscard={vi.fn()}
+                onNavigate={leave}
+                onCancel={cancel}
+              />
+              <GuardHarness
+                label="main.go"
+                initialDirty
+                onSave={vi.fn().mockResolvedValue(true)}
+                onDiscard={otherDiscard}
+                onNavigate={leave}
+                onCancel={cancel}
+              />
+            </DirtyGuardProvider>
+          </NavigationRouter>
+        </AntApp>
+      </ConfigProvider>,
+    );
+
+    // Act: trigger departure while Settings is mid-save and then fail that save.
+    const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leaveButton) throw Error('Missing leave action');
+    fireEvent.click(leaveButton);
+    await act(async () => finishInFlight(false));
+
+    // Assert: navigation cancels cleanly without prompting or discarding main.go.
+    await waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    expect(leave).not.toHaveBeenCalled();
+    expect(otherDiscard).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // A newer router transition supersedes an earlier transition waiting on an in-flight save.
+  it('hands off an in-flight save join to the newest blocked router transition', async () => {
+    // Arrange
+    let finish!: (ok: boolean) => void;
+    let inFlight = true;
+    const pending = new Promise<boolean>((resolve) => {
+      finish = (ok) => {
+        inFlight = false;
+        resolve(ok);
+      };
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          element: <DataRouterRootLayout />,
+          children: [
+            {
+              path: '/files/:token',
+              element: (
+                <DirtyFilePage
+                  isSaving={() => inFlight}
+                  onSave={() => pending}
+                  onDiscard={vi.fn()}
+                />
+              ),
+            },
+            { path: '*', element: <div /> },
+          ],
+        },
+      ],
+      { initialEntries: ['/files/a'] },
+    );
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <RouterProvider router={router} />
+        </AntApp>
+      </ConfigProvider>,
+    );
+
+    // Act: start two route departures while the save is still pending, then complete the save.
+    await act(async () => {
+      await router.navigate('/first');
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      await router.navigate('/second');
+    });
+    await act(async () => finish(true));
+
+    // Assert: only the newest destination proceeds once the in-flight save clears the draft.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/second'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

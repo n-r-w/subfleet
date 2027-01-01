@@ -206,6 +206,52 @@ func TestMarkdownGrants(t *testing.T) {
 	require.Equal(t, mo.Some(4), view.FileLinks[1].LineEnd)
 }
 
+// TestMarkdownSelfLinks preserves each opening scope across local jumps.
+func TestMarkdownSelfLinks(t *testing.T) {
+	t.Parallel()
+	// Arrange the same document opened through both browser scopes.
+	ctrl := gomock.NewController(t)
+	reader := NewMockHostFileReader(ctrl)
+	resolver := NewMockBrowserPathResolver(ctrl)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
+	const path, rel = "/repo/doc.md", "doc.md"
+	const source = "[self](doc.md) [lines](./doc.md#L2-L4) [other](other.md)"
+	target := web.FileBrowserTarget{
+		Kind:       web.TargetKindProject,
+		ProjectKey: "p",
+		TaskID:     "",
+		WorktreeID: mo.None[string](),
+	}
+	resolver.EXPECT().ResolveProjectFile(t.Context(), gomock.Any(), rel).Return(ResolvedProjectFile{
+		Root: "/repo",
+		Path: path,
+	}, nil)
+	resolver.EXPECT().ResolveHostFile(t.Context(), gomock.Any(), path).Return(path, nil)
+	reader.EXPECT().IsDenied(path).Return(false).AnyTimes()
+	reader.EXPECT().IsDenied("/repo/other.md").Return(false).Times(2)
+	for _, req := range []web.OpenBrowserFileRequest{
+		{Target: target, Scope: web.OpenFileProject, Path: rel},
+		{Target: target, Scope: web.OpenFileHost, Path: path},
+	} {
+		reader.EXPECT().Open(t.Context(), path).Return(HostFile{
+			Path:    path,
+			Size:    int64(len(source)),
+			Content: seekable(source),
+		}, nil)
+		// Act by opening the document and resolving its links.
+		view, err := svc.OpenBrowserFile(t.Context(), req)
+		// Assert only the distinct document receives another grant.
+		require.NoError(t, err)
+		require.Len(t, view.FileLinks, 3)
+		require.Equal(t, view.Token, view.FileLinks[0].Token)
+		require.Equal(t, view.Token, view.FileLinks[1].Token)
+		require.Equal(t, mo.Some(2), view.FileLinks[1].LineStart)
+		require.Equal(t, mo.Some(4), view.FileLinks[1].LineEnd)
+		require.NotEmpty(t, view.FileLinks[2].Token)
+		require.NotEqual(t, view.Token, view.FileLinks[2].Token)
+	}
+}
+
 // TestMarkdownGrantLimit bounds issuance, not just the number returned.
 func TestMarkdownGrantLimit(t *testing.T) {
 	t.Parallel()

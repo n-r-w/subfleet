@@ -1,7 +1,7 @@
 import { type DragEventHandler, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { taskDestination } from '../../state/useReview';
 import { taskCardTitle } from '../../utils/format';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
@@ -36,9 +36,9 @@ export function BoardCard({
   onDragEnd,
   onSelect,
 }: BoardCardProps) {
-  const { search } = useLocation();
-  const navigate = useNavigate();
-  const { confirmNavigation, hasDirty } = useDirtyGuard();
+  const { pathname, search } = useLocation();
+  const history = useNavigationHistory();
+  const dest = taskDestination(task.id, search);
   const [pickerOpen, setPickerOpen] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const stage = task.work_stage;
@@ -67,7 +67,8 @@ export function BoardCard({
       <div className="sf-board-card-meta">
         <Link
           className="sf-board-card-link"
-          to={taskDestination(task.id, search)}
+          to={dest}
+          state={history.buildPushState()}
           draggable={false}
           aria-label={outcome ? `${title} ${outcome}` : title}
           onClick={(event) => {
@@ -79,15 +80,10 @@ export function BoardCard({
               !event.altKey &&
               !event.shiftKey
             ) {
-              if (hasDirty()) {
+              if (dest === pathname + search) {
                 event.preventDefault();
-                confirmNavigation(() => {
-                  onSelect();
-                  void navigate(taskDestination(task.id, search));
-                });
-                return;
+                onSelect();
               }
-              onSelect();
             }
           }}
         >

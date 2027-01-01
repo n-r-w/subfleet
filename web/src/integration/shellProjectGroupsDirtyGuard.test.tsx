@@ -9,6 +9,7 @@ import type { WebFileResponse } from '../api/types';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { DirtyGuardProvider } from '../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../state/NavigationHistoryContext';
 import { PROJECT_GROUPS_STORAGE_KEY } from '../state/useProjectGroups';
 import { base, inspect, openFile } from '../test/fileBrowser';
 import { registerMonitorShellHooks } from '../test/monitorShell';
@@ -28,9 +29,11 @@ function mountGuardedShell(initialPath: string) {
     [
       {
         element: (
-          <DirtyGuardProvider>
-            <Outlet />
-          </DirtyGuardProvider>
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              <Outlet />
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
         ),
         children: [
           { path: '/', element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} /> },

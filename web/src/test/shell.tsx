@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
-import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router';
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { vi } from 'vitest';
 import { FindShortcutProvider } from '../components/find/FindShortcutContext';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
+import { DirtyGuardProvider } from '../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../state/NavigationHistoryContext';
 
 export { ALPHA_PROJECT, detail, PRIOR_DAY_ISO, page, task } from './fixtures';
 
@@ -98,35 +100,34 @@ export function browse(
     client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } }),
   } = {},
 ) {
-  const Router = browser ? BrowserRouter : MemoryRouter;
   if (browser) window.history.replaceState(null, '', path);
+  const element = (
+    <NavigationHistoryProvider storage={null} getBrowserBounds={browser ? undefined : () => ({})}>
+      <DirtyGuardProvider>
+        <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />
+      </DirtyGuardProvider>
+    </NavigationHistoryProvider>
+  );
+  const routes = [
+    '/projects/:projectKey',
+    '/sessions/:sessionId',
+    '/:section?/:taskId?/sessions?/:sessionId?',
+  ].map((path) => ({ path, element }));
+  const router = browser
+    ? createBrowserRouter(routes)
+    : createMemoryRouter(routes, { initialEntries: [path] });
   const view = render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <FeedbackProvider>
           <FindShortcutProvider>
             <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-              <Router initialEntries={[path]}>
-                <Routes>
-                  <Route
-                    path="/projects/:projectKey"
-                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                  />
-                  <Route
-                    path="/sessions/:sessionId"
-                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                  />
-                  <Route
-                    path="/:section?/:taskId?/sessions?/:sessionId?"
-                    element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                  />
-                </Routes>
-              </Router>
+              <RouterProvider router={router} />
             </VirtuosoMockContext.Provider>
           </FindShortcutProvider>
         </FeedbackProvider>
       </ConfigProvider>
     </QueryClientProvider>,
   );
-  return { ...view, client };
+  return { ...view, client, router };
 }

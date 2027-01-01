@@ -1,14 +1,17 @@
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { DiffOptions } from '../api/client';
-import { workbenchDiffSelection } from './diffRoute';
-import type { FileRequest, FileTarget } from './sourceFiles';
-
-/** URL keys owned by a single-file diff. */
-const diffParams = ['diff', 'root', 'layer', 'base', 'commit'];
-
-/** Transcript-link selector and source row parameters. */
-const fileParams = ['file', 'source', 'item', 'slot', 'arg'];
+import { formatLineHash } from '../api/lineHash';
+import type { ReviewSelection } from '../components/changes/reviewPair';
+import type { CodeLocation } from '../components/codenav/types';
+import { useNavigationHistory } from './NavigationHistoryContext';
+import {
+  buildWorkbenchSearch,
+  parseWorkbenchInspection,
+  type WorkbenchInspection,
+} from './navigationHistory';
+import type { EntryPosition } from './navigationPositions';
+import type { FileLinkTarget, FileRequest } from './sourceFiles';
 
 // Generic return target when a response cannot identify the original checkout.
 const unknownRootLabel = 'chat checkout';
@@ -85,11 +88,11 @@ export function taskDestination(id: string, search: string) {
   return panel && panel !== 'activity' ? `${taskPath(id)}?panel=${panel}` : taskPath(id);
 }
 
-// Only semantic opens push. The depth records how far back the original
-// task is, so dismissing a nested review never traps Back at a direct URL.
+/** Route-backed workspace preferences and chronological inspection actions. */
 export function useReview(task?: string, session?: string, project?: ProjectRoute) {
   const location = useLocation();
   const navigate = useNavigate();
+  const history = useNavigationHistory();
   const projectKey = project?.projectKey;
   const projectGit = project?.isGit;
   return useMemo(
@@ -97,6 +100,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
       createReviewRoute(
         location,
         navigate,
+        history,
         task,
         session,
         projectKey === undefined
@@ -106,7 +110,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
               isGit: projectGit === true,
             },
       ),
-    [location, navigate, task, session, projectKey, projectGit],
+    [location, navigate, history, task, session, projectKey, projectGit],
   );
 }
 
@@ -114,6 +118,7 @@ export function useReview(task?: string, session?: string, project?: ProjectRout
 function createReviewRoute(
   location: ReturnType<typeof useLocation>,
   navigate: ReturnType<typeof useNavigate>,
+  history: ReturnType<typeof useNavigationHistory>,
   task?: string,
   session?: string,
   project?: ProjectRoute,
@@ -133,42 +138,29 @@ function createReviewRoute(
     if (checkout) params.set('checkout', checkout);
     return params;
   };
-  const depth: number = location.state?.reviewDepth ?? 0;
-  const fileDepth: number = location.state?.fileDepth ?? 0;
-  const path = query.get('diff');
-  const files = project ? [] : query.getAll('file');
-  const diffBase = query.get('base') || undefined;
-  const diffCommit = query.get('commit') || undefined;
-  const diffSelection = workbenchDiffSelection(
-    query.get('root'),
-    path,
-    query.get('layer'),
-    diffBase,
-    diffCommit,
-  );
+  const inspection = parseWorkbenchInspection(location);
+  const files = inspection?.kind === 'link' ? inspection.files : [];
+  const diffSelection = inspection?.kind === 'diff' ? inspection.selection : undefined;
+  const anchors = () => history.getLiveWorkbenchAnchors(task ? taskPath(task) : undefined);
+  const { pathname, search } = location;
   function visit(
     pathname: string,
-    params: URLSearchParams,
+    params: URLSearchParams | string,
     replace = false,
-    // A cold session URL has no parent entry to pop back to.
-    level = replace ? depth : depth ? depth + 1 : 0,
-    fileLevel = 0,
+    run?: () => void,
   ) {
-    void navigate(
-      { pathname, search: params.toString() },
-      { replace, state: { reviewDepth: level, fileDepth: fileLevel } },
-    );
+    const state = replace ? history.buildSemanticReplaceState() : history.buildPushState();
+    if (run)
+      history.stageCommand({
+        action: replace ? 'REPLACE' : 'PUSH',
+        targetVisitId: state.nav.visitId,
+        run,
+      });
+    void navigate({ pathname, search: params.toString() }, { state, replace });
   }
-  function select(target: string) {
-    if (session === target && !path) return;
-    // A replaced inspection is reachable through browser history, not as the subagent's parent.
-    const hasParent = depth > 0 || (!session && !path && !files.length);
-    visit(
-      `${task ? base : ''}/sessions/${encodeURIComponent(target)}`,
-      inspector(),
-      false,
-      hasParent ? depth + 1 : 0,
-    );
+  function select(target: string, run?: () => void) {
+    if (session === target && !inspection) return;
+    visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, inspector(), false, run);
   }
   function tab(next: InspectorTab) {
     const persisted = next === 'activity' ? undefined : next;
@@ -181,104 +173,164 @@ function createReviewRoute(
       { pathname: location.pathname, search: params.toString(), hash: location.hash },
       {
         replace: true,
-        state: location.state,
+        state: history.buildPreferenceReplaceState(location),
       },
     );
   }
   function selectWorktree(target?: string) {
-    if (!session && !path && panel === 'changes' && worktree === target) return;
+    if (!session && !inspection && panel === 'changes' && worktree === target) return;
     const params = new URLSearchParams({ panel: 'changes' });
     if (target) params.set('worktree', target);
-    visit(base, params, false, 0);
+    visit(base, params);
   }
   function selectCheckout(id?: string, replace = false) {
     if (!project || id === checkout) return;
     const params = inspector();
     if (id) params.set('checkout', id);
     else params.delete('checkout');
-    visit(base, params, replace, 0);
+    visit(base, params, replace);
   }
-  function diff(directory: string, file: string, scope?: DiffOptions) {
-    const params = inspector();
-    params.set('root', directory);
-    params.set('diff', file);
-    if (scope?.layer && scope.layer !== 'local') params.set('layer', scope.layer);
-    if (scope?.base) params.set('base', scope.base);
-    if (scope?.commit) params.set('commit', scope.commit);
-    visit(location.pathname, params, !!path || files.length > 0);
+  function diff(root: string, path: string, scope?: DiffOptions, run?: () => void) {
+    visit(
+      pathname,
+      buildWorkbenchSearch(search, {
+        kind: 'diff',
+        selection: { root, path, ...scope, layer: scope?.layer ?? 'local' },
+      }),
+      false,
+      run,
+    );
   }
-  function openFile(request: FileRequest) {
-    const params = new URLSearchParams(query);
-    const source = request.sourceRef;
-    for (const key of [...fileParams, ...diffParams]) params.delete(key);
-    params.set('source', String(source.cursor));
-    params.set('file', source.rawTarget);
-    if (source.kind === 'task') params.set('item', source.item);
-    else if (source.slot !== 0) params.set('slot', String(source.slot));
-    if (source.argKey !== undefined) params.set('arg', source.argKey);
-    const replace = !!path || files.length > 0;
-    visit(location.pathname, params, replace, undefined, replace ? 0 : 1);
+  function openBrowserFile(
+    scope: 'project' | 'host',
+    path: string,
+    options?: {
+      /** Optional destination inspector. */ panel?: 'files';
+      /** Apply tree changes only upon arrival. */ onCommit?: () => void;
+    },
+  ) {
+    const params = new URLSearchParams(
+      buildWorkbenchSearch(search, { kind: 'browser', scope, path }),
+    );
+    if (options?.panel) params.set('panel', options.panel);
+    visit(pathname, params, false, options?.onCommit);
   }
-  function nestedFile(target: FileTarget) {
-    if (!target.rawTarget || files.at(-1) === target.rawTarget) return;
-    const params = new URLSearchParams(query);
-    params.append('file', target.rawTarget);
-    visit(location.pathname, params, false, undefined, fileDepth + 1);
+  function openFile({ sourceRef: s }: FileRequest, run?: () => void) {
+    visit(
+      pathname,
+      buildWorkbenchSearch(search, {
+        kind: 'link',
+        source: String(s.cursor),
+        item: s.kind === 'task' ? s.item : undefined,
+        slot: s.kind === 'session' && s.slot ? String(s.slot) : undefined,
+        arg: s.argKey,
+        files: [s.rawTarget],
+      }),
+      false,
+      run,
+    );
   }
-  function close() {
-    if (depth) void navigate(-depth);
-    else visit(base, inspector(), true, 0);
-  }
-  function back() {
-    if (!files.length) return close();
-    if (files.length === 1) return closeFiles();
-    if (fileDepth) {
-      void navigate(-1);
+  function nestedFile({ sameDocument, rawTarget, token, lineStart, lineEnd }: FileLinkTarget) {
+    if (!sameDocument && inspection?.kind === 'link' && rawTarget) {
+      visit(
+        pathname,
+        buildWorkbenchSearch(search, { ...inspection, files: [...files, rawTarget] }),
+      );
       return;
     }
-    const params = new URLSearchParams(query);
-    params.delete('file');
-    for (const file of files.slice(0, -1)) params.append('file', file);
-    visit(location.pathname, params, true);
+    const hash = formatLineHash({ lineStart, lineEnd });
+    const state = history.buildPushState(
+      lineStart ? { kind: 'lines', lineStart, lineEnd } : undefined,
+    );
+    void navigate(
+      {
+        pathname,
+        search: sameDocument
+          ? search
+          : buildWorkbenchSearch(search, { kind: 'grant', token, lineStart, lineEnd }),
+        hash,
+      },
+      { state },
+    );
   }
-  function closeFiles() {
-    // A cold URL can supply files that were never pushed into this tab's history.
-    if (fileDepth && fileDepth >= files.length) void navigate(-fileDepth);
-    else visit(location.pathname, inspector(), true);
+  function jumpSymbol(destination: CodeLocation, snapshot: EntryPosition) {
+    const state = history.stageSymbolJump(destination, snapshot);
+    void navigate(
+      {
+        pathname,
+        search: destination.same_file
+          ? search
+          : buildWorkbenchSearch(search, { kind: 'grant', token: destination.token }),
+      },
+      { state },
+    );
   }
-  function closeDiff(nextPanel?: 'files') {
-    const params = new URLSearchParams(query);
-    for (const key of diffParams) params.delete(key);
-    if (nextPanel) params.set('panel', nextPanel);
-    visit(location.pathname, params, true);
+  function hosted(pair: ReviewSelection): WorkbenchInspection {
+    return {
+      kind: 'hosted',
+      root: pair.root,
+      remote: pair.remote,
+      sourceBranch: pair.source_branch,
+      targetBranch: pair.target_branch,
+    };
   }
-  function clearInspection() {
-    if (!path && !files.length) return;
-    visit(location.pathname, inspector());
+  function openHostedReview(pair: ReviewSelection) {
+    visit(pathname, buildWorkbenchSearch(search, hosted(pair)));
+  }
+  function updateHostedPair(pair: ReviewSelection) {
+    void navigate(
+      { pathname, search: buildWorkbenchSearch(search, hosted(pair)) },
+      { replace: true, state: history.buildPreferenceReplaceState(location) },
+    );
+  }
+  function replaceToBase() {
+    visit(base, inspector(), true);
+  }
+  function back() {
+    if (anchors().canStepBack) void navigate(-1);
+    else if (inspection?.kind === 'link' && files.length > 1)
+      visit(
+        pathname,
+        buildWorkbenchSearch(search, { ...inspection, files: files.slice(0, -1) }),
+        true,
+      );
+    else if (inspection) visit(pathname, inspector(), true);
+    else if (session) replaceToBase();
+  }
+  function closeToRoot() {
+    const { rootClosePopOffset, canStepBack } = anchors();
+    if (rootClosePopOffset !== null) void navigate(-rootClosePopOffset);
+    else visit(base, inspector(), !canStepBack);
+  }
+  function closeInspection(run?: () => void) {
+    const { basePopOffset, canStepBack } = anchors();
+    if (basePopOffset === null) return visit(pathname, inspector(), !canStepBack, run);
+    const { entries, cursor } = history.trail;
+    const targetVisitId = entries[cursor - basePopOffset]?.visitId;
+    if (run && targetVisitId) history.stageCommand({ targetVisitId, action: 'POP', run });
+    void navigate(-basePopOffset);
   }
   return {
+    inspection,
     panel,
     worktree,
     checkout,
     selectCheckout,
-    inTask: location.pathname.startsWith('/tasks/'),
-    path,
     diffSelection,
-    diffBase,
-    diffCommit,
+    diffBase: diffSelection?.base,
     select,
     selectWorktree,
     tab,
     diff,
-    closeDiff,
-    clearInspection,
     back,
-    close,
-    files,
+    closeToRoot,
+    closeInspection,
     openFile,
+    openBrowserFile,
     nestedFile,
-    closeFiles,
-    query,
+    jumpSymbol,
+    openHostedReview,
+    updateHostedPair,
   };
 }
 

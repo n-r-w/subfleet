@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { WebMemorySearchHit } from '../../api/types';
 import { memoryStatusOptions } from '../../state/memoryQueries';
 import { retryRead } from '../../state/readFeedback';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import GlobalSearchOverlay from './GlobalSearchOverlay';
 
@@ -40,7 +40,7 @@ it('widens an empty query scope and turns off Exact without modifying what was t
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay
               taskId="orch-1"
@@ -51,7 +51,7 @@ it('widens an empty query scope and turns off Exact without modifying what was t
               onSelect={vi.fn()}
             />
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -142,13 +142,13 @@ it('renders exact UTF-16 spans, copies alongside the date, and exposes diagnosti
     fetch.mockClear();
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <App>
               <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={diagnostics} onSelect={onHit} />
             </App>
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -239,11 +239,11 @@ it('shows delayed searching feedback while waiting and keeps prior results visib
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay onClose={vi.fn()} onDiagnostics={vi.fn()} onSelect={onSelect} />
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     const query = screen.getByRole('textbox', { name: 'Search query' });
@@ -362,7 +362,7 @@ it('selects and switches projects inside Search from no-chat state while omittin
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay
               projects={[
@@ -380,7 +380,7 @@ it('selects and switches projects inside Search from no-chat state while omittin
               onSelect={vi.fn()}
             />
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
     // Assert All projects is active initially, Current chat is disabled, Project is available, and picker is hidden.
@@ -461,7 +461,7 @@ it('supports multi-select content chips, Last 24h period, and Search all content
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay
               taskId="orch-1"
@@ -472,7 +472,7 @@ it('supports multi-select content chips, Last 24h period, and Search all content
               onSelect={vi.fn()}
             />
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
 
@@ -560,7 +560,7 @@ it('preserves current project label, honors live exclusion updates, and retries 
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: retryRead } } })}
       >
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <GlobalSearchOverlay
               taskId="orch-1"
@@ -571,7 +571,7 @@ it('preserves current project label, honors live exclusion updates, and retries 
               onSelect={vi.fn()}
             />
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>,
     );
 
@@ -638,7 +638,7 @@ it('defaults global search to active Groups scope, preserves Project menu defaul
       initialProject?: { key: string; name: string },
     ) => (
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <NavigationRouter>
           <ConfigProvider theme={{ token: { motion: false } }}>
             <App>
               <GlobalSearchOverlay
@@ -654,7 +654,7 @@ it('defaults global search to active Groups scope, preserves Project menu defaul
               />
             </App>
           </ConfigProvider>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>
     );
 

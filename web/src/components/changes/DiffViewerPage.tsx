@@ -1,7 +1,10 @@
 import { CloseOutlined, MenuOutlined } from '@ant-design/icons';
+import { useQueryClient } from '@tanstack/react-query';
 import { Input } from 'antd';
 import {
   type ComponentProps,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -9,26 +12,40 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DiffOptions } from '../../api/client';
+import { formatLineHash } from '../../api/lineHash';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import {
   buildDiffRoute,
   type DiffSelection,
   diffViewKey,
   parseDiffSelection,
+  parseStandaloneDiffGrant,
 } from '../../state/diffRoute';
+import { retireRemovedGrant } from '../../state/fileQueries';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { navigationDocumentKey } from '../../state/navigationHistory';
+import type { EntryPosition } from '../../state/navigationPositions';
 import { ThemeModeContext } from '../../state/theme';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useWebStream } from '../../state/useWebStream';
+import type { CodeLocation } from '../codenav/types';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
-import { IconButton } from '../ui/ViewHeader';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
 import { restrictedPathsNotice } from './changeFiles';
 import { DiffView } from './DiffView';
 import { Problem, useCheckout } from './useCheckout';
+
+/** Only granted destinations need the standalone file viewer. */
+const LazyInspection = lazy(() =>
+  import('../fileviewer/FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
+);
+/** Heading while the granted file viewer loads. */
+const navigationFileTitle = 'File viewer';
 
 /** Below this viewport width Changes opens as an overlay rather than a dock. */
 const narrowWidth = 920;
@@ -44,6 +61,8 @@ const changesLabels = {
 export function DiffViewerPage() {
   const { taskId, projectKey } = useParams();
   const [params] = useSearchParams();
+  const { hash } = useLocation();
+  const grant = parseStandaloneDiffGrant(params, hash);
   const selection = parseDiffSelection(params);
   const target: WorkspaceTarget | undefined = taskId
     ? { kind: 'task', taskId, sessionId: params.get('worktree') || undefined }
@@ -56,16 +75,33 @@ export function DiffViewerPage() {
         <Problem error={Error('Invalid diff link. Open the comparison again from Changes.')} />
       </main>
     );
-  return <MonitoredDiff key={workspaceTargetKey(target)} selection={selection} target={target} />;
+  return (
+    <MonitoredDiff
+      grant={grant}
+      key={workspaceTargetKey(target)}
+      selection={selection}
+      target={target}
+    />
+  );
 }
 
 /** Subscribes only to monitoring for this standalone comparison. */
 function MonitoredDiff(props: ComponentProps<typeof StandaloneDiff>) {
   const monitor = useLiveWorkspace();
-  useWebStream({ monitor, monitorOnly: true });
+  const client = useQueryClient();
+  const [revoked, setRevoked] = useState<string>();
+  useWebStream({
+    monitor,
+    monitorOnly: true,
+    onGrantInvalid: setRevoked,
+    onMonitorRemoved: (items) => {
+      if (!props.grant) return;
+      retireRemovedGrant(client, props.grant.token, items, setRevoked);
+    },
+  });
   return (
     <LiveWorkspaceProvider.Provider value={monitor}>
-      <StandaloneDiff {...props} />
+      <StandaloneDiff {...props} revokedToken={revoked} />
     </LiveWorkspaceProvider.Provider>
   );
 }
@@ -74,18 +110,56 @@ function MonitoredDiff(props: ComponentProps<typeof StandaloneDiff>) {
 function StandaloneDiff({
   selection,
   target,
+  grant,
+  revokedToken,
 }: {
+  /** Active drill destination. */ grant?: ReturnType<typeof parseStandaloneDiffGrant>;
+  /** Stream-confirmed grant loss. */ revokedToken?: string;
   /** Comparison from the standalone locator. */ selection: DiffSelection;
   /** Task or project checkout to revalidate. */ target: WorkspaceTarget;
 }) {
   const theme = useContext(ThemeModeContext);
   const navigate = useNavigate();
-  const { confirmNavigation } = useDirtyGuard();
+  const history = useNavigationHistory();
+  const location = useLocation();
+  const anchors = history.getLiveStandaloneDiffAnchors();
+  const back = useCallback(() => {
+    const live = history.getLiveStandaloneDiffAnchors();
+    if (live.coldGrantStrip)
+      void navigate(buildDiffRoute(target, selection), {
+        replace: true,
+        state: history.buildSemanticReplaceState(),
+      });
+    else if (live.canBack) void navigate(-1);
+  }, [history, navigate, target, selection]);
+  const onBack = anchors.canBack ? back : undefined;
+  const onClose =
+    anchors.closePopOffset !== null || anchors.coldGrantClose
+      ? () => {
+          const live = history.getLiveStandaloneDiffAnchors();
+          if (live.closePopOffset !== null) void navigate(-live.closePopOffset);
+          else if (live.coldGrantClose)
+            void navigate(buildDiffRoute(target, selection), { state: history.buildPushState() });
+        }
+      : undefined;
+  const onJump = (destination: CodeLocation, snapshot: EntryPosition) => {
+    const same = destination.same_file || destination.token === grant?.token;
+    const dest = same
+      ? location.pathname + location.search
+      : buildDiffRoute(target, selection, { token: destination.token });
+    const state = history.stageSymbolJump(destination, snapshot);
+    void navigate(dest, { state });
+  };
   const { base, commit, root, uncommitted, baseDir } = selection;
   const checkout = useCheckout(target, undefined, true, 0, { base, commit });
   const [search, setSearch] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
   const [collapsed, setCollapsed] = useState(narrow);
+  const previousVisit = useRef(history.visitId);
+  useLayoutEffect(() => {
+    if (narrow && previousVisit.current !== history.visitId) setCollapsed(true);
+    previousVisit.current = history.visitId;
+  }, [history.visitId, narrow]);
   const toggle = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const overlayInvokerRef = useRef<HTMLElement | null>(null);
@@ -120,7 +194,7 @@ function StandaloneDiff({
     }
   }, [overlay]);
   useEffect(() => {
-    if (!overlay) return;
+    if (!overlay && !onBack) return;
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (
         event.key !== 'Escape' ||
@@ -130,12 +204,22 @@ function StandaloneDiff({
       ) {
         return;
       }
+      if (
+        !overlay &&
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target.closest(
+            'input,textarea,select,[contenteditable="true"],[contenteditable=""]',
+          ))
+      )
+        return;
       event.preventDefault();
-      dismiss();
+      if (overlay) dismiss();
+      else onBack?.();
     };
     window.addEventListener('keydown', dismissOnEscape);
     return () => window.removeEventListener('keydown', dismissOnEscape);
-  }, [overlay, dismiss]);
+  }, [overlay, dismiss, onBack]);
   const changes =
     checkout.isSuccess && !checkout.isPlaceholderData && checkout.data?.root === root
       ? checkout.data
@@ -151,47 +235,77 @@ function StandaloneDiff({
       uncommitted,
       baseDir,
     };
-    if (diffViewKey(target, next) === diffViewKey(target, selection)) {
+    if (!grant && diffViewKey(target, next) === diffViewKey(target, selection)) {
       if (narrow) setCollapsed(true);
       return;
     }
-    confirmNavigation(() => {
-      if (narrow) setCollapsed(true);
-      void navigate(buildDiffRoute(target, next));
-    });
+    void navigate(buildDiffRoute(target, next), { state: history.buildPushState() });
   };
+  const changesToggle = !checkout.isError && (
+    <IconButton
+      ref={toggle}
+      icon={<MenuOutlined />}
+      label={collapsed ? changesLabels.show : changesLabels.hide}
+      aria-expanded={!collapsed}
+      aria-controls="standalone-diff-changes"
+      onClick={() => {
+        if (collapsed && narrow) {
+          overlayInvokerRef.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : toggle.current;
+        }
+        setCollapsed(!collapsed);
+      }}
+    />
+  );
+  const host = { onBack, onClose, onJump, changesToggle, exposed: !overlay };
+  const navigation = (
+    <ViewHeader
+      heading={<strong>{navigationFileTitle}</strong>}
+      onBack={onBack}
+      onClose={onClose}
+      lifecycle={changesToggle || undefined}
+    />
+  );
   return (
     <ExternalEditorProvider hostUser={changes?.host_user}>
       <main className="sf-standalone-diff">
-        <DiffView
-          selection={selection}
-          selectDiff={open}
-          target={target}
-          checkout={checkout}
-          theme={theme}
-          search={search}
-          exposed={!overlay}
-          changesToggle={
-            !checkout.isError && (
-              <IconButton
-                ref={toggle}
-                icon={<MenuOutlined />}
-                label={collapsed ? changesLabels.show : changesLabels.hide}
-                aria-expanded={!collapsed}
-                aria-controls="standalone-diff-changes"
-                onClick={() => {
-                  if (collapsed && narrow) {
-                    overlayInvokerRef.current =
-                      document.activeElement instanceof HTMLElement
-                        ? document.activeElement
-                        : toggle.current;
-                  }
-                  setCollapsed(!collapsed);
-                }}
-              />
-            )
-          }
-        />
+        {grant ? (
+          <div className="sf-diff-source" inert={overlay || undefined}>
+            <ChunkErrorBoundary key={navigationDocumentKey(location)} navigation={navigation}>
+              <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+                <LazyInspection
+                  {...host}
+                  {...grant}
+                  revokedToken={checkout.removed ? grant.token : revokedToken}
+                  registeredBase={baseDir}
+                  presentation="standalone"
+                  onNavigateFile={(next) => {
+                    const same = next.sameDocument || next.token === grant.token;
+                    const dest = same
+                      ? location.pathname + location.search + formatLineHash(next)
+                      : buildDiffRoute(target, selection, next);
+                    const state = history.buildPushState(
+                      next.lineStart
+                        ? { kind: 'lines', lineStart: next.lineStart, lineEnd: next.lineEnd }
+                        : undefined,
+                    );
+                    void navigate(dest, { state });
+                  }}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
+          </div>
+        ) : (
+          <DiffView
+            {...host}
+            selection={selection}
+            selectDiff={open}
+            target={target}
+            checkout={checkout}
+            theme={theme}
+            search={search}
+          />
+        )}
         {overlay && (
           <button
             className="sf-standalone-changes-backdrop"

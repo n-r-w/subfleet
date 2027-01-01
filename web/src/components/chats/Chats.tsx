@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { TaskCard } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { useManualContinuation } from '../../state/readFeedback';
 import { useChatCheckout } from '../../state/useChatCheckout';
 import type { useOutcomes } from '../../state/useOutcomes';
@@ -410,15 +410,14 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
     }),
     [copyPath, copyReference, lifecycle, onNewChat],
   );
-  const { confirmNavigation } = useDirtyGuard();
+  const history = useNavigationHistory();
   const selectTask = useCallback(
     (taskId: string) => {
-      confirmNavigation(() => {
-        void navigate(taskDestination(taskId, routeSearch));
-        onSelect?.();
-      });
+      const state = history.buildPushState();
+      if (onSelect) history.stageCommand({ targetVisitId: state.nav.visitId, run: onSelect });
+      void navigate(taskDestination(taskId, routeSearch), { state });
     },
-    [confirmNavigation, navigate, routeSearch, onSelect],
+    [history, navigate, routeSearch, onSelect],
   );
   const {
     list,

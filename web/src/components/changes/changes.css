@@ -542,6 +542,9 @@
   flex: 1;
   overflow: hidden;
 }
+.sf-diff {
+  container-type: inline-size;
+}
 .sf-standalone-diff > .sf-diff {
   display: flex;
   flex-direction: column;
@@ -594,14 +597,16 @@
     box-shadow: -4px 0 16px #0003;
   }
 }
-/* Prevent narrow dirty standalone diff headers from squeezing the filename down to zero width. */
-@media (max-width: 420px) {
-  .sf-diff-head .sf-view-header-row {
+/* Split panes and standalone drawers constrain the header independently of the viewport. */
+@container (max-width: 480px) {
+  .sf-diff-head :is(.sf-view-header-row, .sf-view-header-actions, .sf-view-header-group) {
+    max-width: 100%;
     flex-wrap: wrap;
     row-gap: 4px;
   }
   .sf-diff-head .sf-view-header-title {
-    min-width: 112px;
+    flex: 1 1 120px;
+    min-width: 0;
   }
   .sf-diff-head .sf-view-header-actions {
     margin-inline-start: auto;

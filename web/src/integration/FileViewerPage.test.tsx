@@ -243,10 +243,10 @@ describe('standalone viewer', () => {
     fireEvent.click(screen.getByText('Preview'));
     expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Raw'));
-    expect(screen.getByRole('button', { name: 'Copy file path' })).toBeVisible();
-    window.history.pushState({}, '', '/files/grant');
-    fireEvent(window, new PopStateEvent('popstate'));
-    expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
+    // The live editor retains its selection across display-mode switches.
+    expect(screen.getByRole('button', { name: 'Copy line reference' })).toBeVisible();
+    const editor = EditorView.findFromDOM(screen.getByRole('textbox'));
+    expect(editor?.state.selection.main.empty).toBe(false);
   });
 
   it('renders dense source continuously without pagination and recovers on download refresh', async () => {

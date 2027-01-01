@@ -1,8 +1,260 @@
 // @vitest-environment-options {"url":"http://workbox.test:7777"}
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import type { MonitorDemand } from '../../api/types';
+import { stubElementWidth } from '../../test/layout';
+import { StubEventSource } from '../../test/shell';
+import { file } from '../fileviewer/FileViewer.testHelpers';
+
+/** A working comparison and its granted symbol destinations. */
+function drill(cold = false, destinations = ['B', 'C', 'D']) {
+  const files = ['a.ts', 'b.ts'].map((path) => ({
+    path,
+    preview: 'text',
+    index: { status: '' },
+    worktree: { status: 'M' },
+  }));
+  const tokens = cold ? ['D'] : destinations;
+  let demand: MonitorDemand | undefined;
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input, location.origin);
+    if (url.pathname.endsWith('/monitor/demand')) {
+      demand = JSON.parse(String(init?.body)) as MonitorDemand;
+      return Response.json({ revision: demand.revision }, { status: 202 });
+    }
+    if (url.pathname.endsWith('/checkout-observation'))
+      return Response.json({
+        id: 'selected',
+        path: '/repo',
+        branch: 'main',
+        is_linked: true,
+        removed: false,
+      });
+    if (url.pathname.endsWith('/changes')) return Response.json({ root: '/repo', files });
+    if (url.pathname.endsWith('/diff'))
+      return Response.json({
+        file: files.find((f) => f.path === url.searchParams.get('path')),
+        sections: [
+          {
+            section: 'unstaged',
+            kind: 'text',
+            editable: true,
+            old_content: 'old',
+            new_content: file.text,
+            content_hash: 'working',
+          },
+        ],
+      });
+    if (url.pathname.endsWith('/code/definition')) {
+      const token = tokens.shift();
+      return Response.json({
+        status: 'ok',
+        locations: [
+          {
+            token,
+            same_file: token === 'B',
+            line: 0,
+            character: 6,
+            end_line: 0,
+            end_character: 7,
+            path: `/repo/${token}.ts`,
+            display_path: `${token}.ts`,
+            read_only: false,
+          },
+        ],
+      });
+    }
+    if (url.pathname.includes('/files/')) {
+      const token = url.pathname.split('/').at(-1);
+      return Response.json({ ...file, token, path: `/repo/${token}.ts`, name: `${token}.ts` });
+    }
+    return Response.json({ status: 'not_in_repository' });
+  });
+  window.history.replaceState(
+    {},
+    '',
+    `/tasks/task/diff?root=%2Frepo&diff=${cold ? 'b.ts&grant=C#L1' : 'a.ts'}`,
+  );
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App />
+    </ConfigProvider>,
+  );
+  return () => demand;
+}
+
+/** Follow a definition from the currently exposed editor. */
+async function jump() {
+  const view = await waitFor(() => {
+    const node =
+      document.querySelector('.cm-merge-b .cm-content') ?? document.querySelector('.cm-content');
+    const view = node instanceof HTMLElement ? EditorView.findFromDOM(node) : null;
+    if (!view?.state.doc.length) throw Error('Editor unavailable');
+    return view;
+  });
+  vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 2, assoc: -1 });
+  fireEvent.click(view.contentDOM.querySelector('.cm-line') as HTMLElement, { ctrlKey: true });
+  return view;
+}
+
+// Same-document drill visits preserve the merge editor and return to the stepped comparison.
+it('steps, drills, closes, goes Forward and reselects the underlying diff', async () => {
+  // Arrange
+  stubElementWidth('sf-diff', 360);
+  drill();
+  await screen.findByText('1/2');
+  fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+  await screen.findByText('2/2');
+  // Act
+  const working = await jump();
+  await screen.findByRole('button', { name: 'Back' });
+  // Assert
+  expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
+  expect(working.dom.isConnected).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  // Act and assert: both lifecycle actions survive the cross-file drill.
+  await jump();
+  await screen.findByText('C.ts');
+  expect(screen.getByRole('button', { name: 'Hide Changes' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+  await jump();
+  await screen.findByText('D.ts');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await screen.findByText('C.ts');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await screen.findByText('2/2');
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  window.history.forward();
+  await screen.findByRole('button', { name: 'Back' });
+  window.history.forward();
+  await screen.findByText('C.ts');
+  window.history.forward();
+  await screen.findByText('D.ts');
+  fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /b\.ts/ }));
+  await screen.findByText('2/2');
+  expect(location.search).not.toContain('grant=');
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+});
+
+// A narrow comparison keeps lifecycle controls and the live buffer across repeated symbols.
+it('keeps Back, Close, Changes and steppers on a narrow working diff', async () => {
+  // Arrange
+  stubElementWidth('sf-diff', 360);
+  drill(false, ['B', 'B']);
+  await screen.findByText('1/2');
+  const working = await jump();
+  await screen.findByRole('button', { name: 'Back' });
+  act(() => working.dispatch({ changes: { from: working.state.doc.length, insert: ' draft' } }));
+  // Act
+  await jump();
+  const close = await screen.findByRole('button', { name: 'Close' });
+  // Assert
+  for (const name of ['Back', 'Hide Changes', 'Next file', 'Previous file']) {
+    expect(screen.getByRole('button', { name })).toBeVisible();
+  }
+  expect(working.dom.isConnected).toBe(true);
+  expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
+  // Act and assert: Close restores the symbol origin without losing the live draft.
+  fireEvent.click(close);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Back' })).toBeNull());
+  expect(working.state.doc.toString()).toContain('draft');
+  expect(working.state.selection.main).toMatchObject({ anchor: 0, head: 5 });
+});
+
+// A blocked selection retains the narrow drawer; a committed POP dismisses it.
+it('dismisses the Changes drawer only after a committed visit', async () => {
+  // Arrange
+  vi.stubGlobal('innerWidth', 400);
+  stubElementWidth('sf-diff', 360);
+  drill();
+  await screen.findByText('1/2');
+  fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+  await screen.findByText('2/2');
+  const view = await waitFor(() => {
+    const node = document.querySelector<HTMLElement>('.cm-content[contenteditable=true]');
+    const editor = node && EditorView.findFromDOM(node);
+    if (!editor?.state.doc.length) throw Error('Missing editor');
+    return editor;
+  });
+  act(() => view.dispatch({ changes: { from: 0, insert: 'draft' } }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show Changes' }));
+  // Act
+  fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /a\.ts/ }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+  );
+  // Assert
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('complementary')).toBeVisible();
+  // Act
+  window.history.back();
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }),
+  );
+  // Assert
+  await screen.findByText('1/2');
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Show Changes' })).toBeVisible();
+});
+
+// Revocation leaves navigation available even when no underlying comparison visit exists.
+it.each(['monitor_removed', 'checkout', 'grant_invalid'])(
+  'keeps cold drill navigation after %s',
+  async (reason) => {
+    // Arrange
+    const demand = drill(true);
+    await screen.findByText('C.ts');
+    const stream = StubEventSource.instances.at(-1);
+    await act(async () => {
+      stream?.emitOpen();
+      stream?.emitEvent('monitor_ready', { connection_id: 'diff' });
+    });
+    await jump();
+    await screen.findByText('D.ts');
+    const interest = () => demand()?.interests.find((i) => i.kind === 'file' && i.token === 'D');
+    await waitFor(() => expect(interest()).toBeDefined());
+    // Act
+    await act(async () =>
+      reason === 'checkout'
+        ? stream?.emitEvent('monitor_removed', {
+            items: [{ kind: 'checkout', worktree_id: 'selected' }],
+          })
+        : reason === 'monitor_removed'
+          ? stream?.emitEvent(reason, { items: [{ kind: 'task', task_id: 'task' }] })
+          : stream?.emitEvent('monitor_update', {
+              revision: demand()?.revision,
+              items: [{ key: interest()?.key, state: 'unavailable', reason, dirty: true }],
+            }),
+    );
+    // Assert
+    await waitFor(() => expect(screen.queryByText('D.ts')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    const close = screen.getByRole('button', { name: 'Close' });
+    if (reason === 'checkout') {
+      expect(document.querySelector('.cm-editor')).toBeNull();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(location.search).toContain('grant=C'));
+      return;
+    }
+    if (reason === 'monitor_removed') fireEvent.click(close);
+    else {
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      await screen.findByText('C.ts');
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    }
+    if (reason === 'monitor_removed') await screen.findByText('Checkout is no longer available.');
+    else await screen.findByText('2/2');
+    expect(location.search).not.toContain('grant=');
+    expect(location.hash).toBe('');
+  },
+);
 
 // Standalone navigation revalidates the requested checkout and keeps its list read-only.
 it.each([
@@ -345,6 +597,7 @@ function mockComparisons(
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');
 });

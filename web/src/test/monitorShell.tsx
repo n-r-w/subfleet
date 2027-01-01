@@ -1,12 +1,14 @@
 import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router';
+import { createMemoryRouter, Link, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { FindShortcutProvider } from '../components/find/FindShortcutContext';
 import { MonitorShell } from '../components/shell/MonitorShell';
 import { FeedbackProvider } from '../components/ui/FeedbackProvider';
+import { DirtyGuardProvider } from '../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../state/NavigationHistoryContext';
 import { detail, PRIOR_DAY_ISO, page, StubEventSource } from './shell';
 import { MeasuredStream } from './virtual';
 
@@ -89,21 +91,30 @@ export function renderSession(path = '/sessions/sf-cached-1') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryDelay: 0 } },
   });
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/sessions/:sessionId',
+        element: (
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              {' '}
+              <Link to="/sessions/other">switch session</Link>
+              <Link to="/sessions/sf-cached-1">return to session</Link>
+              <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+      },
+    ],
+    { initialEntries: [path] },
+  );
   render(
     <QueryClientProvider client={client}>
       <FeedbackProvider>
         <FindShortcutProvider>
           <MeasuredStream>
-            <MemoryRouter initialEntries={[path]}>
-              <Link to="/sessions/other">switch session</Link>
-              <Link to="/sessions/sf-cached-1">return to session</Link>
-              <Routes>
-                <Route
-                  path="/sessions/:sessionId"
-                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-                />
-              </Routes>
-            </MemoryRouter>
+            <RouterProvider router={router} />
           </MeasuredStream>
         </FindShortcutProvider>
       </FeedbackProvider>

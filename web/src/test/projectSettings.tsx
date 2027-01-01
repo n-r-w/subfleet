@@ -1,10 +1,11 @@
 import { ConfigProvider } from 'antd';
 import { type ComponentProps, useState } from 'react';
-import { MemoryRouter, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import ProjectSettings from '../components/projects/ProjectSettings';
 import SettingsModal, { type SettingsTab } from '../components/settings/SettingsModal';
 import type { NotificationPreferences } from '../state/useNotifications';
 import { useProjectRoster } from '../state/useProjectWorkspace';
+import { NavigationRouter } from './NavigationRouter';
 
 /** No-op browser notification stub for tests mounting SettingsModal. */
 const stubNotifications: NotificationPreferences = {
@@ -52,7 +53,7 @@ export function ProjectSettingsView(props: Omit<ComponentProps<typeof ProjectSet
 /** Mount a project form with its real shared save controls. */
 export function projectPreferences(key: string, tab: string) {
   return (
-    <MemoryRouter initialEntries={[`/projects/${encodeURIComponent(key)}?tab=${tab}`]}>
+    <NavigationRouter initialEntries={[`/projects/${encodeURIComponent(key)}?tab=${tab}`]}>
       <ProjectSettingsView
         project={{
           key,
@@ -65,6 +66,6 @@ export function projectPreferences(key: string, tab: string) {
         count={1}
         onSelectCheckout={() => {}}
       />
-    </MemoryRouter>
+    </NavigationRouter>
   );
 }

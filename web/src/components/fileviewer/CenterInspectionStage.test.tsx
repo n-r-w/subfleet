@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
-import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   TranscriptEntry,
@@ -12,6 +11,7 @@ import type {
 import { renderDiagram } from '../../markdown/engines';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { transcriptHistory } from '../../test/transcript';
 import { CenterInspectionStage } from './CenterInspectionStage';
 
@@ -83,9 +83,9 @@ it('defers viewer code and keeps Back available on failure', async () => {
   client.setQueryData(['sessionDetail', 's1'], session);
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/tasks/t1/sessions/s1']}>
+      <NavigationRouter initialEntries={['/tasks/t1/sessions/s1']}>
         <Harness />
-      </MemoryRouter>
+      </NavigationRouter>
     </QueryClientProvider>,
   );
   expect(moduleLoads.count).toBe(0);
@@ -96,7 +96,7 @@ it('defers viewer code and keeps Back available on failure', async () => {
   expect(moduleLoads.count).toBe(1);
   const back = screen.getByRole('button', { name: 'Back' });
   expect(back).toHaveAttribute('title', 'Back');
-  expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
 
   // Act by going Back from the unavailable viewer; assert the parent is reachable.
   fireEvent.click(back);
@@ -133,11 +133,11 @@ it('keeps Back and Close in the nested query fallback', async () => {
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter
+      <NavigationRouter
         initialEntries={['/tasks/t1/sessions/s1?source=9&file=parent.md&file=child.md']}
       >
         <ColdStage session />
-      </MemoryRouter>
+      </NavigationRouter>
     </QueryClientProvider>,
   );
 
@@ -208,11 +208,11 @@ function openStage(target = htmlLink.raw_target) {
       render(
         <AntApp>
           <QueryClientProvider client={new QueryClient()}>
-            <MemoryRouter
+            <NavigationRouter
               initialEntries={[`/tasks/t1/sessions/s1?source=9&file=${encodeURIComponent(target)}`]}
             >
               <ColdStage session />
-            </MemoryRouter>
+            </NavigationRouter>
           </QueryClientProvider>
         </AntApp>,
       ),
@@ -301,7 +301,7 @@ describe('HTML in the inspection stage', () => {
     // Act on Back and assert the Markdown parent returns within the open stage.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('link', { name: 'demo' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
   });
 
   // Cancelling renewal or replacement inspection leaves recovery available on the next attempt.
@@ -463,9 +463,9 @@ it.each(['session', 'task'] as const)(
       // Act by restoring the location before loading the task or session cache.
       render(
         <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter initialEntries={[`${path}&arg=path&file=x`]}>
+          <NavigationRouter initialEntries={[`${path}&arg=path&file=x`]}>
             <ColdStage session={session} />
-          </MemoryRouter>
+          </NavigationRouter>
         </QueryClientProvider>,
       );
 
@@ -478,5 +478,96 @@ it.each(['session', 'task'] as const)(
       moduleLoads.fail = true;
       vi.unstubAllGlobals();
     }
+  },
+);
+
+// Browser previews and nested grants share the same history.
+function Host({ mode }: { mode: 'project' | 'task' }) {
+  const review = useReview(
+    mode === 'task' ? 't' : undefined,
+    undefined,
+    mode === 'project' ? { projectKey: 'p', isGit: true } : undefined,
+  );
+  return (
+    <main>
+      <button type="button" onClick={() => review.openBrowserFile('project', 'parent.md')}>
+        Open parent file
+      </button>
+      <CenterInspectionStage
+        review={review}
+        filesTarget={
+          mode === 'project'
+            ? { kind: 'project', projectKey: 'p', worktreeId: 'w' }
+            : { kind: 'task', taskId: 't' }
+        }
+      />
+    </main>
+  );
+}
+// Nested Markdown navigation behaves identically in a project center preview and a chat center stage.
+it.each(['project', 'task'] as const)(
+  'retraces a nested %s Files preview with two Back actions',
+  async (mode) => {
+    moduleLoads.real = true;
+    // Arrange inspections for the selected file and its nested Markdown link.
+    const fetch = vi.fn(async (...[url]: [string, RequestInit?]) => {
+      if (url.includes('/file-availability?'))
+        return Response.json({ available: ['child'], expired: [] });
+      const parent = url.endsWith('/open');
+      const name = parent ? 'parent.md' : 'child.md';
+      return Response.json({
+        token: parent ? 'parent' : 'child',
+        path: `/repo/${name}`,
+        name,
+        preview_kind: 'markdown',
+        size: 20,
+        text: parent ? '[Read child](child.md)' : '# Nested content',
+        file_links: parent ? [{ raw_target: 'child.md', token: 'child' }] : [],
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NavigationRouter
+          initialEntries={[mode === 'project' ? '/projects/p?checkout=w' : '/tasks/t']}
+        >
+          <AntApp>
+            <Host mode={mode} />
+          </AntApp>
+        </NavigationRouter>
+      </QueryClientProvider>,
+    );
+
+    // Act by opening the file and following its nested link.
+    fireEvent.click(screen.getByRole('button', { name: 'Open parent file' }));
+    const child = await screen.findByRole('link', { name: 'Read child' });
+    // Assert a root file has both ways out.
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+    fireEvent.click(child);
+
+    // Assert the correct containing surface and file content.
+    expect(await screen.findByRole('heading', { name: 'Nested content' })).toBeVisible();
+    expect(await screen.findByRole('main')).toContainElement(
+      screen.getByRole('heading', { name: 'Nested content' }),
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+    const request = fetch.mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toEqual(
+      mode === 'project'
+        ? { project_key: 'p', worktree_id: 'w', scope: 'project', path: 'parent.md' }
+        : { task_id: 't', scope: 'project', path: 'parent.md' },
+    );
+
+    // Act and assert: Back returns first to the parent preview.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('link', { name: 'Read child' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    // Assert that Back at depth one returns to the underlying view.
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Read child' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Open parent file' })).toBeVisible();
   },
 );

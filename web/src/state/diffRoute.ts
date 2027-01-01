@@ -1,4 +1,5 @@
 import type { DiffOptions } from '../api/client';
+import { formatLineHash, type LineLocator, parseLineHash } from '../api/lineHash';
 import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 
 /** A single checkout comparison plus optional display hints. */
@@ -23,6 +24,8 @@ export interface DiffHostNavigation {
   selectDiff(root: string, path: string, scope: DiffOptions): void;
   /** Returns to the preceding inspection surface. */
   onBack?: () => void;
+  /** Return directly to the owning surface. */
+  onClose?: () => void;
   /** Opens this comparison outside the Workbench. */
   onOpenStandalone?: () => void;
   /** Locates the file in the Files panel. */
@@ -30,11 +33,12 @@ export interface DiffHostNavigation {
 }
 
 /** Identifies the patch independently of host and display preferences. */
-export function diffViewKey(
-  target: WorkspaceTarget,
-  { root, path, layer, base, commit }: DiffSelection,
-) {
-  return JSON.stringify([workspaceTargetKey(target), root, path, layer, base ?? '', commit ?? '']);
+export function diffViewKey(target: WorkspaceTarget, selection: DiffSelection) {
+  return comparisonKey(workspaceTargetKey(target), selection);
+}
+/** Canonical comparison identity without display hints. */
+export function comparisonKey(owner: string, { root, path, layer, base, commit }: DiffSelection) {
+  return JSON.stringify([owner, root, path, layer, base ?? '', commit ?? '']);
 }
 
 /** Recognizes supported Git comparisons in route parameters. */
@@ -79,7 +83,11 @@ export function parseDiffSelection(params: URLSearchParams): DiffSelection | und
 }
 
 /** Builds a link that can revalidate the exact comparison in a new tab. */
-export function buildDiffRoute(target: WorkspaceTarget, selection: DiffSelection) {
+export function buildDiffRoute(
+  target: WorkspaceTarget,
+  selection: DiffSelection,
+  grant?: StandaloneDiffGrant,
+) {
   const { root, path, layer, base, commit, uncommitted, baseDir } = selection;
   const query = new URLSearchParams({ root, diff: path, layer });
   if (base) query.set('base', base);
@@ -92,5 +100,23 @@ export function buildDiffRoute(target: WorkspaceTarget, selection: DiffSelection
     target.kind === 'task'
       ? `/tasks/${encodeURIComponent(target.taskId)}`
       : `/projects/${encodeURIComponent(target.projectKey)}`;
-  return `${owner}/diff?${query}`;
+  if (grant) query.set(grantParameter, grant.token);
+  return `${owner}/diff?${query}${grant ? formatLineHash(grant) : ''}`;
+}
+
+/** A file drill retains the comparison as its route. */
+interface StandaloneDiffGrant extends LineLocator {
+  /** Granted file. */ token: string;
+}
+/** Standalone drill locator. */
+const grantParameter = 'grant';
+
+/** Malformed line fragments do not invalidate an otherwise usable grant. */
+export function parseStandaloneDiffGrant(
+  params: URLSearchParams,
+  hash: string,
+): StandaloneDiffGrant | undefined {
+  const token = params.get(grantParameter);
+  if (!token) return;
+  return { token, ...parseLineHash(hash) };
 }

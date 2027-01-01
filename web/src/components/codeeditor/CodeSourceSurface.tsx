@@ -2,6 +2,7 @@ import { history } from '@codemirror/commands';
 import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import type { FileEntryPosition } from '../../state/navigationPositions';
 import { selectSymbol, touchReferenceExtension } from '../codenav/navigationExtension';
 import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { useCodeNavigation } from '../codenav/useCodeNavigation';
@@ -23,6 +24,8 @@ import './codeEditor.css';
 
 /** Live imperative handle exposed by CodeSourceSurface for find, navigation, and focus control. */
 export interface CodeSourceHandle {
+  /** Read the mounted viewport before navigation or pagehide. */
+  snapshot: () => SourcePosition | undefined;
   /** Moves keyboard focus into the CodeMirror editor surface. */
   focus: () => void;
   /** Scrolls a find match into view without changing editor selection. */
@@ -31,8 +34,26 @@ export interface CodeSourceHandle {
   getView: () => EditorView | null;
 }
 
+/** Coordinates captured from the active editor. */
+type SourcePosition = Pick<FileEntryPosition, 'selection' | 'scrollTop' | 'scrollLeft'>;
+
+/** Snapshot offsets rather than retaining CodeMirror objects. */
+function sourcePosition(view: EditorView): SourcePosition {
+  const { anchor, head } = view.state.selection.main;
+  const { scrollTop, scrollLeft } = view.scrollDOM;
+  return { selection: { anchor, head }, scrollTop, scrollLeft };
+}
+
 /** Props for the unified virtualized CodeMirror 6 single-document surface. */
 export interface CodeSourceSurfaceProps {
+  /** Current router visit. */
+  visitId?: string;
+  /** Arrival snapshot takes precedence over a locator. */
+  savedPosition?: FileEntryPosition;
+  /** Mark the arrival locator as consumed. */
+  onRevealApplied?: (visitId: string) => void;
+  /** Capture the departing visit before hiding or destroying its DOM. */
+  onDeparture?: (position: SourcePosition) => void;
   /** Verified current source, absent on historical panes. */
   navigation?: CodeNavigation;
   /** New identity requests a one-time range reveal. */
@@ -86,9 +107,69 @@ function selectLocator(view: EditorView, range: LineRange) {
   });
 }
 
+/** Ignore stale origins rather than selecting unrelated text in a changed file. */
+function symbolSelection(doc: Text, range: CodePosition) {
+  const offset = (line: number, column: number) => {
+    if (line < 0 || line >= doc.lines) return;
+    const row = doc.line(line + 1);
+    if (column >= 0 && column <= row.length) return row.from + column;
+  };
+  const anchor = offset(range.line, range.character);
+  const head = offset(range.end_line, range.end_character);
+  return anchor !== undefined && head !== undefined && anchor < head ? { anchor, head } : undefined;
+}
+
+/** Correct initial geometry drift once, then allow one more measurement of newly visible lines. */
+function restoreViewport(
+  view: EditorView,
+  { scrollTop, scrollLeft }: SourcePosition,
+  isCurrent: () => boolean,
+) {
+  const scroll = view.scrollDOM;
+  const apply = () => {
+    scroll.scrollTop = scrollTop;
+    scroll.scrollLeft = scrollLeft;
+  };
+  apply();
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart']) {
+    scroll.addEventListener(event, stop, {
+      capture: true,
+      passive: true,
+      signal: controller.signal,
+    });
+  }
+  const measure = (retry: boolean) => {
+    view.requestMeasure({
+      read: () => undefined,
+      // CodeMirror adjusts its own scroll anchor after measure writes.
+      write: () =>
+        requestAnimationFrame(() => {
+          if (
+            controller.signal.aborted ||
+            !isCurrent() ||
+            (scroll.scrollTop === scrollTop && scroll.scrollLeft === scrollLeft)
+          ) {
+            stop();
+            return;
+          }
+          apply();
+          if (retry) measure(false);
+          else stop();
+        }),
+    });
+  };
+  measure(true);
+}
+
 /** Virtualized CodeMirror 6 source viewer/editor with line selection, context menu, and extensions. */
 export function CodeSourceSurface({
   navigation,
+  visitId,
+  savedPosition,
+  onRevealApplied,
+  onDeparture,
   navigationReveal,
   doc,
   externalSyncVersion,
@@ -110,7 +191,7 @@ export function CodeSourceSurface({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lastSyncVersionRef = useRef(externalSyncVersion);
-  const pendingLocator = useRef<LineRange | null>(null);
+
   const docRef = useRef(doc);
   docRef.current = doc;
   const onDocChangeRef = useRef(onDocChange);
@@ -139,12 +220,17 @@ export function CodeSourceSurface({
     touch: new Compartment(),
   });
 
-  const { extension, findReferences, popover } = useCodeNavigation(navigation, navigationReveal);
+  const { extension, findReferences, popover } = useCodeNavigation(
+    navigation,
+    navigationReveal,
+    visitId,
+  );
   const { openMenu, menu } = useEditorContextMenu(reference, findReferences);
 
   useImperativeHandle(
     handleRef,
     () => ({
+      snapshot: () => (viewRef.current ? sourcePosition(viewRef.current) : undefined),
       focus: () => viewRef.current?.focus(),
       revealMatch: (from: number, to: number) => {
         const view = viewRef.current;
@@ -155,6 +241,14 @@ export function CodeSourceSurface({
     }),
     [],
   );
+
+  // This cleanup precedes destruction and the ancestor's hidden attribute update.
+  useLayoutEffect(() => {
+    if (!onDeparture) return;
+    return () => {
+      if (viewRef.current) onDeparture(sourcePosition(viewRef.current));
+    };
+  }, [onDeparture]);
 
   // Mount one virtualized CM6 EditorView and keep runtime settings reactive via Compartments.
   useLayoutEffect(() => {
@@ -282,36 +376,46 @@ export function CodeSourceSurface({
     if (replaceViewDoc(view, doc)) {
       view.scrollDOM.scrollTop = scrollTop;
       view.scrollDOM.scrollLeft = scrollLeft;
-      if (pendingLocator.current && doc.length) {
-        selectLocator(view, pendingLocator.current);
-        pendingLocator.current = null;
-      }
     }
   }, [doc, externalSyncVersion]);
 
-  // A placeholder document defers navigation until the first external snapshot.
+  // Defer a visit's one-shot operation until external hydration is complete.
+  const applied = useRef<{ visitId?: string; target?: CodePosition | string } | null>(null);
   useLayoutEffect(() => {
     const view = viewRef.current;
-    pendingLocator.current = null;
-    if (!view || !lineStart || lineStart < 1) return;
-    const locator = { start: lineStart, end: lineEnd ?? lineStart };
-    if (view.state.doc.length) selectLocator(view, locator);
-    else pendingLocator.current = locator;
-  }, [lineStart, lineEnd]);
-
-  const revealed = useRef<CodePosition | undefined>(undefined);
-  useLayoutEffect(() => {
-    const view = viewRef.current;
+    const target = navigationReveal ?? (lineStart ? `${lineStart}:${lineEnd}` : undefined);
+    if (!view?.state.doc.length || !doc.length) return;
     if (
-      !navigationReveal ||
-      revealed.current === navigationReveal ||
-      !view?.state.doc.length ||
-      !doc.length
+      applied.current &&
+      applied.current.visitId === visitId &&
+      (visitId || applied.current.target === target)
     )
       return;
-    revealed.current = navigationReveal;
-    selectSymbol(view, navigationReveal, (from, to) => revealCodeRange(view, from, to));
-  }, [navigationReveal, doc.length]);
+    if (savedPosition) {
+      const { selection, originRange } = savedPosition;
+      const symbol = originRange && symbolSelection(view.state.doc, originRange);
+      const clamp = (n: number) => Math.max(0, Math.min(view.state.doc.length, n));
+      if (symbol) view.dispatch({ selection: symbol });
+      else if (selection)
+        view.dispatch({
+          selection: { anchor: clamp(selection.anchor), head: clamp(selection.head) },
+        });
+      restoreViewport(
+        view,
+        savedPosition,
+        () => viewRef.current === view && applied.current?.visitId === visitId,
+      );
+    } else if (navigationReveal) {
+      selectSymbol(view, navigationReveal, (from, to) => revealCodeRange(view, from, to));
+    } else if (lineStart && lineStart > 0) {
+      selectLocator(view, { start: lineStart, end: lineEnd ?? lineStart });
+    } else {
+      applied.current = null;
+      return;
+    }
+    applied.current = { visitId, target };
+    if (visitId && !savedPosition) onRevealApplied?.(visitId);
+  }, [visitId, savedPosition, navigationReveal, lineStart, lineEnd, doc.length, onRevealApplied]);
 
   return (
     <div className={className ? `sf-code-surface ${className}` : 'sf-code-surface'}>

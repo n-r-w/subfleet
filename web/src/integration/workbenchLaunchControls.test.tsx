@@ -461,6 +461,8 @@ describe('New chat launch controls and workflow descriptions', () => {
     expect(submitted[0]).not.toHaveProperty('model');
     expect(submitted[0]).not.toHaveProperty('thinking');
 
+    // Wait for the accepted arrival before opening a second launch.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Act by reopening New chat, explicitly choosing a thinking tier, and starting again.
     fireEvent.click(
       await screen.findByRole('button', { name: `New chat in ${plainProject.name}` }),

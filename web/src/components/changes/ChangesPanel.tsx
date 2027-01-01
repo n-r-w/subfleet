@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
 import { type Changes, workspaceTargetKey } from '../../api/types';
+import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { monitorOwner } from '../../state/useLiveWorkspace';
 import { workspaceVisible } from '../../state/workspaceVisibility';
 import { CoverageNotice } from '../files/CoverageNotice';
@@ -17,10 +18,10 @@ import {
 import { ChangesTree, type TreeAction } from './ChangesTree';
 import { CheckoutIdentity } from './CheckoutIdentity';
 import { CommitComposer, type CommitDraft } from './CommitComposer';
-import { countLocalLayers, formatRefLabel } from './changeFiles';
+import { countLocalLayers } from './changeFiles';
 import { GitErrorNotice } from './GitErrorNotice';
 import { type GitAction, gitDecision, hasConfiguredRemoteUpstream } from './gitDecision';
-import { type ReviewContext, useReviewStatus } from './reviewPair';
+import { buildReviewContext, type ReviewContext, useReviewStatus } from './reviewPair';
 import type { CheckoutProps } from './useCheckout';
 import { useDraftRequest } from './useDraftRequest';
 import './changes.css';
@@ -50,7 +51,8 @@ export interface CheckoutWork {
 /** Changes list and Git controls run only when the inspector opens Changes. */
 interface PanelProps extends CheckoutProps {
   /** Operator home for display paths. */ homePath?: string;
-  /** Current file list scope. */ scope: TreeScope;
+  /** Remembered checkout filter independent of routed comparisons. */ scope: TreeScope;
+  /** Comparison currently displayed in the center. */ effectiveScope?: TreeScope;
   /** Changes the file scope without selecting another checkout. */ setScope: (
     scope: TreeScope,
   ) => void;
@@ -83,18 +85,6 @@ function rememberedBase(key: string) {
   } catch {
     return undefined;
   }
-}
-
-/** Converts a deliberate comparison choice into a short hosted branch name. */
-function hostedTarget(ref: string, remotes: string[]) {
-  const name = formatRefLabel(ref);
-  if (!ref.startsWith('refs/remotes/')) return name;
-  const remote = remotes.reduce(
-    (match, candidate) =>
-      candidate.length > match.length && name.startsWith(`${candidate}/`) ? candidate : match,
-    '',
-  );
-  return remote ? name.slice(remote.length + 1) : name;
 }
 
 /** Keeps unavailable checkout recovery and legacy read-only review usable. */
@@ -144,6 +134,8 @@ function CheckoutChanges({
   } = props;
   const state = data.git_state;
   const root = data.root;
+  const { confirmNavigation } = useDirtyGuard();
+  const effectiveScope = props.effectiveScope ?? scope;
   const search = scope.search ?? '';
   const [branchOpen, setBranchOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<GitConfirmation>();
@@ -157,25 +149,34 @@ function CheckoutChanges({
     if (partial && synchronized && !current.running && !checkout.isPlaceholderData)
       updateWork(root, { partial: undefined });
   }, [checkout.isPlaceholderData, current.running, partial, root, synchronized, updateWork]);
-  const scopedBase = data.committed?.base_ref ?? state?.base_ref ?? state?.default_base_ref;
+  const scopedBase =
+    review.diffBase ?? data.committed?.base_ref ?? state?.base_ref ?? state?.default_base_ref;
   const storedBaseKey = `subfleet.git.base:${JSON.stringify([root, state?.branch])}`;
   const savedBase = state?.branch ? rememberedBase(storedBaseKey) : undefined;
   useEffect(() => {
-    if (!state || checkout.isPlaceholderData || review.diffBase) return;
+    if (!state || checkout.isPlaceholderData || review.diffSelection) return;
     if (scope.base && scope.baseBranch === state.branch) return;
     const base = savedBase && state.compare_refs.includes(savedBase) ? savedBase : undefined;
     if (scope.base !== base) setScope({ ...scope, base, baseBranch: state.branch });
-  }, [checkout.isPlaceholderData, scope, review.diffBase, savedBase, setScope, state]);
+  }, [checkout.isPlaceholderData, scope, review.diffSelection, savedBase, setScope, state]);
   const setFileScope = (next: TreeScope, remember?: boolean) => {
-    if (remember && next.base) {
-      try {
-        localStorage.setItem(storedBaseKey, next.base);
-      } catch {
-        /* Storage is optional. */
+    const apply = () => {
+      if (remember && next.base) {
+        try {
+          localStorage.setItem(storedBaseKey, next.base);
+        } catch {
+          /* Storage is optional. */
+        }
       }
-    }
-    if (review.path) review.closeDiff();
-    setScope(remember ? { ...next, baseBranch: state?.branch } : next);
+
+      setScope(remember ? { ...next, baseBranch: state?.branch } : next);
+    };
+    if (review.inspection?.kind === 'diff')
+      confirmNavigation(() => {
+        apply();
+        review.closeInspection();
+      });
+    else apply();
   };
   const request = useDraftRequest(
     JSON.stringify([root, state?.branch, workspaceTargetKey(target)]),
@@ -184,31 +185,9 @@ function CheckoutChanges({
   const staleDraft = !!current.draft.hash && current.draft.hash !== state?.index_hash;
   const verified = !!state && !checkout.isError && !checkout.isPlaceholderData && !current.stale;
   const selection = { root };
-  const context =
-    state?.branch &&
-    state.remotes.length &&
-    !state.unborn &&
-    !state.detached &&
-    !checkout.isPlaceholderData
-      ? ({
-          target,
-          state,
-          pair: {
-            ...selection,
-            remote:
-              state.upstream_remote && state.upstream_remote !== '.'
-                ? state.upstream_remote
-                : state.remote,
-            source_branch: state.branch,
-            target_branch:
-              scope.base &&
-              scope.baseBranch === state.branch &&
-              state.compare_refs.includes(scope.base)
-                ? hostedTarget(scope.base, state.remotes)
-                : undefined,
-          },
-        } satisfies ReviewContext)
-      : undefined;
+  const context = checkout.isPlaceholderData
+    ? undefined
+    : buildReviewContext(target, data, effectiveScope);
   const hosted = useReviewStatus(context);
   const decision = gitDecision({
     state: verified ? state : undefined,
@@ -476,7 +455,7 @@ function CheckoutChanges({
       controls={
         state && (
           <ScopeControls
-            scope={{ ...scope, commit: review.diffCommit ?? scope.commit }}
+            scope={effectiveScope}
             base={scopedBase}
             refs={state.compare_refs}
             commits={data.recent_commits ?? []}
@@ -492,8 +471,8 @@ function CheckoutChanges({
         data={data}
         selected={review.diffSelection}
         search={search}
-        uncommitted={!!scope.uncommitted}
-        commit={review.diffCommit ?? scope.commit}
+        uncommitted={!!effectiveScope.uncommitted}
+        commit={effectiveScope.commit}
         registeredBase={registeredBase}
         open={open}
         onShowInFiles={onShowInFiles}

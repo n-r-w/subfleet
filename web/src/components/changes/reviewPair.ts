@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { fetchReviewStatus, type GitSchemas, type ReviewPair } from '../../api/git';
-import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
+import { type Changes, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import { retryRead, useManualRead } from '../../state/readFeedback';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
+import type { TreeScope } from './ChangesToolbar';
+import { formatRefLabel } from './changeFiles';
 
 /** Selector for the status lookup; the host resolves an omitted target. */
-type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
+export type ReviewSelection = Omit<ReviewPair, 'target_branch'> & {
   /** Explicit hosted target, if selected. */ target_branch?: string;
 };
 
@@ -16,6 +18,45 @@ export interface ReviewContext {
   /** Initial lookup, with a target only if explicitly selected. */ pair: ReviewSelection;
   /** Checkout observation used to isolate cached lookups. */ state: GitSchemas['WebGitCheckoutState'];
   /** Provider and hosted repository when known on open. */ status?: GitSchemas['WebGitReviewStatus'];
+}
+
+/** Converts a deliberate comparison choice into a short hosted branch name. */
+function hostedTarget(ref: string, remotes: string[]) {
+  const name = formatRefLabel(ref);
+  if (!ref.startsWith('refs/remotes/')) return name;
+  const remote = remotes.reduce(
+    (match, candidate) =>
+      candidate.length > match.length && name.startsWith(`${candidate}/`) ? candidate : match,
+    '',
+  );
+  return remote ? name.slice(remote.length + 1) : name;
+}
+
+/** Resolves the selected checkout and optional explicit branch locator. */
+export function buildReviewContext(
+  target: WorkspaceTarget,
+  data: Changes | undefined,
+  scope: Pick<TreeScope, 'base' | 'baseBranch'>,
+  overrides: Partial<ReviewSelection> = {},
+): ReviewContext | undefined {
+  const state = data?.git_state;
+  if (!state?.branch || !state.remotes.length || state.unborn || state.detached || !data) return;
+  const remote =
+    state.upstream_remote && state.upstream_remote !== '.' ? state.upstream_remote : state.remote;
+  const base =
+    scope.base && scope.baseBranch === state.branch && state.compare_refs.includes(scope.base)
+      ? hostedTarget(scope.base, state.remotes)
+      : undefined;
+  return {
+    target,
+    state,
+    pair: {
+      root: overrides.root ?? data.root,
+      remote: overrides.remote ?? remote,
+      source_branch: overrides.source_branch ?? state.branch,
+      target_branch: overrides.target_branch ?? base,
+    },
+  };
 }
 
 /** Draft persisted for a specific checkout, hosted repository and branch pair. */
@@ -98,8 +139,8 @@ class LookupFailure extends Error {
 }
 
 /** Uses pair, publication state, and focus refreshes so external pushes and PRs stay current. */
-export function useReviewStatus(context: ReviewContext | undefined, pair?: ReviewSelection) {
-  const active = pair ?? context?.pair;
+export function useReviewStatus(context: ReviewContext | undefined) {
+  const active = context?.pair;
   const remote = active?.remote;
   const source = active?.source_branch;
   const remoteRef = remote && source ? `refs/remotes/${remote}/${source}` : undefined;

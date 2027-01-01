@@ -1,3 +1,4 @@
+import { redo, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import {
   defaultScheduler,
@@ -15,11 +16,18 @@ import {
   within,
 } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation, useNavigate } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import {
+  NavigationHistoryProvider,
+  useNavigationHistory,
+} from '../../state/NavigationHistoryContext';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { stubElementWidth } from '../../test/layout';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import * as textFormat from '../codeeditor/textFormat';
+import { FindShortcutProvider } from '../find/FindShortcutContext';
 import { FileViewer } from './FileViewer';
 import {
   attribution,
@@ -29,6 +37,7 @@ import {
   pendingResponse,
   toggle,
 } from './FileViewer.testHelpers';
+import { FileViewerPage } from './FileViewerPage';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -44,6 +53,290 @@ function replaceSourceDocument(nextText: string) {
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextText } });
   });
 }
+
+/** Exercise preference replacement through the same provider as the standalone viewer. */
+function Standalone() {
+  const history = useNavigationHistory();
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          void navigate(location, {
+            replace: true,
+            state: history.buildPreferenceReplaceState(location),
+          })
+        }
+      >
+        Replace
+      </button>
+      <FileViewerPage />
+    </>
+  );
+}
+
+/** Render a standalone data router with a fresh tab mirror. */
+function standalone(markdown = false, deferred?: Promise<Response>) {
+  const storage = window.sessionStorage;
+  storage.clear();
+  let lookup: AbortSignal | null | undefined;
+  let calls = 0;
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    },
+  );
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.includes('/file-availability?'))
+      return Response.json({ available: ['file', 'other'], expired: [] });
+    if (url.endsWith('/code/definition')) {
+      lookup = init?.signal;
+      if (++calls === 2) return new Promise<Response>(() => {});
+      return Response.json({
+        status: 'ok',
+        locations: [
+          {
+            token: 'other',
+            same_file: calls === 1,
+            path: '/repo/other.ts',
+            display_path: 'other.ts',
+            line: 0,
+            character: 6,
+            end_line: 0,
+            end_character: 7,
+            read_only: false,
+          },
+        ],
+      });
+    }
+    if (url.endsWith('/files/file'))
+      return (
+        deferred ??
+        Response.json(
+          markdown
+            ? {
+                ...file,
+                preview_kind: 'markdown',
+                name: 'file.md',
+                path: '/repo/file.md',
+                text: '# Title\n[line](#L2) [self](file.md) [other](other.ts)',
+                file_links: [
+                  { raw_target: 'file.md', token: 'file' },
+                  { raw_target: 'other.ts', token: 'other' },
+                ],
+              }
+            : file,
+        )
+      );
+    if (url.endsWith('/files/other'))
+      return Response.json({ ...file, token: 'other', name: 'other.ts', path: '/repo/other.ts' });
+    return Response.json({ status: 'not_in_repository' });
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/files/:token',
+        element: (
+          <NavigationHistoryProvider getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              <FindShortcutProvider>
+                <Standalone />
+              </FindShortcutProvider>
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+      },
+    ],
+    {
+      initialEntries: [
+        {
+          pathname: '/files/file',
+          search: '?base=repo',
+          state: {
+            nav: {
+              visitId: 'first',
+              reveal: deferred ? { kind: 'lines', lineStart: 2 } : undefined,
+            },
+          },
+        },
+      ],
+    },
+  );
+  const mount = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <RouterProvider router={router} />
+          </App>
+        </ConfigProvider>
+      </QueryClientProvider>,
+    );
+  const view = mount();
+  return {
+    router,
+    remount: () => {
+      view.unmount();
+      mount();
+    },
+    lookup: () => lookup,
+  };
+}
+
+/** Line visits retain the draft and both surfaces' independent reading positions. */
+it('restores standalone Markdown visits and live undo across POP', async () => {
+  // Arrange
+  const { router } = standalone(true);
+  const link = await screen.findByRole('link', { name: 'line' });
+  const body = link.closest('.sf-viewer-body') as HTMLElement;
+  body.scrollTop = 42;
+  // Act
+  fireEvent.click(link);
+  const view = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  if (!view) throw Error();
+  act(() =>
+    view.dispatch({ changes: { from: 2, insert: 'Draft ' }, selection: { anchor: 3, head: 6 } }),
+  );
+  view.scrollDOM.scrollTop = 91;
+  view.scrollDOM.scrollLeft = 15;
+  expect(router.state.location.hash).toBe('#L2');
+  // Act
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  // Assert
+  expect(await screen.findByRole('heading', { name: 'Draft Title' })).toBeVisible();
+  expect(body.scrollTop).toBe(42);
+  // Act
+  view.scrollDOM.scrollTop = 0;
+  await act(() => router.navigate(1));
+  // Assert
+  expect(EditorView.findFromDOM(screen.getByRole('textbox'))).toBe(view);
+  expect(view.scrollDOM.scrollTop).toBe(91);
+  expect(view.state.selection.main).toMatchObject({ anchor: 3, head: 6 });
+  act(() => {
+    undo(view);
+  });
+  expect(view.state.doc.toString()).toMatch(/^# Title/);
+  act(() => {
+    redo(view);
+  });
+  expect(view.state.doc.toString()).toMatch(/^# Draft/);
+  // Act: same-file link bypasses the guard, nested link does not.
+  await act(() => router.navigate(-1));
+  fireEvent.click(await screen.findByRole('link', { name: 'self' }));
+  await screen.findByRole('button', { name: 'Back' });
+  fireEvent.click(await screen.findByRole('link', { name: 'other' }));
+  // Assert
+  const dialog = await screen.findByRole('dialog');
+  expect(router.state.location.pathname).toBe('/files/file');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/files/other'));
+});
+// A fresh viewer restores the saved selection rather than replaying the original line locator.
+it('restores a standalone raw viewport after pagehide and remount', async () => {
+  // Arrange
+  const { remount } = standalone(true);
+  fireEvent.click(await screen.findByRole('link', { name: 'line' }));
+  const editor = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  if (!editor) throw Error('Missing editor');
+  act(() => editor.dispatch({ selection: { anchor: 3, head: 6 } }));
+  editor.scrollDOM.scrollTop = 91;
+  // Act
+  window.dispatchEvent(new Event('pagehide'));
+  remount();
+  // Assert
+  const restored = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  await waitFor(() => expect(restored?.state.selection.main).toMatchObject({ anchor: 3, head: 6 }));
+  expect(restored?.scrollDOM.scrollTop).toBe(91);
+});
+
+/** Replacing preferences cannot discard or repeat an arrival locator. */
+it('applies standalone reveal once after delayed readiness', async () => {
+  // Arrange
+  const pending = pendingResponse();
+  const { router } = standalone(false, pending.promise);
+  // Act
+  fireEvent.click(screen.getByText('Replace'));
+  pending.resolve(Response.json({ ...file, text: 'one\ntwo' }));
+  const view = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  // Assert
+  await waitFor(() => expect(view?.state.selection.main).toMatchObject({ anchor: 4, head: 7 }));
+  // Act
+  act(() => view?.dispatch({ selection: { anchor: 1 } }));
+  fireEvent.click(screen.getByText('Replace'));
+  // Assert
+  await waitFor(() => expect(router.state.location.state.nav.reveal).toBeUndefined());
+  expect(view?.state.selection.main.head).toBe(1);
+});
+
+/** Symbol jumps use the same verified history as file links. */
+it('pushes standalone symbols, aborts on POP and closes to the origin', async () => {
+  // Arrange
+  const { router, lookup } = standalone();
+  const view = EditorView.findFromDOM(await screen.findByRole('textbox'));
+  if (!view) throw Error();
+  vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 2, assoc: -1 });
+  const jump = () =>
+    fireEvent.click(view.contentDOM.firstElementChild as HTMLElement, { ctrlKey: true });
+  act(() => view.dispatch({ selection: { anchor: 9 } }));
+  view.scrollDOM.scrollTop = 3200;
+  view.scrollDOM.scrollLeft = 40;
+  // Act
+  jump();
+  await screen.findByRole('button', { name: 'Back' });
+  // Assert
+  expect(router.state.location.state.nav.visitId).not.toBe('first');
+  expect(router.state.location.pathname).toBe('/files/file');
+  expect(view.state.selection.main).toMatchObject({ anchor: 6, head: 7 });
+  // Act
+  fireEvent.keyDown(view.contentDOM, { key: 'Escape' });
+  expect(router.state.location.state.nav.visitId).not.toBe('first');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  await waitFor(() => expect(router.state.location.state.nav.visitId).toBe('first'));
+  expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 5 });
+  // Simulate CodeMirror adjusting its estimated line heights before the next measure.
+  view.scrollDOM.scrollTop = 4756;
+  view.scrollDOM.scrollLeft = 0;
+  await waitFor(() => expect(view.scrollDOM.scrollTop).toBe(3200));
+  expect(view.scrollDOM.scrollLeft).toBe(40);
+  await act(() => router.navigate(1));
+  jump();
+  expect(lookup()?.aborted).toBe(false);
+  await act(() => router.navigate(-1));
+  // Assert
+  await waitFor(() => expect(lookup()?.aborted).toBe(true));
+  // A manual scroll wins over pending measurements.
+  fireEvent.wheel(view.scrollDOM);
+  view.scrollDOM.scrollTop = 200;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(view.scrollDOM.scrollTop).toBe(200);
+  // Act
+  await act(() => router.navigate(1));
+  act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '!' } }));
+  jump();
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // An ordinary departure after a cancelled jump must capture the moved caret.
+  act(() =>
+    view.dispatch({
+      changes: { from: view.state.doc.length - 1, to: view.state.doc.length },
+      selection: { anchor: 9 },
+    }),
+  );
+  await act(() => router.navigate(-1));
+  await act(() => router.navigate(1));
+  expect(view.state.selection.main).toMatchObject({ anchor: 9, head: 9 });
+  jump();
+  const close = await screen.findByRole('button', { name: 'Close' });
+  // Assert
+  expect(router.state.location.pathname).toBe('/files/other');
+  fireEvent.click(close);
+  await waitFor(() => expect(router.state.location.state.nav.visitId).toBe('first'));
+});
 
 /** Asserts that an Ant Design button exposes its disabled pending state and loading spinner semantically. */
 function expectPendingButton(button: HTMLElement) {
@@ -647,10 +940,14 @@ it('renders live draft in Markdown Preview while dirty and preserves Save contro
     line.textContent = '# Draft Heading';
   });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeVisible());
+  act(() => EditorView.findFromDOM(textbox)?.dispatch({ selection: { anchor: 2, head: 5 } }));
   fireEvent.click(screen.getByRole('radio', { name: 'Preview' }));
 
   // Assert live draft and mixed-EOL notice rendered in Markdown Preview and Save remains visible.
   expect(await screen.findByRole('heading', { name: 'Draft Heading' })).toBeVisible();
+  expect((screen.getByRole('link', { name: 'Open in new tab' }) as HTMLAnchorElement).hash).toBe(
+    '',
+  );
   expect(screen.getByText(/This file has mixed line endings/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
 });
@@ -946,24 +1243,22 @@ it('locks browser Retry and stale Refresh buttons with stable loading while retr
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <NavigationRouter>
           <App>
             <LiveWorkspaceProvider.Provider value={monitor}>
               <FileViewer
                 browserRequest={{
-                  requestId: 1,
                   target: { kind: 'task', taskId: 'task' },
                   scope: 'project',
                   path: 'file.ts',
                 }}
                 presentation="embedded"
-                positions={new Map()}
                 registeredBase="/repo"
                 onNavigateFile={() => {}}
               />
             </LiveWorkspaceProvider.Provider>
           </App>
-        </MemoryRouter>
+        </NavigationRouter>
       </QueryClientProvider>
     </ConfigProvider>,
   );

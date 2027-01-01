@@ -4,6 +4,7 @@ import { App as AntApp } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
 import { DirtyGuardProvider, useDirtyGuard } from '../../state/DirtyGuardContext';
+import { NavigationRouter } from '../../test/NavigationRouter';
 import { globalPreferences } from '../../test/projectSettings';
 import type { SettingsTab } from './SettingsModal';
 
@@ -446,12 +447,14 @@ it('defers route guard navigation to an in-flight Save instead of exposing Disca
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <AntApp>
-      <DirtyGuardProvider>
-        <QueryClientProvider client={client}>
-          <RouteTrigger onProceed={proceed} onCancel={cancel} />
-          {globalPreferences('titles')}
-        </QueryClientProvider>
-      </DirtyGuardProvider>
+      <NavigationRouter>
+        <DirtyGuardProvider>
+          <QueryClientProvider client={client}>
+            <RouteTrigger onProceed={proceed} onCancel={cancel} />
+            {globalPreferences('titles')}
+          </QueryClientProvider>
+        </DirtyGuardProvider>
+      </NavigationRouter>
     </AntApp>,
   );
 

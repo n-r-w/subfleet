@@ -66,7 +66,7 @@ function usePanel(
 }
 
 /** Owns docked geometry and route-local floating panel visibility. */
-export function usePanels() {
+export function usePanels(centerStageActive = false) {
   const container = useRef<HTMLDivElement>(null);
   const [left, setLeft] = usePreference('subfleet:chats', 'open', 'closed');
   const [wide, setWide] = usePreference('subfleet:activity', 'open', 'closed');
@@ -103,10 +103,10 @@ export function usePanels() {
       setFloating(undefined);
       sources.clear();
     } else if (previous.current !== key && navigation === 'POP') {
-      setFloating(sources.has(key) ? 'Activity' : undefined);
+      setFloating(!centerStageActive && sources.has(key) ? 'Activity' : undefined);
     } else if (floating === 'Activity') sources.add(key);
     previous.current = key;
-  }, [desktop, key, navigation, floating, sources]);
+  }, [desktop, key, navigation, floating, sources, centerStageActive]);
 
   const overlay = desktop ? undefined : floating;
   const chats = usePanel(

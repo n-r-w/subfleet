@@ -1,7 +1,8 @@
 import { App } from 'antd';
-import { lazy, Suspense, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import type { TaskCard } from '../../api/types';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import type { useProjectRoster } from '../../state/useProjectWorkspace';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { ProjectMemoryTab } from '../memory/ProjectMemoryTab';
@@ -60,6 +61,9 @@ export default function ProjectSettings({
   /** Opens global group management. */ onManageGroups?: () => void;
 }) {
   const { message } = App.useApp();
+  const history = useNavigationHistory(),
+    location = useLocation();
+  const directSave = useRef(false);
   const [params, setParams] = useSearchParams();
   const visible = tabs.filter((item) => project.is_git || !('git' in item));
   const tab =
@@ -75,7 +79,7 @@ export default function ProjectSettings({
         current.set('tab', next);
         return current;
       },
-      { replace: true },
+      { replace: true, state: history.buildPreferenceReplaceState(location) },
     );
   }
   const { register, dirtyTabs, save, discard, saving } = useProjectDrafts((failed) => {
@@ -83,8 +87,16 @@ export default function ProjectSettings({
       void message.error(
         `Could not save ${tabs.find((item) => item.key === failed)?.label}. Close the preview to review your edits.`,
       );
-    if (tab !== failed) select(failed);
+    if (!preview && directSave.current && tab !== failed) select(failed);
   });
+  async function saveForm() {
+    directSave.current = true;
+    try {
+      await save();
+    } finally {
+      directSave.current = false;
+    }
+  }
   const dirty = dirtyTabs.size > 0;
   const dirtyNames = joinDirtyScopeLabels(visible, dirtyTabs);
   return (
@@ -93,7 +105,7 @@ export default function ProjectSettings({
         className="sf-project-settings"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void saveForm();
         }}
       >
         <ProjectTabs
@@ -110,7 +122,7 @@ export default function ProjectSettings({
               dirty={dirty}
               saving={saving}
               dirtyNames={dirtyNames}
-              onSave={() => void save()}
+              onSave={() => void saveForm()}
               onDiscard={discard}
             />
           </div>

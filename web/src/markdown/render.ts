@@ -34,6 +34,7 @@ function sanitize(
   markers: ReadonlyMap<string, number>,
 ) {
   const purifier = DOMPurify(window);
+  const headings = new Map<string, number>();
   // DOMPurify drops relative and file: sources before afterSanitizeAttributes runs.
   const images = new WeakMap<Element, string>();
   if (!allowAppRoutes && files) {
@@ -44,6 +45,20 @@ function sanitize(
     });
   }
   purifier.addHook('afterSanitizeAttributes', (node) => {
+    // Reserve both natural and suffixed slugs within this document alone.
+    if (/^H[1-6]$/.test(node.nodeName)) {
+      const base =
+        (node.textContent ?? '')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, '-')
+          .replace(/^-|-$/g, '') || 'heading';
+      let slug = base;
+      let suffix = headings.get(base) ?? 0;
+      while (headings.has(slug)) slug = `${base}-${++suffix}`;
+      headings.set(base, suffix);
+      headings.set(slug, 0);
+      node.setAttribute('data-sf-heading', slug);
+    }
     if (node.hasAttribute(embedAttribute)) {
       const marker = markers.get(node.getAttribute(embedAttribute) ?? '');
       if (marker === undefined) node.removeAttribute(embedAttribute);

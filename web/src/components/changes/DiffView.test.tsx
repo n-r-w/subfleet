@@ -4,7 +4,11 @@ import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { MonitorDemand, WebDiffSection } from '../../api/types';
-import { StubEventSource } from '../../test/shell';
+import { inspector } from '../../test/fileBrowser';
+import { stubElementWidth } from '../../test/layout';
+import { daemon, repo, route } from '../../test/projectWorkspace';
+import { browse, StubEventSource } from '../../test/shell';
+import { connect } from '../../test/workbench';
 
 /** Sample CRLF working-tree text diff with enough unchanged context lines to collapse. */
 const oldContent =
@@ -197,6 +201,36 @@ function openDiff({
   return { state, request };
 }
 
+// Save yields its text before secondary tools move to overflow.
+it.each([700, 930])('budgets compact Save at %i pixels', async (width) => {
+  // Arrange
+  stubElementWidth('sf-diff', width);
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+  daemon(repo);
+  browse(route);
+  await connect();
+  fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
+  const diff = await screen.findByLabelText('Diff');
+  const view = await waitFor(() => {
+    const node = diff.querySelector<HTMLElement>('[contenteditable=true]');
+    const editor = node && EditorView.findFromDOM(node);
+    if (!editor?.state.doc.length) throw Error('Missing editor');
+    return editor;
+  });
+  // Act
+  act(() => view.dispatch({ changes: { from: 0, insert: 'draft' } }));
+  // Assert
+  const header = within(diff);
+  expect(await header.findByRole('button', { name: 'Save' })).not.toHaveTextContent('Save');
+  expect(header.getByRole('button', { name: 'Word wrap' })).toBeVisible();
+  if (width === 930) {
+    expect(header.getByRole('button', { name: 'Open in Files' })).toBeVisible();
+    expect(header.getByRole('button', { name: 'Refresh diff' })).toBeVisible();
+    expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
+  } else expect(header.getByRole('button', { name: 'More actions' })).toBeVisible();
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -204,6 +238,90 @@ afterEach(() => {
 });
 
 describe('DiffView', () => {
+  // Plain patches have no CodeMirror ready notification.
+  it('restores a plain patch on Back', async () => {
+    // Arrange
+    openDiff({
+      sections: [
+        { section: 'unstaged', kind: 'metadata', editable: false, plain_patch: 'mode changed' },
+      ],
+    });
+    const pane = () => document.querySelector<HTMLElement>('.sf-diff-sections');
+    await screen.findByText('mode changed');
+    const first = pane();
+    if (!first) throw Error();
+    first.scrollTop = 84;
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    await screen.findByText('2/2');
+    window.history.back();
+    // Assert
+    await screen.findByText('1/2');
+    await waitFor(() => expect(pane()?.scrollTop).toBe(84));
+  });
+  // Collapsed staged and working sections retain independent reopened blocks.
+  it.each([true, false])(
+    'restores merge sections, selection and scroll with passive caret: %s',
+    async (passive) => {
+      // Arrange
+      const text = {
+        kind: 'text' as const,
+        old_content: oldContent.repeat(4),
+        new_content: newContent.repeat(4),
+      };
+      openDiff({
+        combined: true,
+        sections: [
+          { ...text, section: 'staged', editable: false },
+          { ...text, section: 'unstaged', editable: true, content_hash: 'working' },
+        ],
+      });
+      await waitFor(() => expect(getEditableDiffTextbox()).toBeVisible());
+      const folds = () => Array.from(document.querySelectorAll('.cm-merge-b .cm-collapsedLines'));
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse unmodified lines' }));
+      await waitFor(() => expect(folds().length).toBeGreaterThan(2));
+      const blocks = () =>
+        Array.from(document.querySelectorAll<HTMLElement>('.cm-merge-b .cm-content'), (node) => {
+          const view = EditorView.findFromDOM(node);
+          if (!view) throw Error();
+          return [2, 15, 28, 41].map(
+            (line) => view.lineBlockAt(view.state.doc.line(line).from).type,
+          );
+        });
+      for (const section of ['staged', 'unstaged']) {
+        const fold = Array.from(
+          document.querySelectorAll(`[data-section="${section}"] .cm-merge-b .cm-collapsedLines`),
+        ).at(passive ? -1 : 0);
+        if (!fold) throw Error();
+        fireEvent.click(fold);
+      }
+      const remaining = blocks();
+
+      const editor = () => EditorView.findFromDOM(getEditableDiffTextbox());
+      const view = editor();
+      if (!view) throw Error();
+      if (!passive) act(() => view.dispatch({ selection: { anchor: 2, head: 4 } }));
+      view.scrollDOM.scrollLeft = 37;
+      const pane = () => document.querySelector<HTMLElement>('.sf-diff-sections');
+      const first = pane();
+      if (!first) throw Error();
+      first.scrollTop = 152;
+      // Act
+      fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+      await screen.findByText('2/2');
+      await waitFor(() => expect(editor()).not.toBe(view));
+      window.history.back();
+      // Assert
+      await screen.findByText('1/2');
+      await waitFor(() => expect(pane()?.scrollTop).toBe(152));
+      expect(editor()?.scrollDOM.scrollLeft).toBe(37);
+      expect(editor()?.state.selection.main).toMatchObject(
+        passive ? { anchor: 0, head: 0 } : { anchor: 2, head: 4 },
+      );
+      expect(blocks()).toEqual(remaining);
+      expect(screen.getByRole('button', { name: 'Expand all unmodified lines' })).toBeVisible();
+    },
+  );
   // Expanded comparisons reveal the changed line instead of leaving the reader at the file header.
   it('centers the first change when opening and re-expanding a comparison', async () => {
     // Load the lazy editor before measuring initial navigation on a cold module cache.
@@ -223,6 +341,22 @@ describe('DiffView', () => {
 
     // Assert the change stays discoverable when the leading lines return.
     await waitFor(() => expect(scroll).toHaveBeenCalledWith(firstChange, { y: 'center' }));
+
+    // Act: return to the expanded viewport after the neighboring comparison has settled.
+    const pane = document.querySelector<HTMLElement>('.sf-diff-sections');
+    if (!pane) throw Error();
+    pane.scrollTop = 73;
+    scroll.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    await screen.findByText('2/2');
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(firstChange, { y: 'center' }));
+    scroll.mockClear();
+    window.history.back();
+
+    // Assert a saved visit is not a request to center the first change.
+    await waitFor(() => expect(document.querySelector('.sf-diff-sections')?.scrollTop).toBe(73));
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(scroll).not.toHaveBeenCalledWith(firstChange, { y: 'center' });
   });
 
   // Standalone monitoring refreshes an unchanged M comparison on git hints and purges removed owners.

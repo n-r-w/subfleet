@@ -23,7 +23,6 @@ import {
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import {
   FileAvailabilityProvider,
   useFileAvailabilityStore,
@@ -31,6 +30,8 @@ import {
 import { isFileGrantQuery, purgeFileGrantQueries } from '../../state/fileQueries';
 import type { MemoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { parseWorkbenchInspection } from '../../state/navigationHistory';
 import { type SessionDetailCache, visibleTranscriptEntries } from '../../state/sessionCache';
 import {
   sessionEntryDetailFamily,
@@ -66,15 +67,14 @@ import { useWorkbench } from '../../state/useWorkbench';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import type { CheckoutWork } from '../changes/ChangesPanel';
 import type { TreeScope } from '../changes/ChangesToolbar';
-import type { ReviewContext, ReviewDraft } from '../changes/reviewPair';
+import type { ReviewDraft } from '../changes/reviewPair';
 import { matchesDiffSelection, useCheckout } from '../changes/useCheckout';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
-import { SymbolBack } from '../codenav/host';
-import { CenterInspectionStage, centerSurface } from '../fileviewer/CenterInspectionStage';
+
 import { useTryCloseForegroundFind } from '../find/FindShortcutContext';
 import { FindBarBoundary, FindTriggerButton } from '../find/FindTrigger';
 import { ProjectDialogs } from '../projects/ProjectDialogs';
@@ -106,6 +106,12 @@ const operationUnavailable = 'Operation status unavailable';
 const SESSION_HEADER_LOAD_ERROR = 'Session header could not be loaded.';
 const TRANSCRIPT_LOAD_ERROR = 'Session transcript could not be loaded.';
 
+/** Inspection routing and grant recovery load only for an active preview. */
+const CenterInspectionStage = lazy(() =>
+  import('../fileviewer/CenterInspectionStage').then(({ CenterInspectionStage }) => ({
+    default: CenterInspectionStage,
+  })),
+);
 /** The Changes inspector is not part of the default Activity entry graph. */
 const ChangesPanel = lazy(() => import('../changes/ChangesPanel'));
 /** The Project View and its styles load only on a project route. */
@@ -156,6 +162,7 @@ function BranchHeader({
   work,
   onSelect,
   onBack,
+  onClose,
   findControl,
 }: {
   sessionId: string;
@@ -170,6 +177,7 @@ function BranchHeader({
   work: Workbench;
   onSelect: (id: string) => void;
   onBack: () => void;
+  /** Return to the main chat. */ onClose: () => void;
   /** Full-history find for the managed branch. */
   findControl?: ReactNode;
 }) {
@@ -179,9 +187,9 @@ function BranchHeader({
   return (
     <ChunkErrorBoundary
       errorTitle={SESSION_HEADER_LOAD_ERROR}
-      navigation={<ViewHeader className="sf-detail-head" onBack={onBack} />}
+      navigation={<ViewHeader className="sf-detail-head" onBack={onBack} onClose={onClose} />}
     >
-      <Suspense fallback={null}>
+      <Suspense fallback={<ViewHeader onBack={onBack} onClose={onClose} />}>
         <SessionHeader
           homePath={detail?.home_path ?? homePath}
           session={session}
@@ -192,6 +200,7 @@ function BranchHeader({
           )}
           onSelectSession={onSelect}
           onBack={onBack}
+          onClose={onClose}
           actions={chat && stop.button}
           findControl={findControl}
         />
@@ -240,7 +249,10 @@ function WorkbenchShell({
   const { taskId, sessionId, projectKey } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { confirmNavigation } = useDirtyGuard();
+  const history = useNavigationHistory();
+  const centerStageActive = !!parseWorkbenchInspection(location);
+  const [revokedToken, setRevokedToken] = useState<string>();
+  const [deniedScope, setDeniedScope] = useState<string>();
   const locationKey = location.key;
   const navigationType = useNavigationType();
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
@@ -251,7 +263,7 @@ function WorkbenchShell({
   }, [leavingDeleted, locationKey, visible]);
   const [addingProject, setAddingProject] = useState(false);
   const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
-  const panels = usePanels();
+  const panels = usePanels(centerStageActive);
   const [focusMode, setFocusMode] = useState<FocusMode>('none');
   const terminalExpanded = panels.desktop && focusMode === 'terminal';
   const [emptiedTerminalScopes] = useState(() => new Set<string>());
@@ -284,7 +296,7 @@ function WorkbenchShell({
     exposed: !boardOpen && !terminalExpanded && !panels.overlay,
     purgeScopes: (matches) => fileBrowser.purgeScopes(matches),
     resetCheckout: () => route.selectCheckout(undefined, true),
-    clearHostedReview: () => setHostedReview(undefined),
+    hasActiveInspection: centerStageActive,
   });
   const project = projectWorkspace.project;
   const projectTarget = project ? projectWorkspace.target : undefined;
@@ -395,22 +407,15 @@ function WorkbenchShell({
   const projectRoute = projectKey ? { projectKey, isGit: !!project?.is_git } : undefined;
   const route = useReview(id, sessionId, projectRoute);
   const viewingSession = !!sessionId;
-  const [hostedReview, setHostedReview] = useState<ReviewContext>();
-  const checkoutTarget: WorkspaceTarget | undefined = project?.is_git
-    ? projectTarget
-    : id
-      ? { kind: 'task', taskId: id, sessionId: route.worktree }
-      : undefined;
+
+  const checkoutTarget: WorkspaceTarget | undefined =
+    project?.is_git || (project && route.inspection?.kind === 'hosted')
+      ? projectTarget
+      : id
+        ? { kind: 'task', taskId: id, sessionId: route.worktree }
+        : undefined;
   const scopeKey = checkoutTarget ? workspaceTargetKey(checkoutTarget) : '';
-  const hosted =
-    hostedReview && workspaceTargetKey(hostedReview.target) === scopeKey ? hostedReview : undefined;
-  const inspectionKind = centerSurface(
-    route,
-    !!hosted,
-    !!fileBrowser.previewStack.length,
-    !!checkoutTarget,
-  );
-  const centerStageActive = inspectionKind !== undefined;
+  const inspectionKind = route.inspection?.kind;
   const centerExposed = !boardOpen && !overlay && focusMode !== 'terminal';
   const timelineVisible = centerExposed && !centerStageActive;
   const activeTaskProject =
@@ -451,6 +456,8 @@ function WorkbenchShell({
   const activeTranscriptCovered =
     !timelineVisible || addingProject || !!launchPreset || !!lifecycle.confirmation;
   const memory = useWorkbenchMemory({
+    hasSavedPosition: () =>
+      sessionId ? positions.has(sessionId) : !!id && historyPositions.has(id),
     conversationKey,
     ready: managedView && (sessionId ? !!sessionDetail : mounted),
     covered: activeTranscriptCovered,
@@ -684,10 +691,10 @@ function WorkbenchShell({
   function onTasksDeleted(event: TasksDeleted) {
     reconcileStreamDeleted(event.task_ids, 'fleet');
   }
-  // Clear navigation and cached replacement grants outside the token-keyed purge.
+  // Keep the route mounted so the denied viewer retains its navigation.
   function onGrantInvalid(token: string) {
     fileAvailability.invalidate(token);
-    fileBrowser.purgeToken(token);
+    setRevokedToken(token);
     const filters = {
       predicate: ({
         queryKey,
@@ -702,17 +709,14 @@ function WorkbenchShell({
           queryKey[0] === 'fileLocation') &&
         (state.data as { token?: string } | undefined)?.token === token,
     };
-    const queries = queryClient.getQueryCache().findAll(filters);
-    if (
-      queries.some((query) => query.getObserversCount() > 0 && query.queryKey[0] === 'fileLocation')
-    )
-      route.closeFiles();
-    if (
-      queries.some((query) => query.getObserversCount() > 0 && query.queryKey[0] === 'browserFile')
-    )
-      fileBrowser.close();
+
     void queryClient.cancelQueries(filters);
-    queryClient.removeQueries(filters);
+    // Active browser/link observers need the revoked identity to render the denial.
+    // These queries are evicted on unmount (gcTime: 0).
+    queryClient.removeQueries({
+      ...filters,
+      predicate: (query) => query.getObserversCount() === 0 && filters.predicate(query),
+    });
   }
   // Cancel in-flight reads before dropping their owner-scoped cache entries.
   function purgeScopedQueries(matches: (key: string) => boolean) {
@@ -763,26 +767,17 @@ function WorkbenchShell({
         const matches = (key: string) => aliases.has(key);
         fileBrowser.purgeScopes(matches);
         purgeScopedQueries(matches);
-        if (hostedReview && aliases.has(workspaceTargetKey(hostedReview.target)))
-          setHostedReview(undefined);
-        if (
-          route.diffSelection &&
-          checkoutTarget &&
-          aliases.has(workspaceTargetKey(checkoutTarget))
-        )
-          route.closeDiff();
+        if (aliases.has(scopeKey)) setDeniedScope(scopeKey);
       } else if (item.kind === 'task' && task_id) {
-        if (hostedReview?.target.kind === 'task' && hostedReview.target.taskId === task_id)
-          setHostedReview(undefined);
         deletedTaskIds.push(task_id);
       } else if (item.kind === 'member' && session_id) {
         purgeSessionEntryDetails(queryClient, session_id);
         const matches = (key: string) => matchesRemovedWorkspace(key, item);
         purgeScopedQueries(matches);
-        if (hostedReview && matches(workspaceTargetKey(hostedReview.target)))
-          setHostedReview(undefined);
-        if (checkoutTarget && matches(workspaceTargetKey(checkoutTarget)))
-          route.selectWorktree(undefined);
+        if (checkoutTarget && matches(scopeKey)) {
+          if (centerStageActive) setDeniedScope(scopeKey);
+          else route.selectWorktree(undefined);
+        }
       }
     }
     reconcileStreamDeleted(deletedTaskIds, 'monitor');
@@ -811,16 +806,28 @@ function WorkbenchShell({
   const filesExposed = activity.visible && !inspectorCovered;
   const canFocusCenter =
     panels.desktop && (focusMode === 'center' || chats.visible || activity.visible);
-  const clearTransient = useEffectEvent(() => {
-    setHostedReview(undefined);
-    fileBrowser.close();
-    if (centerStageActive && (route.path || route.files.length) && !panels.desktop) dismiss(true);
-  });
-  const previousLocation = useRef(locationKey);
+  const returnFocus = useRef<Element | null>(null);
+  const previousVisit = useRef(history.visitId);
   useLayoutEffect(() => {
-    if (previousLocation.current !== locationKey && navigationType === 'POP') clearTransient();
-    previousLocation.current = locationKey;
-  }, [locationKey, navigationType]);
+    if (previousVisit.current === history.visitId) return;
+    previousVisit.current = history.visitId;
+    setBoardOpen(false);
+    memory.closeSearch(false);
+    if (focusMode === 'terminal' && (centerStageActive || navigationType === 'POP'))
+      setFocusMode('none');
+    if (!panels.desktop && (centerStageActive || boardOpen)) dismiss(centerStageActive);
+    if (!viewingSession) returnFocus.current = null;
+  }, [
+    history.visitId,
+    memory.closeSearch,
+    focusMode,
+    centerStageActive,
+    navigationType,
+    panels.desktop,
+    dismiss,
+    viewingSession,
+    boardOpen,
+  ]);
   const findControl = memory.openFind && (
     <FindTriggerButton
       ref={memory.findFocus.triggerRef}
@@ -849,7 +856,9 @@ function WorkbenchShell({
     </FindBarBoundary>
   );
   const previewPath =
-    route.files.length > 0 || fileBrowser.previewStack.length > 0 ? loadedPreviewPath : undefined;
+    inspectionKind === 'link' || inspectionKind === 'grant' || inspectionKind === 'browser'
+      ? loadedPreviewPath
+      : undefined;
   const [fileScopes, setFileScopes] = useState<Record<string, TreeScope>>({});
   const terminalTarget: WorkspaceTarget | undefined =
     projectTarget ?? (snapshot ? { kind: 'task', taskId: snapshot.task.id, sessionId } : undefined);
@@ -873,54 +882,43 @@ function WorkbenchShell({
   const scope = fileScopes[scopeKey] ?? {};
   const [checkoutWork, setCheckoutWork] = useState(() => new Map<string, CheckoutWork>());
   const [reviewDrafts, setReviewDrafts] = useState(() => new Map<string, ReviewDraft>());
-  useLayoutEffect(() => {
-    setHostedReview((open) =>
-      open && workspaceTargetKey(open.target) === scopeKey ? open : undefined,
-    );
-  }, [scopeKey]);
-  const listBase = route.diffBase ?? scope.base;
+  const routedDiff = route.diffSelection;
+  const effectiveChangesScope = {
+    ...scope,
+    commit: routedDiff ? routedDiff.commit : scope.commit,
+    base: routedDiff?.base ?? scope.base,
+    uncommitted:
+      routedDiff?.layer === 'committed' || routedDiff?.layer === 'commit'
+        ? false
+        : scope.uncommitted,
+  };
+  const listBase = effectiveChangesScope.base;
   const checkout = useCheckout(
     project || snapshot ? checkoutTarget : undefined,
     snapshot,
-    !boardOpen &&
-      focusMode !== 'terminal' &&
-      ((activity.visible && route.panel === 'changes' && overlay !== 'Chats') ||
-        (!!route.path && centerExposed)),
+    (activity.visible && route.panel === 'changes' && overlay !== 'Chats') ||
+      ((inspectionKind === 'diff' || inspectionKind === 'hosted') && centerExposed),
     outcomeCursor,
-    { base: listBase, commit: route.diffCommit ?? scope.commit },
+    { base: listBase, commit: effectiveChangesScope.commit },
     checkoutRevision,
   );
 
-  const browserPreview =
-    filesTarget && fileBrowser.previewStack.length > 0
-      ? {
-          target: filesTarget,
-          stack: fileBrowser.previewStack,
-          positions: fileBrowser.previewPositions,
-          onBack: fileBrowser.back,
-          onClose: fileBrowser.close,
-          onOpenNested: fileBrowser.openNested,
-        }
-      : undefined;
   function showInFiles(path: string, openFromDiff: boolean) {
-    const run = () => {
-      if (openFromDiff) {
-        // Open the file in FileViewer first, then reveal it in Project Files so pendingReveal and selection survive open's reset.
-        const name = path.split('/').at(-1) || path;
-        fileBrowser.open('project', path, name);
-        fileBrowser.revealProjectFile(path);
-        setFocusMode('none');
-        route.closeDiff('files');
-        if (panels.desktop) activity.open();
-        else dismiss(true);
-        return;
-      }
-      fileBrowser.revealProjectFile(path);
-      route.tab('files');
-      activity.open();
-    };
-    if (openFromDiff) confirmNavigation(run);
-    else run();
+    if (openFromDiff) {
+      route.openBrowserFile('project', path, {
+        panel: 'files',
+        onCommit: () => {
+          fileBrowser.revealProjectFile(path);
+          setFocusMode('none');
+          if (panels.desktop) activity.open();
+          else dismiss(true);
+        },
+      });
+      return;
+    }
+    fileBrowser.revealProjectFile(path);
+    route.tab('files');
+    activity.open();
   }
 
   const diff = checkoutTarget
@@ -929,114 +927,84 @@ function WorkbenchShell({
         checkout,
         linkedRoot,
         theme: themeMode,
-        uncommitted: scope.uncommitted,
+        uncommitted: effectiveChangesScope.uncommitted,
         search: scope.search,
         listBase,
         onShowInFiles: (path: string) => showInFiles(path, true),
       }
     : undefined;
 
-  const symbolBack = useRef<(() => void) | null>(null);
-  const inspection = (
-    <SymbolBack.Provider value={symbolBack}>
-      <CenterInspectionStage
-        review={route}
-        taskId={id}
-        sessionId={sessionId}
-        gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
-        registeredBase={registeredBase}
-        onLoadedPath={reportPreviewPath}
-        browser={browserPreview}
-        diff={diff}
-        exposed={centerExposed}
-        focusExpanded={focusMode === 'center'}
-        canToggleFocus={canFocusCenter}
-        onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
-        hosted={
-          hosted && {
-            context: hosted,
+  const stageNavigation = <ViewHeader onBack={route.back} onClose={route.closeToRoot} />;
+  const inspection = centerStageActive && (
+    <ChunkErrorBoundary navigation={stageNavigation}>
+      <Suspense fallback={<ChunkLoading navigation={stageNavigation} />}>
+        <CenterInspectionStage
+          review={route}
+          taskId={id}
+          sessionId={sessionId}
+          gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
+          registeredBase={registeredBase}
+          filesTarget={filesTarget}
+          scope={effectiveChangesScope}
+          denied={projectWorkspace.checkoutGone || checkout.removed || deniedScope === scopeKey}
+          revokedToken={revokedToken}
+          onLoadedPath={reportPreviewPath}
+          diff={diff}
+          exposed={centerExposed}
+          focusExpanded={focusMode === 'center'}
+          canToggleFocus={canFocusCenter}
+          onToggleFocus={() => setFocusMode(focusMode === 'center' ? 'none' : 'center')}
+          hosted={{
             drafts: reviewDrafts,
             updateDraft: (key, update) =>
               setReviewDrafts((previous) => new Map(previous).set(key, update(previous.get(key)))),
-            close: () => setHostedReview(undefined),
-          }
-        }
-      />
-    </SymbolBack.Provider>
+          }}
+        />
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 
-  const closeFileBrowser = useRef(fileBrowser.close);
-  useLayoutEffect(() => {
-    closeFileBrowser.current = fileBrowser.close;
-  }, [fileBrowser.close]);
-  const clearLocalInspection = useCallback(() => {
-    setHostedReview(undefined);
-    closeFileBrowser.current();
-  }, []);
-
-  // Only deliberate sidebar navigation opens a closed desktop Inspector.
+  const pushOwner = useCallback(
+    (dest: string, run: () => void) => {
+      const state = history.buildPushState();
+      history.stageCommand({ targetVisitId: state.nav.visitId, run });
+      void navigate(dest, { state });
+    },
+    [history, navigate],
+  );
   const selectProject = useCallback(
     (next: TaskCard['project']) => {
-      const run = () => {
-        if (next.key !== projectKey) {
-          clearLocalInspection();
-          void navigate(
-            projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
-          );
-        }
+      const reveal = () => {
         if (activity.fixed) activity.open();
         else dismiss();
       };
-      if (next.key !== projectKey) confirmNavigation(run);
-      else run();
+      if (next.key === projectKey && !centerStageActive) return reveal();
+      pushOwner(
+        projectDestination({ projectKey: next.key, isGit: next.is_git }, location.search),
+        reveal,
+      );
     },
-    [
-      activity,
-      clearLocalInspection,
-      confirmNavigation,
-      dismiss,
-      location.search,
-      navigate,
-      projectKey,
-    ],
+    [projectKey, centerStageActive, pushOwner, location.search, activity, dismiss],
   );
-
-  function openBrowserFile(scope: 'project' | 'host', path: string, name: string) {
-    confirmNavigation(() => {
-      // The browser projects only the stack belonging to the current workspace target.
-      const entry = fileBrowser.previewStack[0];
-      const toggling = entry?.kind === 'browser' && entry.path === path && entry.scope === scope;
-      clearLocalInspection();
-      route.clearInspection();
-      if (!panels.desktop) dismiss(true);
-      if (toggling) fileBrowser.clearProjectSelection();
-      else fileBrowser.open(scope, path, name);
-    });
+  function commitFileSelection() {
+    fileBrowser.clearProjectSelection();
+    if (!panels.desktop) dismiss(true);
   }
-
+  function openBrowserFile(scope: 'project' | 'host', path: string) {
+    const active = route.inspection;
+    if (active?.kind === 'browser' && active.scope === scope && active.path === path)
+      route.closeInspection(commitFileSelection);
+    else route.openBrowserFile(scope, path, { onCommit: commitFileSelection });
+  }
   function openTranscriptFile(request: Parameters<typeof route.openFile>[0]) {
-    confirmNavigation(() => {
-      clearLocalInspection();
-      fileBrowser.clearProjectSelection();
-      if (!panels.desktop) dismiss(true);
-      route.openFile(request);
-    });
+    route.openFile(request, commitFileSelection);
   }
-
-  const selectSessionRoute = route.select;
   const handleSelectSession = useCallback(
-    (target: string) => {
-      confirmNavigation(() => {
-        clearLocalInspection();
-        dismiss();
-        selectSessionRoute(target);
-      });
-    },
-    [clearLocalInspection, confirmNavigation, dismiss, selectSessionRoute],
+    (target: string) => route.select(target, () => dismiss()),
+    [route, dismiss],
   );
   useRefreshSessionDetail(detail, snapshot, id, sessionId);
 
-  const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
     if (viewingSession) {
       returnFocus.current ??= document.activeElement;
@@ -1053,11 +1021,10 @@ function WorkbenchShell({
   // Navigation uncovers the destination without restoring the previous review's focus.
   const uncoverSelection = useCallback(() => {
     returnFocus.current = null;
-    clearLocalInspection();
     setFocusMode('none');
     dismiss();
     startTransition(() => setBoardOpen(false));
-  }, [clearLocalInspection, dismiss]);
+  }, [dismiss]);
 
   const closeBoard = useCallback(() => {
     setBoardOpen(false);
@@ -1094,12 +1061,7 @@ function WorkbenchShell({
     }
     if (focusMode === 'terminal') return;
     if (focusMode === 'center') setFocusMode('none');
-    else if (symbolBack.current) symbolBack.current();
-    else if (inspectionKind === 'hosted') setHostedReview(undefined);
-    else if (inspectionKind === 'link') confirmNavigation(() => route.back());
-    else if (inspectionKind === 'browser') confirmNavigation(() => fileBrowser.back());
-    else if (inspectionKind === 'diff') confirmNavigation(() => route.closeDiff());
-    else if (viewingSession) confirmNavigation(() => route.close());
+    else if (centerStageActive || viewingSession) route.back();
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
@@ -1250,42 +1212,32 @@ function WorkbenchShell({
   );
   const handleSelectActivityTask = useCallback(
     (taskId: string, targetProjectKey: string) => {
-      confirmNavigation(() => {
+      pushOwner(taskDestination(taskId, location.search), () => {
         uncoverSelection();
         chatList.revealProject(targetProjectKey);
-        void navigate(taskDestination(taskId, location.search));
       });
     },
-    [chatList, confirmNavigation, location.search, navigate, uncoverSelection],
+    [pushOwner, location.search, uncoverSelection, chatList],
   );
   const handleSelectChat = useCallback(() => {
-    clearLocalInspection();
     setFocusMode('none');
     dismiss();
-  }, [clearLocalInspection, dismiss]);
+  }, [dismiss]);
   const openSettings = memory.settings[1];
   const handleOpenGroupSettings = useCallback(() => openSettings('groups'), [openSettings]);
   const handleOpenAddProject = useCallback(() => setAddingProject(true), []);
   const handleOpenProjectSettings = useCallback(
     (project: TaskCard['project']) =>
-      confirmNavigation(() => {
-        clearLocalInspection();
-        dismiss();
-        void navigate(
-          projectDestination({ projectKey: project.key, isGit: project.is_git }, location.search, {
-            checkout: project.key === projectKey ? worktreeId : undefined,
-          }),
-        );
-      }),
-    [
-      confirmNavigation,
-      clearLocalInspection,
-      dismiss,
-      location.search,
-      projectKey,
-      worktreeId,
-      navigate,
-    ],
+      pushOwner(
+        projectDestination({ projectKey: project.key, isGit: project.is_git }, location.search, {
+          checkout: project.key === projectKey ? worktreeId : undefined,
+        }),
+        () => {
+          if (activity.fixed) activity.open();
+          else dismiss();
+        },
+      ),
+    [pushOwner, location.search, projectKey, worktreeId, activity, dismiss],
   );
   const openGlobalSearch = memory.openSearch;
   const handleSearchProject = useMemo(
@@ -1303,17 +1255,10 @@ function WorkbenchShell({
   );
   const handleSelectInspectorSession = useCallback(
     (target: string) => {
-      if (target === sessionId) {
-        confirmNavigation(() => {
-          clearLocalInspection();
-          dismiss();
-          route.close();
-        });
-        return;
-      }
-      handleSelectSession(target);
+      if (target === sessionId) route.closeToRoot();
+      else handleSelectSession(target);
     },
-    [clearLocalInspection, confirmNavigation, dismiss, handleSelectSession, route, sessionId],
+    [sessionId, route, handleSelectSession],
   );
 
   const shell = (
@@ -1444,8 +1389,16 @@ function WorkbenchShell({
           >
             {readError && <ReadIssue query={{ ...task, error: readError }} />}
             {projectKey ? (
-              <ChunkErrorBoundary key={projectKey} errorTitle={PROJECT_LOAD_ERROR}>
-                <Suspense fallback={<ChunkLoading />}>
+              <ChunkErrorBoundary
+                key={projectKey}
+                errorTitle={PROJECT_LOAD_ERROR}
+                navigation={centerStageActive ? stageNavigation : undefined}
+              >
+                <Suspense
+                  fallback={
+                    <ChunkLoading navigation={centerStageActive ? stageNavigation : undefined} />
+                  }
+                >
                   <ProjectWorkspace
                     workspace={projectWorkspace}
                     review={route}
@@ -1455,13 +1408,7 @@ function WorkbenchShell({
                     onLaunch={work.live ? work.setLaunchPreset : undefined}
                     onManageGroups={handleOpenGroupSettings}
                     onWorkspaceChanged={refreshWorkspace}
-                    onSelectCheckout={(next) => {
-                      if (next === route.checkout) return;
-                      confirmNavigation(() => {
-                        clearLocalInspection();
-                        route.selectCheckout(next);
-                      });
-                    }}
+                    onSelectCheckout={(next) => route.selectCheckout(next)}
                   />
                 </Suspense>
               </ChunkErrorBoundary>
@@ -1524,6 +1471,7 @@ function WorkbenchShell({
                 work={work}
                 onSelect={handleSelectSession}
                 onBack={route.back}
+                onClose={route.closeToRoot}
                 findControl={findControl}
               />
               {renderDetailPane()}
@@ -1632,6 +1580,7 @@ function WorkbenchShell({
                   review={route}
                   linkedRoot={linkedRoot}
                   scope={scope}
+                  effectiveScope={effectiveChangesScope}
                   setScope={(next) =>
                     setFileScopes((previous) => ({ ...previous, [scopeKey]: next }))
                   }
@@ -1644,40 +1593,28 @@ function WorkbenchShell({
                       }),
                     )
                   }
-                  openReview={(context) => {
-                    confirmNavigation(() => {
-                      clearLocalInspection();
-                      route.clearInspection();
-                      if (!panels.desktop) dismiss(true);
-                      setHostedReview(context);
-                    });
-                  }}
+                  openReview={(context) => route.openHostedReview(context.pair)}
                   open={(targetRoot, path, options) => {
-                    confirmNavigation(() => {
-                      clearLocalInspection();
-                      if (!panels.desktop) dismiss(true);
-                      if (
-                        route.diffSelection &&
-                        matchesDiffSelection(
-                          route.diffSelection,
-                          targetRoot,
-                          path,
-                          { ...options, layer: options?.layer ?? 'local' },
-                          true,
-                        )
-                      ) {
-                        route.closeDiff();
-                        return;
-                      }
-                      route.diff(targetRoot, path, options);
-                    });
+                    if (
+                      route.diffSelection &&
+                      matchesDiffSelection(
+                        route.diffSelection,
+                        targetRoot,
+                        path,
+                        { ...options, layer: options?.layer ?? 'local' },
+                        true,
+                      )
+                    )
+                      route.closeInspection();
+                    else
+                      route.diff(
+                        targetRoot,
+                        path,
+                        options,
+                        panels.desktop ? undefined : () => dismiss(true),
+                      );
                   }}
-                  select={(target) => {
-                    confirmNavigation(() => {
-                      clearLocalInspection();
-                      route.selectWorktree(target);
-                    });
-                  }}
+                  select={route.selectWorktree}
                   onShowInFiles={(path) => showInFiles(path, false)}
                 />
               </Suspense>

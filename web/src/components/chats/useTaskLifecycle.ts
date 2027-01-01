@@ -31,6 +31,8 @@ import type {
   WorktreeRemoveOptions,
 } from '../../api/types';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { parseWorkbenchInspection } from '../../state/navigationHistory';
 import { taskPath } from '../../state/useReview';
 import type { useChatList } from './useChatList';
 
@@ -331,6 +333,7 @@ export function useTaskLifecycle({
   const client = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const history = useNavigationHistory();
   const { confirmNavigation, hasDirty } = useDirtyGuard();
   const { notification: notice } = AntApp.useApp();
   const [confirmation, setConfirmation] = useState<LifecycleConfirmation>();
@@ -352,6 +355,8 @@ export function useTaskLifecycle({
     onWorkspaceChanged,
     dismiss,
     locationKey: location.key,
+    location,
+    history,
   });
   const requestId = useRef(0);
   const [request, setRequest] = useState<{
@@ -361,7 +366,9 @@ export function useTaskLifecycle({
     from: string;
   }>();
   const requestMatches =
-    request && location.state?.lifecycleRequest === request.token && selected === request.task;
+    request &&
+    (location.key === request.from || location.state?.lifecycleRequest === request.token) &&
+    selected === request.task;
   useEffect(() => {
     if (request && location.key !== request.from && !requestMatches) setRequest(undefined);
   }, [location.key, request, requestMatches]);
@@ -416,6 +423,8 @@ export function useTaskLifecycle({
       onWorkspaceChanged,
       dismiss,
       locationKey: location.key,
+      location,
+      history,
     };
     const previous = sidebar.current?.view.selected === selected ? sidebar.current : undefined;
     const sameFilters = previous?.filters === chatList.filters;
@@ -464,9 +473,15 @@ export function useTaskLifecycle({
 
   function requestActivation(task: string, kind: 'focus' | 'rename') {
     const token = ++requestId.current;
-    setRequest({ token, task, kind, from: latest.current.locationKey });
-    latest.current.dismiss();
-    void navigate(taskPath(task), { state: { lifecycleRequest: token } });
+    const { history, location } = latest.current;
+    const run = () => {
+      setRequest({ token, task, kind, from: location.key });
+      latest.current.dismiss();
+    };
+    if (location.pathname === taskPath(task) && !parseWorkbenchInspection(location)) return run();
+    const state = history.buildPushState(undefined, { lifecycleRequest: token });
+    history.stageCommand({ targetVisitId: state.nav.visitId, run });
+    void navigate(taskPath(task), { state });
   }
 
   // Completing an activation must not clear a different request that replaced it.
@@ -491,7 +506,10 @@ export function useTaskLifecycle({
     const current = view.current;
     const list = previous.selected === current.selected ? previous : current;
     const next = neighbor(list, available);
-    void navigate(next ? taskPath(next.id) : '/', { replace: true });
+    void navigate(next ? taskPath(next.id) : '/', {
+      replace: true,
+      state: latest.current.history.buildSemanticReplaceState(),
+    });
   }
 
   function redirectArchived(previous: SidebarView, available: (id: string) => boolean) {

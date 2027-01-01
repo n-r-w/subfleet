@@ -1,10 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { checkoutState } from '../components/changes/fixtures.testdata';
-import { MonitorShell } from '../components/shell/MonitorShell';
-import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { browse, detail, page, StubEventSource, task } from '../test/shell';
 
@@ -264,7 +260,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'aria-current',
       'true',
     );
-    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
     expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
@@ -488,22 +484,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({ root: '/main', files: [], workspaces: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
     });
-    const router = createMemoryRouter(
-      [
-        {
-          path: '/tasks/:taskId',
-          element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />,
-        },
-      ],
-      { initialEntries: ['/tasks/orch-alpha', '/tasks/orch-alpha'] },
-    );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <FeedbackProvider>
-          <RouterProvider router={router} />
-        </FeedbackProvider>
-      </QueryClientProvider>,
-    );
+    const { router } = browse('/tasks/orch-alpha');
+    await act(() => router.navigate('/tasks/orch-alpha'));
     resize(400);
 
     // Act and assert: Back leaves the Inspector source, Forward restores the same selected tab.
@@ -901,7 +883,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const sessionPane = await screen.findByLabelText('Session detail');
     expect(within(sessionPane).getByRole('button', { name: 'Back' })).toBeVisible();
     expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
-    expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
+    expect(within(sessionPane).getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 
@@ -980,7 +962,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
       within(diffPane).getByRole('button', { name: 'Previous file' }),
     );
-    expect(within(diffPane).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(within(diffPane).getByRole('button', { name: 'Close' })).toBeVisible();
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
       const surfaces = diffPane.querySelectorAll('.sf-diff-surface');
@@ -1017,9 +999,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(files).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Session detail')).toBe(activeSession);
 
-    // Act and assert: Back from the selected subagent returns to the chat, not a replaced diff.
+    // Back restores the preceding comparison.
     fireEvent.click(within(activeSession).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
-    expect(screen.queryByLabelText('Diff')).toBeNull();
+    expect(await screen.findByLabelText('Diff')).toBeVisible();
   });
 });

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workspaceTargetKey } from '../api/types';
+import { NavigationRouter } from '../test/NavigationRouter';
 import { useProjectWorkspace } from './useProjectWorkspace';
 
 /** A registered Git project with no active chats. */
@@ -30,12 +31,11 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
     exposed: true,
     worktreeId,
     resetCheckout: vi.fn(),
-    clearHostedReview: vi.fn(),
     purgeScopes: vi.fn(),
   };
   const wrapper = ({ children }: PropsWithChildren) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/projects/p']}>{children}</MemoryRouter>
+      <NavigationRouter initialEntries={['/projects/p']}>{children}</NavigationRouter>
     </QueryClientProvider>
   );
   const hook = renderHook(() => ({ ...useProjectWorkspace(options), location: useLocation() }), {
@@ -54,7 +54,6 @@ it.each([404, 200])('leaves a confirmed missing project (HTTP %s)', async (statu
   const work = workspace(summary, () => Response.json(mainOnly));
   // Assert dismissal and scoped cleanup rather than clearing other workspace state.
   await waitFor(() => expect(work.result.current.location.pathname).toBe('/'));
-  expect(work.clearHostedReview).toHaveBeenCalledOnce();
   const match = work.purgeScopes.mock.calls[0]?.[0];
   expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p' }))).toBe(true);
   expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' }))).toBe(
@@ -90,7 +89,6 @@ it.each([200, 503])(
     );
     if (status === 200) {
       await waitFor(() => expect(work.resetCheckout).toHaveBeenCalledOnce());
-      expect(work.clearHostedReview).toHaveBeenCalledOnce();
       const match = work.purgeScopes.mock.calls[0]?.[0];
       expect(
         match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' })),
