@@ -37,7 +37,7 @@ func New(t *testing.T, dir string) *Fixture {
 	}
 }
 
-// Install installs local version probes, including a tmux prerequisite that is never executed.
+// Install installs local version probes.
 func Install(dir string) error {
 	if err := os.Mkdir(filepath.Join(dir, "cli"), 0o700); err != nil {
 		return err
@@ -47,7 +47,6 @@ func Install(dir string) error {
 		"codex":     `test "$CODEX_HOME" = "$EXPECTED_HOME" || exit 99; printf 'codex-cli %s\n' "$RELEASE"`,
 		"agy":       `printf 'Antigravity CLI version 1.6.6\n'`,
 		"agy-colon": `printf 'Antigravity CLI version: 1.6.6\n'`,
-		"tmux":      `exit 99`,
 		"broken":    `printf 'original failure: (detail)!\nsecond line\n' >&2; exit 23`,
 		"malformed": `printf 'no version here\n'; printf 'diagnostic!\n' >&2`,
 	} {

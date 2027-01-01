@@ -338,10 +338,10 @@ func answerFirstPrompt(
 	t *testing.T,
 	repo *store.Service,
 	view delegation.View,
-	runtime mo.Option[string],
+	status execution.Status,
 ) (executionuc.TurnUpdate, int64) {
 	t.Helper()
-	input, accepted := firstPrompt(view, runtime)
+	input, accepted := firstPrompt(view)
 	done := accepted
 	done.View.Version.Revision++
 	done.Event = execution.TurnFinished
@@ -351,15 +351,13 @@ func answerFirstPrompt(
 		Stopped:      false,
 		NonResumable: false,
 	})
-	if runtime.IsNone() {
-		done.View.Status = execution.Suspended
-	}
+	done.View.Status = status
 	cursor, err := repo.CommitTurn(t.Context(), input, accepted, done)
 	require.NoError(t, err)
 	return done, cursor
 }
 
-func firstPrompt(view delegation.View, runtime mo.Option[string]) (executionuc.TurnUpdate, executionuc.TurnUpdate) {
+func firstPrompt(view delegation.View) (executionuc.TurnUpdate, executionuc.TurnUpdate) {
 	input := inputUpdate(view)
 	accepted := input
 	accepted.Event = execution.TurnAccepted
@@ -367,7 +365,6 @@ func firstPrompt(view delegation.View, runtime mo.Option[string]) (executionuc.T
 	accepted.View.State = accepted.View.BeginTurn()
 	accepted.BackendID = "native"
 	accepted.StartedAt = accepted.At
-	accepted.DriverState.Runtime = runtime
 	return input, accepted
 }
 
@@ -379,7 +376,7 @@ func TestFollowupAdmission(t *testing.T) {
 	repo := store.New(db, nil)
 	queries := inspection.New(db.Reader)
 	view := reserveSession(t, repo)
-	done, cursor := answerFirstPrompt(t, repo, view, mo.None[string]())
+	done, cursor := answerFirstPrompt(t, repo, view, execution.Suspended)
 	candidate := done.View.Admit()
 
 	// Act by trying a follow-up before the accepted answer was read.
@@ -516,8 +513,7 @@ func inputUpdate(view delegation.View) executionuc.TurnUpdate {
 		Detail:            nil,
 		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           executionuc.PreparedLaunch{},
-		DriverState:       executionuc.DriverState{},
-		PaneScreen:        "",
+
 		PromptNumber:      1,
 		EventPromptNumber: 1,
 		At:                time.Unix(103, 0),

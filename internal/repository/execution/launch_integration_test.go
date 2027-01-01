@@ -27,7 +27,7 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	created := reserveSession(t, repo)
 
 	// Act by reading the saved launch directly and through recovery.
-	saved, _, err := repo.ReadLaunch(t.Context(), created.ID)
+	saved, err := repo.ReadLaunch(t.Context(), created.ID)
 	require.NoError(t, err)
 	records, err := repo.ReadRecovery(t.Context())
 	require.NoError(t, err)
@@ -92,8 +92,8 @@ func reserveSessionAt(t *testing.T, repo *store.Service, cwd string) delegation.
 				Env:       nil,
 				Settings:  nil,
 			},
-			ServerSettings: nil,
-			ManagedAgent:   "",
+
+			ManagedAgent: "",
 		},
 		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.ACP,

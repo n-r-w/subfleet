@@ -44,9 +44,9 @@ func TestForegroundDiagnostics(t *testing.T) {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
-		Workflows:                 nil,
-		Orchestrator:              config.Permissions{},
+
+		Workflows:    nil,
+		Orchestrator: config.Permissions{},
 	}, &foreground)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLogging()) })

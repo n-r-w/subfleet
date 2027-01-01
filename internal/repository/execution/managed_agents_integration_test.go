@@ -44,12 +44,12 @@ func TestSavedAgentReferences(t *testing.T) {
 	owner := registered.Owner
 	require.NoError(t, err)
 	generated := driver.AgentReference{
-		Driver:     driver.TmuxSession,
+		Driver:     driver.ACP,
 		Definition: `{"definition":true}`,
 		Launch:     `{"launch":1}`,
 	}
 	native := driver.AgentReference{
-		Driver:     driver.TmuxSession,
+		Driver:     driver.ACP,
 		Definition: "",
 		Launch:     `{"launch":2}`,
 	}
@@ -83,13 +83,13 @@ func TestSavedAgentReferences(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	terminal, err := repo.ReadSavedAgentReferences(ctx, driver.TmuxSession)
+	delegated, err := repo.ReadSavedAgentReferences(ctx, driver.ACP)
 	require.NoError(t, err)
 	pi, err := repo.ReadSavedAgentReferences(ctx, driver.PiRPC)
 	require.NoError(t, err)
 
 	// Assert the scoped read preserves the same bindings even before the sessions have live handles.
-	require.ElementsMatch(t, []driver.AgentReference{generated, native}, terminal)
+	require.ElementsMatch(t, []driver.AgentReference{generated, native}, delegated)
 	require.Equal(t, []driver.AgentReference{other}, pi)
 
 	// Arrange managed conversations covering reserved-only (settings.ManagedAgent), prepared (LaunchBound),
@@ -144,9 +144,9 @@ func TestSavedAgentReferences(t *testing.T) {
 			Project:       project,
 			WorktreeID:    mo.None[string](),
 			Settings: executionuc.ManagedSettings{
-				Choice:         config.ManagedOrchestrator{},
-				Backend:        backend,
-				ServerSettings: nil,
+				Choice:  config.ManagedOrchestrator{},
+				Backend: backend,
+
 				IdleTTLSeconds: 0,
 				ManagedAgent:   managedAgent,
 				LaunchOverride: mo.None[chat.Selection](),
@@ -220,6 +220,7 @@ func TestSavedAgentReferences(t *testing.T) {
 
 	// Assert reserved-only and prepared ACP chats are returned while plain unlaunched and Pi chats are omitted.
 	require.ElementsMatch(t, []driver.AgentReference{
+		generated, native,
 		{Driver: driver.ACP, Definition: acpReservedDef, Launch: ""},
 		{Driver: driver.ACP, Definition: acpPreparedDef, Launch: acpPreparedSnap},
 	}, acpRefs)

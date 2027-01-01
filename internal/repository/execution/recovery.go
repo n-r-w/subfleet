@@ -15,18 +15,14 @@ import (
 
 // selectRecovery includes outstanding admissions even on cold suspended conversations.
 const selectRecovery = `SELECT ` + viewrow.Columns + `,` + launchColumns + `,
- coalesce(s.runtime_json,''), s.turn_started_at_ms, s.last_turn_at_ms, s.pending_run_id,
- s.status = ? AND EXISTS (SELECT 1 FROM session_events i
-   WHERE i.session_id=s.id AND i.prompt_number=s.prompt_number AND i.kind=?)` + viewrow.CurrentResult + `
- WHERE s.status IN (?,?,?) OR s.runtime_json IS NOT NULL OR a.phase IN (?,?,?) ORDER BY s.rowid`
+ s.turn_started_at_ms, s.pending_run_id` + viewrow.CurrentResult + `
+ WHERE s.status IN (?,?,?) OR a.phase IN (?,?,?) ORDER BY s.rowid`
 
 // ReadRecovery reads the sessions that cannot be left cold, together with their saved evidence.
 func (s *Service) ReadRecovery(ctx context.Context) (_ []executionuc.RecoveryRecord, err error) {
 	rows, err := s.db.Reader.QueryContext(
 		ctx,
 		selectRecovery,
-		execution.Running,
-		execution.InterruptIntent,
 		execution.Starting,
 		execution.Running,
 		execution.Idle,
@@ -42,16 +38,9 @@ func (s *Service) ReadRecovery(ctx context.Context) (_ []executionuc.RecoveryRec
 	for rows.Next() {
 		var record executionuc.RecoveryRecord
 		var settings []byte
-		var started, last sql.NullInt64
+		var started sql.NullInt64
 		fields := launchFields(&record.Saved, &settings)
-		fields = append(
-			fields,
-			&record.Runtime,
-			&started,
-			&last,
-			&record.PendingRunID,
-			&record.Interrupted,
-		)
+		fields = append(fields, &started, &record.PendingRunID)
 		view, scanErr := viewrow.Scan(rows, fields...)
 		if scanErr != nil {
 			return nil, fmt.Errorf("read session for recovery: %w", scanErr)
@@ -60,9 +49,6 @@ func (s *Service) ReadRecovery(ctx context.Context) (_ []executionuc.RecoveryRec
 		record.LaunchError = decodeLaunchSettings(&record.Saved, settings)
 		if started.Valid {
 			record.StartedAt = time.UnixMilli(started.Int64)
-		}
-		if last.Valid {
-			record.IdleSince = time.UnixMilli(last.Int64)
 		}
 		records = append(records, record)
 	}

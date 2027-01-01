@@ -317,10 +317,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		ObservationLost,
 		InputSent,
 		GuidedInputSent,
-		RuntimeBound,
-		CheckpointSaved,
-		StopInterruptIntent,
-		InterruptIntent,
+
 		SteeringQueued,
 		TurnConflict,
 		OverlappingStart,

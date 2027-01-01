@@ -60,7 +60,8 @@ type WorkflowFailure struct {
 
 // SessionSource exposes live state independently of the lifetime of a particular actor.
 type SessionSource interface {
-	InspectLiveSessions() (map[string]delegation.View, map[string]execution.AttachHint)
+	// InspectLiveFaults snapshots transient write faults by session ID.
+	InspectLiveFaults() map[string]delegation.View
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }
 

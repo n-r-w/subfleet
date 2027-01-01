@@ -55,10 +55,6 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 		Agent:              "",
 		Description:        "",
 	})
-	svc.SetAttachHint("sf-1", execution.AttachHint{
-		SocketPath: "/fixture.sock",
-		PaneID:     "%1",
-	})
 	fleet := svc.SubscribeChanges()
 
 	// Act before either subscriber drains the pending deletions.
@@ -76,7 +72,6 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 	require.Equal(t, []string{"orch-1", "orch-2"}, takeFirst())
 	require.Equal(t, []string{"orch-1", "orch-2"}, takeSecond())
 	require.Empty(t, svc.ChatFaults())
-	faults, hints := svc.InspectLiveSessions()
+	faults := svc.InspectLiveFaults()
 	require.Empty(t, faults)
-	require.Empty(t, hints)
 }

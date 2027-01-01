@@ -48,6 +48,5 @@ func configWithWorktreePrefix(prefix string) config.Config {
 		ManagedOrchestrators:      nil,
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
-		ServerDriverSettings:      nil,
 	}
 }

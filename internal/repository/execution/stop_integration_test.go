@@ -80,7 +80,8 @@ func TestRetainedStop(t *testing.T) {
 		stopped.View = stopped.View.Stop(execution.Error)
 		stopped.View.StoppedBy = mo.Some(branch.User)
 		if mode != "unverified" {
-			stopped.DriverState.Runtime = mo.Some(`{"resource":"retained"}`)
+			_, e = writer.ExecContext(ctx, `UPDATE sessions SET runtime_json='retained' WHERE id=?`, session.ID)
+			require.NoError(t, e)
 		}
 		_, e = repo.CommitTurn(ctx, stopped)
 		require.NoError(t, e)
@@ -114,11 +115,8 @@ func TestRetainedStop(t *testing.T) {
 			require.Equal(t, current.Members, retry.Members)
 			require.True(t, preview().Stopping)
 		}
-		released := stopped
-		released.View.Version.Revision++
-		released.Event = execution.RuntimeReleased
-		released.DriverState.Runtime = mo.Some("")
-		_, e = repo.CommitTurn(ctx, released)
+		// Arrange the persisted state of a previously cleared resource.
+		_, e = writer.ExecContext(ctx, `UPDATE sessions SET runtime_json=NULL WHERE id=?`, session.ID)
 		require.NoError(t, e)
 		if mode == "retry" {
 			var result branch.Result
@@ -159,18 +157,18 @@ func checkInterruptedCandidate(
 ) {
 	t.Helper()
 	ctx := t.Context()
-	// Arrange a pending B over a running A without a handle or a completed A with a retained resource.
+	// Arrange a pending B over a running or completed A without a live handle.
 	dirs := projectdir.New(hostfile.New())
 	cwd, err := dirs.ResolveWorkingDirectory(t.TempDir())
 	require.NoError(t, err)
 	view := reserveSessionAt(t, repo, cwd)
 	if steer {
-		input, accepted := firstPrompt(view, mo.None[string]())
+		input, accepted := firstPrompt(view)
 		_, err := repo.CommitTurn(ctx, input, accepted)
 		require.NoError(t, err)
 		view = accepted.View
 	} else {
-		done, _ := answerFirstPrompt(t, repo, view, mo.Some(`{"resource":"retained"}`))
+		done, _ := answerFirstPrompt(t, repo, view, execution.Suspended)
 		require.NoError(t, repo.ConsumeDelivery(ctx, view.ID, 1, time.Now()))
 		view = done.View
 	}
@@ -200,36 +198,11 @@ func checkInterruptedCandidate(
 
 	ctrl := gomock.NewController(t)
 	adapter := NewMockDriver(ctrl)
-	retained := NewMockRetainedDriver(ctrl)
-	handle := NewMockAgentHandle(ctrl)
 	adapter.EXPECT().ValidateSaved(gomock.Any())
-	recovered := uc.RecoveredHandle{
-		Handle:           handle,
-		Activate:         nil,
-		Observations:     nil,
-		LossProgress:     nil,
-		InspectionFailed: false,
-		Gone:             false,
-		PaneScreen:       "",
-		Exited:           false,
-	}
-	inspect := gomock.Cond(func(r uc.RecoveryRequest) bool {
-		return r.Operation == uc.InspectRetained && r.Resource.Runtime != "" && r.BackendID == "native"
-	})
-	if !steer {
-		retained.EXPECT().Recover(gomock.Any(), inspect, gomock.Any()).Return(recovered, nil)
-		handle.EXPECT().Close()
-	}
 	signals := live.New()
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
 	svc := uc.New(repo, reads, dirs, nil, flows, signals, map[driver.Kind]uc.Driver{
-		driver.ACP: struct {
-			*MockDriver
-			*MockRetainedDriver
-		}{
-			MockDriver:         adapter,
-			MockRetainedDriver: retained,
-		},
+		driver.ACP: adapter,
 	})
 	svc.ConfigureManaged(uc.ManagedServices{
 		Stops:     repo,
@@ -290,8 +263,9 @@ func checkInterruptedCandidate(
 	require.True(t, state[0].WaitResponse().IsNone())
 	if steer {
 		// Act with an explicit continuation after Fleet releases the fence.
-		saved, _, readErr := repo.ReadLaunch(ctx, view.ID)
+		saved, readErr := repo.ReadLaunch(ctx, view.ID)
 		require.NoError(t, readErr)
+		handle := NewMockAgentHandle(ctrl)
 		adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, cwd).Return(saved.Prepared, nil)
 		var launch uc.LaunchRequest
 		var events chan<- uc.DriverEvent
@@ -324,5 +298,5 @@ func checkInterruptedCandidate(
 		require.Equal(t, "native", launch.BackendID)
 		require.EqualValues(t, 3, launch.AttemptID)
 	}
-	require.NoError(t, svc.Close(ctx))
+	require.NoError(t, svc.Close())
 }

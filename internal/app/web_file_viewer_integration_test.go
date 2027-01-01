@@ -160,7 +160,7 @@ func TestWebFileViewer(t *testing.T) {
   state_dir: %q
 %sbackends:
   fake: {type: pi, bin: %q}
-  protected: {type: tmux, profile: antigravity, data_dir: %q}
+  protected: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}
 agents:
   worker: {backend: fake, description: Test worker}
 `, t.TempDir(), web, bin, data)

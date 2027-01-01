@@ -79,8 +79,8 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
-				ManagedAgent:   "",
+
+				ManagedAgent: "",
 			}
 			prepared := PreparedLaunch{
 				Driver:           driver.PiRPC,

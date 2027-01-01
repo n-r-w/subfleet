@@ -21,12 +21,12 @@ func TestManagedDefinitionNamingAndValidation(t *testing.T) {
 
 	// Arrange distinct prefixes for the same role and body.
 	// Act by generating deterministic names under each prefix.
-	tmuxName := ManagedDefinitionName("subfleet-", "Worker Role", []byte("body"))
+	otherName := ManagedDefinitionName("subfleet-", "Worker Role", []byte("body"))
 	acpName := ManagedDefinitionName("subfleet-acp-", "Worker Role", []byte("body"))
 
 	// Assert prefix isolation and name pattern validation.
-	require.True(t, isManagedDefinitionName("subfleet-", tmuxName))
-	require.False(t, isManagedDefinitionName("subfleet-acp-", tmuxName))
+	require.True(t, isManagedDefinitionName("subfleet-", otherName))
+	require.False(t, isManagedDefinitionName("subfleet-acp-", otherName))
 	require.True(t, isManagedDefinitionName("subfleet-acp-", acpName))
 	require.False(t, isManagedDefinitionName("", acpName))
 

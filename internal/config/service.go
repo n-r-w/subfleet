@@ -52,7 +52,7 @@ type server struct {
 	LogMaxSizeMiB yaml.Node `yaml:"log_max_size_mib"`
 	// LogMaxArchives is the raw YAML node for retained rotated log files.
 	LogMaxArchives yaml.Node `yaml:"log_max_archives"`
-	// Extra captures unrecognized or driver-owned server settings.
+	// Extra captures server options decoded separately.
 	Extra map[string]yaml.Node `yaml:",inline"`
 }
 
@@ -68,7 +68,6 @@ type connectionSettings struct {
 func Load(
 	path string,
 	backends map[driver.Kind]DriverConfigDecoder,
-	server map[driver.Kind]ServerConfigDecoder,
 	orchestratorClients map[string]OrchestratorClientConfigDecoder,
 ) (policy.Config, error) {
 	path, err := env.ResolvePath(path, "")
@@ -81,7 +80,6 @@ func Load(
 	}
 	result, err := doc.validate(filepath.Dir(path), decoders{
 		backends:            backends,
-		server:              server,
 		orchestratorClients: orchestratorClients,
 	})
 	if err != nil {
@@ -149,14 +147,6 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	if err != nil {
 		return policy.Config{}, err
 	}
-	driverSettings := make(map[driver.Kind][]byte, len(adapters.server))
-	for kind, decoder := range adapters.server {
-		settings, decodeErr := decoder.DecodeServer(fields.New(base, d.Server.Extra))
-		if decodeErr != nil {
-			return policy.Config{}, fmt.Errorf("server: %w", decodeErr)
-		}
-		driverSettings[kind] = settings
-	}
 	if settingsErr := d.Server.validateRuntime(); settingsErr != nil {
 		return policy.Config{}, settingsErr
 	}
@@ -197,7 +187,6 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 		ManagedOrchestrators:      catalog.managed,
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
-		ServerDriverSettings:      driverSettings,
 		MaxDepth:                  runtimeCfg.maxDepth,
 		IdleTTLSeconds:            runtimeCfg.idleTTLSeconds,
 		AutoArchiveAfterDays:      runtimeCfg.autoArchiveAfterDays,

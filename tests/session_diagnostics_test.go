@@ -88,7 +88,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 				},
 			)
-			t.Cleanup(func() { require.NoError(t, sessions.Close(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, sessions.Close()) })
 			orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
 			statusSvc := statusuc.New(queries, repo, observations, sessions.Shutdown(), time.Now)
 			access := mo.None[string]()

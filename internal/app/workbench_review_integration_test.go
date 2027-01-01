@@ -341,7 +341,7 @@ func checkReview(
 	require.NoError(t, err)
 	replacement := fmt.Appendf(
 		nil,
-		"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: %q}\n",
+		"backends:\n  protected: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}\n",
 		folder,
 	)
 	require.NoError(t, os.WriteFile(config, bytes.Replace(data, []byte("backends:\n"), replacement, 1), 0o600))

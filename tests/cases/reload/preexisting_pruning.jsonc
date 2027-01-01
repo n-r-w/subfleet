@@ -3,7 +3,9 @@
   "name": "Reload does not claim matching files left by a previous daemon",
   "steps": [
     // Arrange a generated worker definition by starting the first daemon.
-    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"fixture","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_reload"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"instructions","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     // Assert that the first daemon leaves exactly one filename to compare after reload.
     {"id":"installed","kind":"verify","handler":"ReadReloadFiles","request":{"path":"definitions"},"expect":{"files":[{"$not_empty":true}]}},

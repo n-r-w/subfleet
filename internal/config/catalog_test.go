@@ -51,8 +51,8 @@ agents: {worker: {backend: example, description: Worker, memory_scope: workspace
 	doc := defaultDocument()
 	require.NoError(t, fields.Decode(strings.NewReader(authored), &doc))
 	cfg, err := doc.validate("/isolated-config", decoders{
-		backends:            map[driver.Kind]DriverConfigDecoder{driver.PiRPC: decoder},
-		server:              nil,
+		backends: map[driver.Kind]DriverConfigDecoder{driver.PiRPC: decoder},
+
 		orchestratorClients: nil,
 	})
 
@@ -160,9 +160,9 @@ func TestBackendTypeAndProfileYAML(t *testing.T) {
 	t.Parallel()
 	// Arrange all registered backend types, each expecting no decode call on invalid YAML.
 	registered := map[driver.Kind]string{
-		driver.PiRPC: "pi", driver.CodexAppServer: "codex", driver.TmuxSession: "tmux", driver.ACP: "acp",
+		driver.PiRPC: "pi", driver.CodexAppServer: "codex", driver.ACP: "acp",
 	}
-	for _, name := range []string{"pi", "codex", "tmux", "acp", "unknown"} {
+	for _, name := range []string{"pi", "codex", "acp", "unknown"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, profile := range []string{`""`, `"   "`, `"generic"`} {
@@ -183,8 +183,8 @@ func TestBackendTypeAndProfileYAML(t *testing.T) {
 
 				// Act through the shared configuration entry point.
 				_, err := doc.validate("/isolated-config", decoders{
-					backends:            backends,
-					server:              nil,
+					backends: backends,
+
 					orchestratorClients: nil,
 				})
 

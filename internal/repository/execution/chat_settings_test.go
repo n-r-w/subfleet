@@ -51,8 +51,8 @@ func TestSavedManagedSettingsWithoutWaitCeiling(t *testing.T) {
 					ExcludeTools:   mo.None[[]string](),
 					MaxWaitSeconds: mo.None[int](),
 				},
-				Backend:        config.Backend{},
-				ServerSettings: nil,
+				Backend: config.Backend{},
+
 				IdleTTLSeconds: 0,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),

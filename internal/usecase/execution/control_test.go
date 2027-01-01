@@ -301,24 +301,15 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	stop := newCommand(stopCommand, "")
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == execution.InterruptIntent && u.EventPromptNumber == 1
-		})),
-		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == execution.TurnFinished && u.View.Response.OrEmpty() == "natural answer"
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == execution.SessionSuspended && u.View.Outcome.OrEmpty() == execution.Completed
 		})),
 	)
-	// Act and assert: only the explicit Stop can authorize a dependent interrupt during the handoff.
-	premature := NewBarrierEvent(StopInterruptIntent, retiring)
-	a.applyEvent(t.Context(), premature)
-	require.ErrorIs(t, <-premature.Ack, ErrStaleHandle)
+	// Act and assert: a retiring handle cannot authorize further input.
 	a.dispatch(t.Context(), nil, stop)
-	intent := NewBarrierEvent(StopInterruptIntent, retiring)
-	a.applyEvent(t.Context(), intent)
-	require.NoError(t, <-intent.Ack)
-	for _, kind := range []DriverEventKind{RetryInput, TurnEffect, InterruptIntent} {
+	for _, kind := range []DriverEventKind{RetryInput, TurnEffect} {
 		lateEffect := NewBarrierEvent(kind, retiring).ForAttempt(turnState.Version.AttemptID)
 		a.applyEvent(t.Context(), lateEffect)
 		require.ErrorIs(t, <-lateEffect.Ack, ErrStaleHandle)
@@ -504,56 +495,6 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	require.ErrorIs(t, err, readerErr)
 	require.ErrorIs(t, err, interruptErr)
 	require.ErrorIs(t, err, closeErr)
-}
-
-// TestStopKeepsSubmissionExit preserves an independent process exit during the cancellation handoff.
-func TestStopKeepsSubmissionExit(t *testing.T) {
-	t.Parallel()
-	// Arrange an active turn and a follow-up that crossed its input barrier.
-	state := execution.Reserve("sf-7").BeginTurn().Admit()
-	state.Attempt = execution.Dispatching
-	a, repo, reply := newFaultActor(t, delegation.View{
-		Delivered:          false,
-		CandidateDelivered: false,
-		ResultAttempt:      mo.None[int64](),
-
-		State:       state,
-		LocalID:     "sf-1",
-		Agent:       "worker",
-		Description: "exit",
-	})
-	a.saved.Request.Epoch = a.epoch
-	a.busy = true
-	exit := SubmissionExitError{
-		Cause:      errors.New("independent process exit"),
-		PaneScreen: "diagnostic",
-	}
-	gomock.InOrder(
-		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == execution.SubmissionFailed && u.PaneScreen == exit.PaneScreen &&
-				u.SubmissionFailure.OrEmpty().Uncertain
-		})),
-		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == execution.TurnFinished && u.View.Outcome.OrEmpty() == execution.Failed &&
-				errors.Is(u.View.Failure.OrEmpty(), exit.Cause)
-		})),
-	)
-
-	// Act when the worker reports an exit after Stop fenced the handle.
-	a.dispatch(t.Context(), nil, newCommand(stopCommand, ""))
-	a.finishSubmit(t.Context(), workerResult{
-		epoch:     a.saved.Request.Epoch,
-		attemptID: a.view.Version.AttemptID,
-		handle:    nil,
-		released:  false,
-		drained:   nil,
-		err:       exit,
-		closeErr:  nil,
-	})
-
-	// Assert the follow-up retains the observed exit rather than a synthetic cancellation.
-	require.Len(t, reply, 1)
-	require.ErrorIs(t, (<-reply).err, exit.Cause)
 }
 
 // TestReplacementRejectsObsoleteTurn verifies that an old handle cannot finish a newly accepted turn.

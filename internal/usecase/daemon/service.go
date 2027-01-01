@@ -228,7 +228,7 @@ func (s *Service) BeginShutdown() {
 }
 
 // Close waits for admitted reloads before draining the session manager.
-func (s *Service) Close(ctx context.Context) error {
+func (s *Service) Close() error {
 	s.reloads.Wait()
-	return s.session.Close(ctx)
+	return s.session.Close()
 }

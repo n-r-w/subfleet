@@ -47,7 +47,7 @@ func arrangeReload(t *testing.T, initial config.Config, load ConfigLoader) (*Ser
 		f.catalog.EXPECT().Publish(initial),
 	)
 	d, err := New(t.Context(), initial, load, f.catalog, f.session,
-		map[driver.Kind]ManagedAgentManager{driver.TmuxSession: f.managed}, f.level, func() {}, nil, nil, nil, nil)
+		map[driver.Kind]ManagedAgentManager{driver.ACP: f.managed}, f.level, func() {}, nil, nil, nil, nil)
 	require.NoError(t, err)
 	return d, f
 }
@@ -77,9 +77,9 @@ func startupConfig() config.Config {
 		ManagedAgents:             nil,
 		ManagedOrchestratorAgents: nil,
 		OrchestratorInstructions:  "",
-		ServerDriverSettings:      nil,
-		Workflows:                 nil,
-		Orchestrator:              config.Permissions{},
+
+		Workflows:    nil,
+		Orchestrator: config.Permissions{},
 	}
 }
 
@@ -143,8 +143,8 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 	prepared.ManagedOrchestratorAgents = definitions.Orchestrators
 	pruneErr := errors.New("original cleanup cause")
 	refs := []driver.AgentReference{
-		{Driver: driver.TmuxSession, Definition: "durable", Launch: ""},
-		{Driver: driver.TmuxSession, Definition: "", Launch: "selected"},
+		{Driver: driver.ACP, Definition: "durable", Launch: ""},
+		{Driver: driver.ACP, Definition: "", Launch: "selected"},
 	}
 	d, f := arrangeReload(t, initial, func() (config.Config, error) { return candidate, nil })
 	ctrl := gomock.NewController(t)
@@ -159,7 +159,7 @@ func TestReloadPublishesBeforeSweep(t *testing.T) {
 			Do(func(config.Config) { require.Equal(t, slog.LevelInfo, f.level.Level()) }),
 		memory.EXPECT().ApplyConfig(prepared.Memory).Return(true),
 		workspace.EXPECT().NotifyWorkspaceChanged(),
-		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.ACP, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
 				return prune(ctx, refs)
 			},
@@ -193,14 +193,14 @@ func TestReloadSerializesThroughCleanup(t *testing.T) {
 	f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil).Times(2)
 	f.catalog.EXPECT().Publish(initial).Times(2)
 	gomock.InOrder(
-		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.ACP, gomock.Any()).DoAndReturn(
 			func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) error {
 				close(pruning)
 				<-release
 				return nil
 			},
 		),
-		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Return(nil),
+		f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.ACP, gomock.Any()).Return(nil),
 	)
 	replies := make(chan error, 2)
 	reload := func() {
@@ -261,12 +261,12 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 			),
 			f.session.EXPECT().ReconcileOrchestrators(gomock.Any(), initial).Return(nil),
 			f.catalog.EXPECT().Publish(initial),
-			f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).Do(
+			f.session.EXPECT().SweepManagedAgents(gomock.Any(), driver.ACP, gomock.Any()).Do(
 				func(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) { close(swept) },
 			).
 				Return(nil),
 		)
-		f.session.EXPECT().Close(gomock.Any()).DoAndReturn(func(context.Context) error {
+		f.session.EXPECT().Close().DoAndReturn(func() error {
 			select {
 			case <-swept:
 				return nil
@@ -291,7 +291,7 @@ func TestReloadDrainsAfterAdmissionCloses(t *testing.T) {
 		}
 		d.BeginShutdown()
 		cancel()
-		go func() { drained <- d.Close(t.Context()) }()
+		go func() { drained <- d.Close() }()
 		synctest.Wait()
 
 		// Assert drain is already waiting before dispatching the late request.
@@ -385,10 +385,10 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 	publishedCandidate.ManagedAgents = mergedAgents
 	publishedCandidate.ManagedOrchestratorAgents = mergedOrchs
 
-	firstRefs := []driver.AgentReference{{Driver: driver.PiRPC, Definition: "durable-pi", Launch: ""}}
-	secondRefs := []driver.AgentReference{{Driver: driver.TmuxSession, Definition: "durable-tmux", Launch: ""}}
-	firstErr := errors.New("pi prune failed")
-	secondErr := errors.New("tmux prune failed")
+	firstRefs := []driver.AgentReference{{Driver: driver.ACP, Definition: "durable-acp", Launch: ""}}
+	secondRefs := []driver.AgentReference{{Driver: driver.PiRPC, Definition: "durable-pi", Launch: ""}}
+	firstErr := errors.New("acp prune failed")
+	secondErr := errors.New("pi prune failed")
 
 	gomock.InOrder(
 		first.EXPECT().Materialize(gomock.Any(), initial).Return(ManagedDefinitions{}, nil),
@@ -402,13 +402,13 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 		second.EXPECT().Materialize(gomock.Any(), candidate).Return(secondDefs, nil),
 		session.EXPECT().ReconcileOrchestrators(gomock.Any(), publishedCandidate).Return(nil),
 		catalog.EXPECT().Publish(publishedCandidate),
-		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.PiRPC, gomock.Any()).DoAndReturn(
+		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.ACP, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
 				return prune(ctx, firstRefs)
 			},
 		),
 		first.EXPECT().Prune(gomock.Any(), publishedCandidate, firstRefs).Return(firstErr),
-		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.TmuxSession, gomock.Any()).DoAndReturn(
+		session.EXPECT().SweepManagedAgents(gomock.Any(), driver.PiRPC, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, _ driver.Kind, prune func(context.Context, []driver.AgentReference) error) error {
 				return prune(ctx, secondRefs)
 			},
@@ -418,8 +418,8 @@ func TestMultipleManagedManagersMaterializeAndSweepInSortedOrder(t *testing.T) {
 
 	d, err := New(t.Context(), initial, func() (config.Config, error) { return candidate, nil },
 		catalog, session, map[driver.Kind]ManagedAgentManager{
-			driver.TmuxSession: second,
-			driver.PiRPC:       first,
+			driver.PiRPC: second,
+			driver.ACP:   first,
 		}, level, func() {}, nil, nil, nil, nil)
 	require.NoError(t, err)
 

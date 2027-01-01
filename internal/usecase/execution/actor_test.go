@@ -355,7 +355,6 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	wake := make(chan struct{})
 	publisher := NewMockLivePublisher(gomock.NewController(t))
 	publisher.EXPECT().ExecutionCommitted(view.ID).Do(func(string) { close(wake) })
-	publisher.EXPECT().SetAttachHint(view.ID, execution.AttachHint{}).AnyTimes()
 	a.manager.live = publisher
 	cause := errors.New("could not attribute the two runs")
 	repo.EXPECT().CommitTurn(
@@ -549,7 +548,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			} else {
 				require.ErrorIs(
 					t,
-					a.recordSubmissionFailure(t.Context(), a.submissionFailure(tc.candidateErr), ""),
+					a.recordSubmissionFailure(t.Context(), a.submissionFailure(tc.candidateErr)),
 					writeErr,
 				)
 			}
@@ -638,7 +637,7 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 // TestNonResumableSettlementTransitionsToErrorAndDetaches verifies poisoned settlement detaches and blocks send.
 func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	t.Parallel()
-	// Arrange a running actor with a live handle and attach hint.
+	// Arrange a running actor with a live handle.
 	turnState := execution.State{
 		StoppedBy:     mo.None[string](),
 		CandidateStop: mo.None[string](),
@@ -672,7 +671,6 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	a.adapter = NewMockDriver(ctrl)
 	publisher := NewMockLivePublisher(ctrl)
 	publisher.EXPECT().ExecutionCommitted(a.view.ID)
-	publisher.EXPECT().SetAttachHint(a.view.ID, execution.AttachHint{})
 	a.manager.live = publisher
 	oldEpoch := a.epoch
 	cause := errors.New("conversation state corrupted\nThis session cannot be resumed.")
@@ -693,7 +691,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 		NonResumable: true,
 	}))
 
-	// Assert status is error, handle is detached for release, attach hint is cleared, and follow-up send is rejected.
+	// Assert the failure detaches the handle for release and prevents further input.
 	require.Equal(t, execution.Error, a.view.Status)
 	require.Equal(t, execution.CodeCorrupted, a.view.Failure.OrEmpty().Code)
 	require.NotEqual(t, oldEpoch, a.epoch)
@@ -818,14 +816,14 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	a.saved = SavedLaunch{
 		Accepted: false,
 		Request: LaunchRequest{
-			ID:           "sf-90",
-			PhysicalCWD:  "/work/repo",
-			Agent:        "reviewer",
-			Depth:        1,
-			Epoch:        0,
-			AttemptID:    0,
-			BackendID:    "",
-			Observation:  "",
+			ID:          "sf-90",
+			PhysicalCWD: "/work/repo",
+			Agent:       "reviewer",
+			Depth:       1,
+			Epoch:       0,
+			AttemptID:   0,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		Prepared: PreparedLaunch{
@@ -842,7 +840,6 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Thinking:       "high",
 		IdleTTLSeconds: 300,
 		PromptNumber:   1,
-		CleanupBlocked: false,
 	}
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Times(3)
 
@@ -865,13 +862,10 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		AttemptID:           a.view.Version.AttemptID,
 		BackendID:           mo.Some("backend-42"),
 		Progress:            mo.None[execution.Progress](),
-		ProgressBatch:       nil,
 		PriorTurns:          0,
 		Result:              mo.None[execution.Settlement](),
 		Binding:             PreparedLaunch{},
-		DriverState:         DriverState{},
 		Cause:               nil,
-		PaneScreen:          "",
 		Ack:                 nil,
 	}))
 	a.startedAt = time.Now().Add(-1500 * time.Millisecond)
@@ -981,12 +975,11 @@ func newFaultActor(t *testing.T, view delegation.View) (*actor, *MockSessionRepo
 	return a, repo, reply
 }
 
-// newPublisher accepts routine execution notifications and detachments.
+// newPublisher accepts routine execution notifications.
 func newPublisher(t *testing.T) *MockLivePublisher {
 	t.Helper()
 	publisher := NewMockLivePublisher(gomock.NewController(t))
 	publisher.EXPECT().ExecutionCommitted(gomock.Any()).AnyTimes()
-	publisher.EXPECT().SetAttachHint(gomock.Any(), execution.AttachHint{}).AnyTimes()
 	return publisher
 }
 
@@ -996,7 +989,6 @@ func expectFault(t *testing.T, a *actor) <-chan delegation.View {
 	published := make(chan delegation.View, 1)
 	publisher := NewMockLivePublisher(gomock.NewController(t))
 	publisher.EXPECT().PublishFault(gomock.Any()).Do(func(view delegation.View) { published <- view })
-	publisher.EXPECT().SetAttachHint(a.view.ID, execution.AttachHint{}).AnyTimes()
 	a.manager.live = publisher
 	return published
 }

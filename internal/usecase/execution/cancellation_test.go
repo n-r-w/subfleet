@@ -47,7 +47,6 @@ func TestShutdownDuringPreparation(t *testing.T) {
 				<-unblock
 				return PreparedLaunch{}, ctx.Err()
 			})
-		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
 		started, closed := make(chan error, 1), make(chan error, 1)
 		go func() {
 			_, err := s.Start(t.Context(), mcp.SessionCall{
@@ -59,7 +58,7 @@ func TestShutdownDuringPreparation(t *testing.T) {
 		probe := <-entered
 
 		// Act while the worker is still preparing the launch.
-		go func() { closed <- s.Close(t.Context()) }()
+		go func() { closed <- s.Close() }()
 		synctest.Wait()
 
 		// Assert shutdown cancels the probe but does not close storage under it.
@@ -219,7 +218,6 @@ func checkLateStart(t *testing.T, name string) {
 	outcome := execution.Stopped
 	if shutdown {
 		outcome = execution.Failed
-		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
 	} else {
 		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil)
 	}
@@ -266,7 +264,7 @@ func checkLateStart(t *testing.T, name string) {
 	done := make(chan error, 1)
 	go func() {
 		if shutdown {
-			done <- s.Close(t.Context())
+			done <- s.Close()
 		} else {
 			_, err := s.Stop(t.Context(), "owner", view.LocalID)
 			done <- err
@@ -297,8 +295,7 @@ func testLaunchSettings() LaunchSettings {
 			Env:       nil,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
-		ManagedAgent:   "",
+		ManagedAgent: "",
 	}
 }
 
@@ -352,11 +349,11 @@ func TestStopDuringColdRead(t *testing.T) {
 		read, unblock := make(chan context.Context, 1), make(chan struct{})
 		defer close(unblock)
 		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).DoAndReturn(
-			func(ctx context.Context, _ string) (SavedLaunch, string, error) {
+			func(ctx context.Context, _ string) (SavedLaunch, error) {
 				read <- ctx
 				<-unblock
 				// Return success late to prove the actor also checks its load lifetime.
-				return SavedLaunch{}, "", nil
+				return SavedLaunch{}, nil
 			})
 		sent := make(chan error, 1)
 		go func() {
@@ -404,27 +401,26 @@ func TestStopDuringColdLaunch(t *testing.T) {
 			Accepted:       true,
 			PromptNumber:   1,
 			GitCommonDir:   mo.None[string](),
-			CleanupBlocked: false,
 			Backend:        "",
 			Initiator:      "",
 			Model:          "",
 			Thinking:       "",
 			IdleTTLSeconds: 0,
 			Request: LaunchRequest{
-				ID:           view.ID,
-				BackendID:    "native",
-				PhysicalCWD:  "",
-				Agent:        view.Agent,
-				Depth:        1,
-				Epoch:        0,
-				AttemptID:    0,
-				Observation:  "",
+				ID:          view.ID,
+				BackendID:   "native",
+				PhysicalCWD: "",
+				Agent:       view.Agent,
+				Depth:       1,
+				Epoch:       0,
+				AttemptID:   0,
+
 				SessionUsage: mo.None[execution.SessionUsage](),
 			},
 			Prepared: testPreparedLaunch(),
 		}
 		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil).Times(3)
-		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, "", nil)
+		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, nil)
 		launch, unblock := make(chan context.Context, 1), make(chan struct{})
 		grants := make(chan error, 2)
 		defer close(unblock)
@@ -443,7 +439,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 					grants <- setup.Publish(ctx, events)
 					launch <- ctx
 					<-unblock
-					late := NewBarrierEvent(RuntimeBound, req.Epoch).ForAttempt(req.AttemptID)
+					late := NewBarrierEvent(LaunchBound, req.Epoch).ForAttempt(req.AttemptID)
 					grants <- late.Publish(context.WithoutCancel(ctx), events)
 					return handle, nil
 				}),

@@ -240,7 +240,6 @@ func newHookHarness(t *testing.T) *hookHarness {
 			"extra-wf": wfExtra,
 		},
 		OrchestratorInstructions: "",
-		ServerDriverSettings:     nil,
 	}
 
 	db, err := sqlite.New(t.Context(), stateDir)
@@ -354,8 +353,7 @@ func (h *hookHarness) createStartingSession(
 				Env:       nil,
 				Settings:  nil,
 			},
-			ServerSettings: nil,
-			ManagedAgent:   "",
+			ManagedAgent: "",
 		},
 		Prepared: executionuc.PreparedLaunch{
 			Driver:           driver.PiRPC,
@@ -678,8 +676,6 @@ func TestPiHookDelegatedSessionsAndFailOpen(t *testing.T) {
 		Detail:            nil,
 		SubmissionFailure: mo.None[execution.FailureError](),
 		Binding:           executionuc.PreparedLaunch{},
-		DriverState:       executionuc.DriverState{},
-		PaneScreen:        "",
 		PromptNumber:      0,
 		EventPromptNumber: 0,
 		At:                time.Now(),

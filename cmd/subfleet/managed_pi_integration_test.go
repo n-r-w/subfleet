@@ -68,7 +68,6 @@ func TestManagedPiInterrupt(t *testing.T) {
 	prepared, err := driver.PrepareManaged(ctx, uc.ManagedSettings{
 		Choice:         config.ManagedOrchestrator{},
 		Backend:        backend,
-		ServerSettings: nil,
 		IdleTTLSeconds: 0,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),
@@ -98,7 +97,6 @@ func TestManagedPiInterrupt(t *testing.T) {
 			Epoch:        1,
 			AttemptID:    0,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL:      rt.url,

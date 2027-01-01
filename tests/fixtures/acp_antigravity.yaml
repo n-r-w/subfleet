@@ -10,13 +10,13 @@ backends:
     startup_retry_timeout_seconds: 5
     agents_dir: ${fixture_dir}/agents
     env:
-      PATH: ${fixture_dir}/no-tmux-bin
+      PATH: ${fixture_dir}/agy-bin
   agy_acp_override:
     type: acp
     profile: antigravity
     agents_dir: ${fixture_dir}/agents
     env:
-      PATH: ${fixture_dir}/no-tmux-bin
+      PATH: ${fixture_dir}/agy-bin
       AGY_CLI_DISABLE_AUTO_UPDATE: 'false'
 agents:
   instructed:

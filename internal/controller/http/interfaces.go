@@ -181,8 +181,6 @@ type SessionSummary struct {
 	BackendAgent, Model, Thinking mo.Option[string]
 	// WriteFault holds any live persistence write fault independent of View.Failure.
 	WriteFault mo.Option[execution.FailureError]
-	// AttachHint carries terminal attach coordinates when supported by the backend.
-	AttachHint execution.AttachHint
 }
 
 // HistoryRequest identifies a session by its global ID and opens an exclusive replay cursor.

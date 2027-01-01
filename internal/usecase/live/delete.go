@@ -33,7 +33,6 @@ func (s *Service) ForgetTasks(taskIDs, sessionIDs []string) {
 			delete(s.chatFaults, id)
 			delete(s.background, id)
 			delete(s.faults, id)
-			delete(s.hints, id)
 			s.signalHistoryLocked(id)
 		}
 	}

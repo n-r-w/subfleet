@@ -9,8 +9,7 @@ const (
 	PiRPC Kind = "pi_rpc"
 	// CodexAppServer identifies Codex's stdio app-server protocol.
 	CodexAppServer Kind = "codex_app_server"
-	// TmuxSession identifies terminal-backed conversations.
-	TmuxSession Kind = "tmux_session"
+
 	// ACP identifies the stdio Agent Client Protocol.
 	ACP Kind = "acp"
 )

@@ -39,8 +39,6 @@ type Daemon struct {
 	webURL string
 	// environment replaces the inherited environment when a fixture needs an isolated home.
 	environment []string
-	// tmuxDir overrides TMUX_TMPDIR for the next built daemon launch.
-	tmuxDir string
 	// cancel initiates graceful shutdown of the active daemon run.
 	cancel context.CancelFunc
 	// force terminates a built daemon process with SIGKILL on crash or drain timeout.
@@ -62,7 +60,6 @@ func New(t *testing.T, dir, binary string) *Daemon {
 		baseURL:     "",
 		webURL:      "",
 		environment: nil,
-		tmuxDir:     "",
 		cancel:      nil,
 		force:       nil,
 		served:      nil,

@@ -25,8 +25,6 @@ server:
   # worktrees_dir: ~/workspace/subfleet-worktrees
   # Prefix for generated worktree branch names. Default: wt/. Applies on config reload.
   worktree_branch_prefix: wt/
-  # Named tmux server for terminal agents. Default: subfleet. Use a name, not a path.
-  tmux_socket: subfleet
   # Seconds an idle backend may remain open. Positive integer; default: 1800.
   idle_ttl_seconds: 1800
   # Days of inactivity before idle chats, external sessions, and standalone workflow runs
@@ -45,8 +43,8 @@ server:
 # Name each CLI installation here. Several roles may use the same installation.
 backends:
   pi:
-    # Required for every backend: pi, codex, acp, or tmux.
-    # pi and codex reject profile; tmux requires profile; acp defaults profile to generic.
+    # Required for every backend: pi, codex, or acp.
+    # pi and codex reject profile; acp defaults profile to generic.
     type: pi
     # Bare executable names use env.PATH if set, otherwise the daemon's PATH. A bin containing /
     # is a path. Default executable names: pi, codex, agy (antigravity profile); generic acp
@@ -61,8 +59,6 @@ backends:
     # Pi: do not override --mode or --session-id.
     # ACP Antigravity: do not pass --stdio, --log-file, --cli_log_file, --resume, --mode,
     # --settings, --worker, --process-per-session, --help, -h, --login, or conflicting --agent.
-    # tmux Antigravity: do not request headless, print or resume mode, or override settings or
-    # the log file.
     # Codex: do not override the transport, sandbox, approval policy or profile, including with
     # -c policy overrides.
     extra_args: []
@@ -72,7 +68,7 @@ backends:
     env:
       NO_COLOR: '1'
   antigravity:
-    # Recommended Antigravity mode (runs over stdio ACP without tmux).
+    # Antigravity over stdio ACP.
     type: acp
     profile: antigravity
     bin: agy
@@ -102,27 +98,6 @@ backends:
     # Required for generic ACP (no default binary name).
     bin: my-acp-cli
     # Passed verbatim to the ACP CLI.
-    extra_args: []
-    env: {}
-  antigravity_tmux:
-    # Optional interactive terminal mode via tmux (for terminal attachment or cross-restart adoption).
-    type: tmux
-    profile: antigravity
-    bin: agy
-    # Directory that Antigravity already uses for conversations. This does not move its data.
-    # Default: ~/.gemini/antigravity-cli.
-    data_dir: ~/.gemini/antigravity-cli
-    # Where Subfleet writes managed agent definitions. Use the directory your Antigravity CLI reads.
-    # Default: ~/.gemini/config/agents.
-    agents_dir: ~/.gemini/config/agents
-    # Starting terminal width and height in cells. Positive integers; defaults: 200 and 50.
-    tmux_cols: 200
-    tmux_rows: 50
-    # Seconds to wait for acknowledgment of submitted input. Positive finite number; default: 15.
-    acknowledgment_timeout_seconds: 15
-    # Maximum random delay before the first prompt after readiness, in seconds. Use a finite,
-    # nonnegative number. Default: 5; 0 disables it.
-    prompt_jitter_seconds: 5
     extra_args: []
     env: {}
   codex:
@@ -253,8 +228,6 @@ agents:
     # text on resume, without rereading the file.
     # Antigravity ACP delivers instruction-only roles natively; roles with tools or exclude_tools
     # build a managed definition at startup or reload and reuse it on resume.
-    # Antigravity tmux builds its managed definition at startup or reload; on resume a managed
-    # session uses its saved definition.
     instructions: Review the requested code without editing it.
     instructions_file: prompts/code-review.md
     # Pi and Antigravity only. Include or exclude tools by their CLI names. Omit for CLI defaults.

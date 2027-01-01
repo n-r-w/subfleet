@@ -1,0 +1,16 @@
+server: {port: 0, state_dir: state}
+backends:
+  fixture:
+    type: acp
+    profile: antigravity
+    bin: ./agy-bin/agy
+    agents_dir: definitions
+    env: {FIXTURE_INSTALL: original}
+agents:
+  worker:
+    backend: fixture
+    description: Test role
+    instructions_file: role.md
+    tools: [read_file, write_file]
+    exclude_tools: [write_file]
+orchestrator: {agents: [worker]}

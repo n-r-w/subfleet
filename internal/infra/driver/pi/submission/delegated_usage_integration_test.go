@@ -206,14 +206,14 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 
 			// Act by confirming resume before starting the prompt barrier consumer.
 			require.NoError(t, ConfirmResume(t.Context(), transport, uc.LaunchRequest{
-				ID:           "sf-1",
-				Agent:        "worker",
-				Depth:        1,
-				Epoch:        3,
-				AttemptID:    2,
-				BackendID:    "native-1",
-				PhysicalCWD:  dir,
-				Observation:  "",
+				ID:          "sf-1",
+				Agent:       "worker",
+				Depth:       1,
+				Epoch:       3,
+				AttemptID:   2,
+				BackendID:   "native-1",
+				PhysicalCWD: dir,
+
 				SessionUsage: mo.None[execution.SessionUsage](),
 			}))
 

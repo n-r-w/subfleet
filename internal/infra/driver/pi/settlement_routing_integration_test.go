@@ -111,8 +111,8 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Settings:         []byte(`{}`),
 		},
 		IdleTTLSeconds: 0,
-		ServerSettings: nil,
-		ManagedAgent:   "",
+
+		ManagedAgent: "",
 	}
 	prepared, err := svc.PrepareLaunch(t.Context(), settings, dir)
 	require.NoError(t, err)
@@ -152,14 +152,14 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			}
 		}()
 		h, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
-			ID:           id,
-			AttemptID:    71,
-			Agent:        "worker",
-			Depth:        0,
-			Epoch:        1,
-			PhysicalCWD:  dir,
-			BackendID:    "",
-			Observation:  "",
+			ID:          id,
+			AttemptID:   71,
+			Agent:       "worker",
+			Depth:       0,
+			Epoch:       1,
+			PhysicalCWD: dir,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, launchErr)

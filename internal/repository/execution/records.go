@@ -54,8 +54,6 @@ type eventRecord struct {
 	Failure *viewrow.Failure `json:"failure,omitempty"`
 	// Detail stores auxiliary diagnostic or state-transition context.
 	Detail string `json:"detail,omitempty"`
-	// PaneScreen stores a captured terminal screen snapshot when available.
-	PaneScreen string `json:"pane_screen,omitempty"`
 	// HandlerID identifies the driver handler that executed the session.
 	HandlerID string `json:"handler_id,omitempty"`
 	// InstalledVersion records the detected backend CLI version.
@@ -65,7 +63,6 @@ type eventRecord struct {
 // encodeEvent stores only the facts of the event, not the whole session view.
 func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 	var row eventRecord
-	row.PaneScreen = update.PaneScreen
 	if update.Detail != nil {
 		row.Detail = update.Detail.Error()
 	}

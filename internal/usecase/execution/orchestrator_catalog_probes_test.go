@@ -52,7 +52,6 @@ func TestFixedLiveModelSelectionAcrossSendAndResume(t *testing.T) {
 
 	makeActor := func(h AgentHandle) *chatActor {
 		repo := NewMockSessionRepository(ctrl)
-		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil).AnyTimes()
 		dirs := NewMockProjectDirResolver(ctrl)
 		dirs.EXPECT().ResolveWorkingDirectory("/repo").Return("/repo", nil).AnyTimes()
 		workflows := NewMockManagedWorkflow(ctrl)
@@ -209,7 +208,6 @@ func TestStaleDiscoveryInputsDoNotPollutePublishedCatalog(t *testing.T) {
 				Env:       map[string]string{"ACCOUNT": "new"},
 				Settings:  []byte(`{"tier":"new"}`),
 			},
-			ServerSettings: nil,
 			IdleTTLSeconds: 60,
 			ManagedAgent:   "",
 			LaunchOverride: mo.None[chat.Selection](),
@@ -270,7 +268,7 @@ func TestStaleDiscoveryInputsDoNotPollutePublishedCatalog(t *testing.T) {
 		svc := newCatalogTestService(t, ctrl, store, catalog, live, map[driver.Kind]ManagedDriver{
 			driver.CodexAppServer: drv,
 		})
-		t.Cleanup(func() { require.NoError(t, svc.Close(t.Context())) })
+		t.Cleanup(func() { require.NoError(t, svc.Close()) })
 
 		// Act by running a published RefreshOrchestrator concurrently with a stale-Env Released chat RefreshChatModels.
 		store.EXPECT().SaveOrchestratorCatalog(gomock.Any(), gomock.Cond(func(u OrchestratorCatalogUpdate) bool {
@@ -469,7 +467,6 @@ func TestRefreshOrchestratorReloadDuringProbeReturnsConflict(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 60,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),
@@ -509,7 +506,7 @@ func TestRefreshOrchestratorReloadDuringProbeReturnsConflict(t *testing.T) {
 		svc := newCatalogTestService(t, ctrl, store, catalog, live, map[driver.Kind]ManagedDriver{
 			driver.CodexAppServer: drv,
 		})
-		t.Cleanup(func() { require.NoError(t, svc.Close(t.Context())) })
+		t.Cleanup(func() { require.NoError(t, svc.Close()) })
 
 		// Act by starting RefreshOrchestrator on rev-1, reloading to rev-2 mid-probe, then releasing the probe.
 		errCh := make(chan error, 1)
@@ -560,7 +557,6 @@ func TestRefreshOrchestratorImmediateRetryAfterCancel(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 60,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),
@@ -635,7 +631,7 @@ func TestRefreshOrchestratorImmediateRetryAfterCancel(t *testing.T) {
 		require.Equal(t, "fresh-model", orch.Catalog.Models[0].Name)
 
 		closeDone := make(chan error, 1)
-		go func() { closeDone <- svc.Close(t.Context()) }()
+		go func() { closeDone <- svc.Close() }()
 		synctest.Wait()
 		select {
 		case closeErr := <-closeDone:

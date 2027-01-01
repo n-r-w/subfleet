@@ -1,0 +1,29 @@
+// Antigravity ACP private diagnostic log cleanup on close, stale log sweep on daemon startup.
+{
+  "name": "ACP Antigravity private logs",
+  "steps": [
+    // Arrange a stale log file in state/acp-logs before daemon startup and a tool-restricted ACP agent.
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"seed-stale","kind":"prepare","handler":"SeedACPStaleLog","request":{"name":"stale-previous-daemon.log"}},
+    {"id":"cfg-acp-only","kind":"prepare","handler":"Prepare","request":{"yaml": "server: {port: 0, state_dir: state, max_depth: 2}\nbackends:\n  agy_acp:\n    type: acp\n    profile: antigravity\n    bin: ./agy-bin/agy\n    agents_dir: agents\n    env:\n      PATH: /nonexistent\nagents:\n  acp_restricted:\n    backend: agy_acp\n    description: ACP restricted\n    tools: [read_file]\norchestrator: {agents: [acp_restricted]}\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+
+    // Assert startup swept stale-previous-daemon.log from state/acp-logs.
+    {"id":"logs-after-start","kind":"verify","handler":"CheckACPLogsDir","request":{},"expect":{"files":[]}},
+
+    {"id":"agents-acp-only","kind":"verify","handler":"ReadReloadFiles","request":{"path":"agents"},"expect":{"files":[{"$matches":"^subfleet-acp-acp-restricted-.*\\.md$"}]}},
+
+    // Act: Run one Antigravity ACP session and verify private --log-file was created under state/acp-logs and removed on close.
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"wd-log","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
+    {"id":"start-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"acp_restricted","cwd":"{{steps.wd-log.response.cwd}}","description":"log","prompt":"hello"}}},
+    {"id":"wait-log","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-log.response.structured.session_id}}"]}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: hello"}]}}},
+    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
+
+    // Assert peer saw a private log file under state/acp-logs and handle close deleted it.
+    {"id":"obs-log","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.wd-log.response.cwd}}","await_release":true},"expect_mode":"partial","expect":{"gone":true,"log_paths":[{"$matches":"state/acp-logs/antigravity-"}]}},
+    {"id":"logs-after-close","kind":"verify","handler":"CheckACPLogsDir","request":{},"expect":{"files":[]}}
+  ]
+}

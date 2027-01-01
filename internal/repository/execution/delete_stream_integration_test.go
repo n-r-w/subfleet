@@ -112,7 +112,7 @@ func TestDeleteRetainedRuntimeFailure(t *testing.T) {
 		Catalog:   nil,
 		Workflows: nil,
 	})
-	t.Cleanup(func() { _ = executor.Close(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { _ = executor.Close() })
 	service := tasklifecycle.New(
 		lifecycle.New(db, repo),
 		executor,

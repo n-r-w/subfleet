@@ -133,7 +133,7 @@ func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
   auto_archive_after_days: 0
   web: {host: 127.0.0.1, port: 0}
 backends:
-  fixture: {type: tmux, profile: antigravity, data_dir: %q}
+  fixture: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}
 `, protected)
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
 	defer stop()

@@ -192,8 +192,8 @@ func TestDelegatedTurnSettlementNotifiesQuotaAfterCommit(t *testing.T) {
 	notifier := NewMockQuotaTurnNotifier(ctrl)
 	a.manager.ConfigureQuotaNotifier(notifier)
 	a.saved.Prepared = PreparedLaunch{
-		Driver:           driver.TmuxSession,
-		HandlerID:        "tmux-agy",
+		Driver:           driver.ACP,
+		HandlerID:        "acp-agy",
 		InstalledVersion: "1.6.6",
 		Snapshot:         []byte(`{"profile":"antigravity"}`),
 		ManagedAgent:     "",

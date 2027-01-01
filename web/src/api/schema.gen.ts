@@ -2273,11 +2273,6 @@ export interface components {
         Agents: {
             agents: components["schemas"]["Agent"][];
         };
-        /** @description A verified target for attaching to a currently held tmux pane. */
-        AttachHint: {
-            socket_path: string;
-            pane_id: string;
-        };
         /** @description Executable and version prerequisites for a configured backend. */
         Availability: {
             available: boolean;
@@ -2518,7 +2513,6 @@ export interface components {
             /** @description The live storage diagnostic when a failed write changed state without adding an event. */
             write_fault?: components["schemas"]["Failure"];
             has_runtime: boolean;
-            attach_hint?: components["schemas"]["AttachHint"];
             backend_session_id?: string;
             handler_id?: string;
             installed_version?: string;

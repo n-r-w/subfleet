@@ -2,7 +2,7 @@
 {
   "name": "ACP Antigravity permissions, hidden errors, and poisoned sessions",
   "steps": [
-    // Arrange Antigravity ACP daemon without tmux and five scenario workspaces.
+    // Arrange Antigravity ACP daemon and five scenario workspaces.
     {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
     {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

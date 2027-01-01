@@ -35,7 +35,7 @@ func TestEnvironHasExactEntry(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a NUL-delimited environment block with exact and near-miss entries.
-	const marker = "SUBFLEET_TMUX_LAUNCH=sf-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const marker = "SUBFLEET_TEST_LAUNCH=sf-aaaaaaaaaaaaaaaaaaaaaaaaaa"
 	exact := []byte("HOME=/tmp\x00" + marker + "\x00PATH=/bin\x00")
 	prefix := []byte("HOME=/tmp\x00" + marker + "extra\x00")
 	differentKey := []byte("OTHER_" + marker + "\x00")
@@ -51,9 +51,9 @@ func TestParseDarwinPSOutput(t *testing.T) {
 	t.Parallel()
 
 	// Arrange synthetic Darwin ps -ax -u uid -eww -o pid=,ppid=,pgid=,command= output.
-	const marker = "SUBFLEET_TMUX_LAUNCH=sf-bbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const marker = "SUBFLEET_TEST_LAUNCH=sf-bbbbbbbbbbbbbbbbbbbbbbbbbb"
 	output := "" +
-		"  100     1   100 /usr/bin/tmux -L subfleet\n" +
+		"  100     1   100 /usr/bin/fixture\n" +
 		"  200   100   200 /bin/sh -c sleep 10 PATH=/bin " + marker + " USER=dev\n" +
 		"  201   200   201 /bin/sleep 10 " + marker + "extra\n" +
 		"  300     1   300 /bin/sleep 99 OTHER_" + marker + "\n"

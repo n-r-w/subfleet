@@ -35,7 +35,7 @@ const (
 	sessionWriteFault = "session write failed; backend detached"
 	// sessionRestoredOne logs reconciliation of one durable session during startup.
 	sessionRestoredOne = "session restored"
-	// sessionRecoveryFailed logs a durable session that could not be reattached on startup.
+	// sessionRecoveryFailed logs a durable session whose recovery found a failure.
 	sessionRecoveryFailed = "session recovery failed"
 	// sessionRestoredAll logs summary counts after startup reconciliation.
 	sessionRestoredAll = "sessions restored"
@@ -72,7 +72,6 @@ const (
 	logKeyUncertain   = "uncertain"
 	logKeyEvent       = "event"
 	logKeyReason      = "reason"
-	logKeyReattached  = "reattached"
 	logKeyError       = "error"
 
 	// baseLogAttrCap preallocates typical lifecycle attribute slices without reallocating.
@@ -245,12 +244,11 @@ func (a *actor) logWriteFault(ctx context.Context, event execution.EventKind, ca
 }
 
 // logRecovered emits the startup reconciliation outcome for one durable session.
-func (a *actor) logRecovered(ctx context.Context, reattached bool, cause error) {
+func (a *actor) logRecovered(ctx context.Context, cause error) {
 	attrs := a.baseLogAttrs()
 	attrs = appendOptionalString(attrs, logKeyDriver, string(a.saved.Prepared.Driver))
 	attrs = append(attrs,
 		slog.String(logKeyStatus, string(a.view.Status)),
-		slog.Bool(logKeyReattached, reattached),
 	)
 	if outcome, ok := a.view.Outcome.Get(); ok {
 		attrs = append(attrs, slog.String(logKeyOutcome, string(outcome)))

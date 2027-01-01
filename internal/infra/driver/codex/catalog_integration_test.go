@@ -635,8 +635,8 @@ func testManagedSettings(backend config.Backend, model, thinking string) executi
 			ExcludeTools:   mo.None[[]string](),
 			MaxWaitSeconds: mo.None[int](),
 		},
-		Backend:        backend,
-		ServerSettings: nil,
+		Backend: backend,
+
 		IdleTTLSeconds: 0,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),
@@ -656,7 +656,6 @@ func testManagedOpen(cwd, backendID string, override mo.Option[chat.Selection]) 
 			Epoch:        1,
 			AttemptID:    1,
 			BackendID:    backendID,
-			Observation:  "",
 		},
 		Proof:      "proof-test-secret",
 		RetryProof: nil,

@@ -17,7 +17,6 @@ import (
 
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	driver "github.com/n-r-w/subfleet/internal/domain/driver"
-	execution "github.com/n-r-w/subfleet/internal/domain/execution"
 	workflow "github.com/n-r-w/subfleet/internal/domain/workflow"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
@@ -93,18 +92,6 @@ func (m *MockLivePublisher) PublishFault(view delegation.View) {
 func (mr *MockLivePublisherMockRecorder) PublishFault(view any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishFault", reflect.TypeOf((*MockLivePublisher)(nil).PublishFault), view)
-}
-
-// SetAttachHint mocks base method.
-func (m *MockLivePublisher) SetAttachHint(id string, hint execution.AttachHint) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "SetAttachHint", id, hint)
-}
-
-// SetAttachHint indicates an expected call of SetAttachHint.
-func (mr *MockLivePublisherMockRecorder) SetAttachHint(id, hint any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetAttachHint", reflect.TypeOf((*MockLivePublisher)(nil).SetAttachHint), id, hint)
 }
 
 // MockWorkflowSupport is a mock of WorkflowSupport interface.

@@ -76,7 +76,7 @@ func createCompletionFolders(ctx context.Context, h *runtimeCase, in struct {
 
 // mutateReloadDefinitions simulates edits and a same-content replacement of two generated files.
 func mutateReloadDefinitions(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
-	files, err := h.antigravity.MutateDefinitions()
+	files, err := h.acp.MutateDefinitions()
 	if err != nil {
 		return nil, err
 	}

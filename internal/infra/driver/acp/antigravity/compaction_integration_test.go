@@ -227,14 +227,14 @@ done
 		ManagedAgent:     "",
 	}, executionuc.ManagedOpen{
 		Request: executionuc.LaunchRequest{
-			AttemptID:    1,
-			ID:           "compaction-test",
-			PhysicalCWD:  dir,
-			Agent:        "",
-			Depth:        0,
-			Epoch:        1,
-			BackendID:    "",
-			Observation:  "",
+			AttemptID:   1,
+			ID:          "compaction-test",
+			PhysicalCWD: dir,
+			Agent:       "",
+			Depth:       0,
+			Epoch:       1,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		},
 		DaemonURL:      "http://127.0.0.1:1234",

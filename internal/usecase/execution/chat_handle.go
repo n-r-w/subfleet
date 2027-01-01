@@ -150,14 +150,14 @@ func (a *chatActor) openAttempt(
 		return nil, err
 	}
 	req := LaunchRequest{
-		ID:           a.id,
-		PhysicalCWD:  physical,
-		Agent:        "",
-		Depth:        0,
-		Epoch:        epoch,
-		AttemptID:    r.State.Version.AttemptID,
-		BackendID:    backendID,
-		Observation:  "",
+		ID:          a.id,
+		PhysicalCWD: physical,
+		Agent:       "",
+		Depth:       0,
+		Epoch:       epoch,
+		AttemptID:   r.State.Version.AttemptID,
+		BackendID:   backendID,
+
 		SessionUsage: r.State.SessionUsage,
 	}
 	if bindErr := NewLaunchBoundEvent(req.Epoch, prepared).Publish(ctx, a.events); bindErr != nil {

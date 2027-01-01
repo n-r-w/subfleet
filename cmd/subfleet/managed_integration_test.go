@@ -410,7 +410,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		require.NoError(t, controller.CloseSessions())
 		server.Close()
 		lifecycle.BeginShutdown()
-		require.NoError(t, lifecycle.Close(ctx))
+		require.NoError(t, lifecycle.Close())
 	})
 	return &managedRuntime{
 		db:        db,

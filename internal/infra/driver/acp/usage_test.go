@@ -283,14 +283,14 @@ func TestACPTurnUsageLiveFinalizedResumeAndCoexistence(t *testing.T) {
 	var h handle
 	h.process = &proc.Process{}
 	h.request = executionuc.LaunchRequest{
-		ID:           "sess-resume",
-		PhysicalCWD:  "/tmp/ws",
-		Agent:        "worker",
-		Depth:        1,
-		Epoch:        9,
-		AttemptID:    2,
-		BackendID:    "agy-1",
-		Observation:  "",
+		ID:          "sess-resume",
+		PhysicalCWD: "/tmp/ws",
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       9,
+		AttemptID:   2,
+		BackendID:   "agy-1",
+
 		SessionUsage: mo.Some(baseline),
 	}
 	ctrl := gomock.NewController(t)

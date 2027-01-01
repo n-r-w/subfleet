@@ -174,7 +174,6 @@ done
 		Agent:          "worker",
 		Depth:          1,
 		IdleTTLSeconds: 60,
-		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
 			MemoryScope:      memory.ScopeNone,
@@ -333,7 +332,6 @@ done
 		Epoch:        1,
 		PhysicalCWD:  dir,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 	rawHandle, err := svc.Launch(t.Context(), resumedV2, req, events)
@@ -521,7 +519,6 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 			Settings:         []byte(`{}`),
 		},
 		IdleTTLSeconds: 0,
-		ServerSettings: nil,
 		ManagedAgent:   "",
 	}, dir)
 	require.NoError(t, err)
@@ -544,7 +541,6 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 		Epoch:        1,
 		PhysicalCWD:  dir,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 

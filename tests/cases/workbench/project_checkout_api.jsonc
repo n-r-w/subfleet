@@ -12,7 +12,7 @@
     {"id":"private-folder","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"folder/private","alias":"private-folder-alias"}},
     {"id":"private-notes","kind":"prepare","handler":"WriteReloadFile","request":{"path":"folder/private/notes.txt","content":"synthetic private file\n"}},
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
-    {"id":"protect-notes","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: folder/private}\n"}},
+    {"id":"protect-notes","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.private-folder.response.cwd}}'}}\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"git-project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.repo.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},
     {"id":"plain-project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.folder.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},

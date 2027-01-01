@@ -195,7 +195,6 @@ done
 			Depth:          1,
 			IdleTTLSeconds: 0,
 			Backend:        backend,
-			ServerSettings: nil,
 			ManagedAgent:   "",
 			Role: config.Agent{
 				MemoryScope:      memory.ScopeNone,
@@ -229,7 +228,6 @@ done
 				Epoch:        1,
 				AttemptID:    1,
 				BackendID:    "",
-				Observation:  "",
 				SessionUsage: mo.None[execution.SessionUsage](),
 			}, events)
 		})
@@ -246,7 +244,6 @@ done
 
 		prepared, prepErr := svc.PrepareManaged(t.Context(), executionuc.ManagedSettings{
 			Backend:        backend,
-			ServerSettings: nil,
 			IdleTTLSeconds: 0,
 			ManagedAgent:   "",
 			LaunchOverride: mo.None[chat.Selection](),
@@ -275,7 +272,6 @@ done
 					Epoch:        2,
 					AttemptID:    2,
 					BackendID:    "",
-					Observation:  "",
 					SessionUsage: mo.None[execution.SessionUsage](),
 				},
 				DaemonURL:  daemonURL,
@@ -334,7 +330,6 @@ done
 			Depth:          1,
 			IdleTTLSeconds: 0,
 			Backend:        relBackend,
-			ServerSettings: nil,
 			ManagedAgent:   "",
 			Role: config.Agent{
 				MemoryScope:      memory.ScopeNone,
@@ -383,7 +378,6 @@ done
 			Epoch:        3,
 			AttemptID:    3,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, startErr)

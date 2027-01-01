@@ -10,7 +10,7 @@ For project-wide definitions (`subfleet`, `daemon`, `operator`, `orchestrator`, 
 
 ## Context
 
-Subfleet already provides a Web Workbench usable both locally and remotely over a trusted network, along with an atomic live configuration reload endpoint (`POST /api/v1/reload`, wired to the Top Bar reload button) that validates and applies changes to `backends`, `agents`, `orchestrator`, `workflows_dir`, `server.max_depth`, `server.idle_ttl_seconds`, `server.log_level`, and driver-owned server settings (such as `server.tmux_socket`) without restarting the daemon or interrupting active sessions.
+Subfleet already provides a Web Workbench usable both locally and remotely over a trusted network, along with an atomic live configuration reload endpoint (`POST /api/v1/reload`, wired to the Top Bar reload button) that validates and applies changes to `backends`, `agents`, `orchestrator`, `workflows_dir`, `server.max_depth`, `server.idle_ttl_seconds`, and `server.log_level` without restarting the daemon or interrupting active sessions.
 
 Despite this live-reload capability, Web Workbench currently offers no way to inspect or edit daemon configuration from the browser. The settings menu in the Top Bar controls only the browser-local sending mode (`Queue` vs. `Steer`), so every actual system configuration change requires direct filesystem access on the host running `subfleet serve`.
 
@@ -54,7 +54,7 @@ Covered:
 - Separating browser-local UI preferences (such as sending mode and theme) from persistent preferences and daemon configuration. Use [RM50](../shared-settings/proposal.md) to view, edit and reset global and project preferences. Only this part of the editor depends on RM50. Saving these preferences does not rewrite YAML or trigger a configuration reload.
 - Keeping startup-bound listener and storage settings (`server.host`, `server.port`, `server.web.host`, `server.web.port`, and `server.state_dir`) visible as read-only information from the browser so remote changes cannot disconnect Web Workbench or point the daemon at an unreachable or empty state directory on restart.
 - Making all other `config.yaml` settings editable from the browser:
-  - Live-reloadable `server` runtime settings (`max_depth`, `idle_ttl_seconds`, `log_level`, `tmux_socket`, and future live-reloadable server settings such as `RM32` auto-archiving).
+  - Live-reloadable `server` runtime settings (`max_depth`, `idle_ttl_seconds`, `log_level`, and future live-reloadable server settings such as `RM32` auto-archiving).
   - Log rotation limits (`server.log_max_size_mib`, `server.log_max_archives`), either upgraded to apply live or explicitly marked as taking effect after restart.
   - `backends`, `agents`, `workflows_dir`, and `orchestrator` (grants, `managed` choices, shared instructions, `agent_name`, and `clients.*`), with a clear indicator on external-CLI setup fields (`orchestrator.clients.*`, `agent_name`) that external CLIs require re-running `subfleet setup <client>` to materialize changes.
 - Viewing and editing linked external configuration files referenced by the active configuration (`instructions_file` documents and workflow YAML files plus referenced prompt/rule files under `workflows_dir`), subject to the existing Antigravity protected-path restrictions.
@@ -76,7 +76,7 @@ Not covered:
 
 ## Open Questions
 
-- QST.01: Which browser editing paradigm offers the best ergonomics-to-maintenance balance for Subfleet's polymorphic, driver-specific configuration (`pi`, `codex`, `acp`, `tmux`) and linked files? Needs interactive UI prototyping before authoring requirements and a technical solution. Candidate options to prototype and compare:
+- QST.01: Which browser editing paradigm offers the best ergonomics-to-maintenance balance for Subfleet's polymorphic, driver-specific configuration (`pi`, `codex`, `acp`) and linked files? Needs interactive UI prototyping before authoring requirements and a technical solution. Candidate options to prototype and compare:
   - **Option A (Hybrid: structured UI + raw YAML editor):** Sectioned forms/cards (`Server`, `Backends`, `Agents`, `Orchestrator`, `Workflows`) paired with a raw YAML editor view (reusing the bundled CodeMirror editor) for bulk edits, copying blocks, and preserving comments; optionally deliverable in phases.
   - **Option B (Structured UI only):** Guided section forms without a raw YAML tab; highest discoverability for routine edits, with higher UI maintenance across backend/profile-specific fields and AST-preservation considerations for YAML comments.
   - **Option C (Raw YAML editor only):** Integrated YAML/file editor with live validation diagnostics, error locations, and save-and-apply; fastest path to 100% schema coverage and lossless comment preservation, with lower ergonomics for frequent small adjustments.

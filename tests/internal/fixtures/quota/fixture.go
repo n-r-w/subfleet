@@ -30,8 +30,6 @@ const (
 	sentinelBinaryName  = "unconfigured-quota-cli"
 	agyStubBinary       = "agy-quota-stub"
 	codexStubBinary     = "codex-quota-stub"
-	agyTmuxDataDir      = "agy-tmux-data"
-	agyTmuxAgentsDir    = "agy-tmux-agents"
 	piNativeDir         = "pi-native"
 	gateReleaseToken    = "g\n"
 )
@@ -73,8 +71,6 @@ func (f *Fixture) Install(_ context.Context, _ struct{}) (any, error) {
 		sentinelBin,
 		filepath.Join(f.dir, codexAPIHomeDir),
 		filepath.Join(f.dir, codexWorkHomeDir),
-		filepath.Join(f.dir, agyTmuxDataDir),
-		filepath.Join(f.dir, agyTmuxAgentsDir),
 		filepath.Join(f.dir, piNativeDir),
 	} {
 		if err = os.MkdirAll(dir, 0o700); err != nil {
@@ -319,12 +315,6 @@ backends:
     bin: ./%s
     env:
       PATH: %q
-  antigravity_tmux:
-    type: tmux
-    profile: antigravity
-    bin: ./%s
-    data_dir: %s
-    agents_dir: %s
   codex:
     type: codex
     bin: ./%s
@@ -353,9 +343,6 @@ orchestrator:
 		tpl,
 		agyStubBinary,
 		envPath,
-		agyStubBinary,
-		agyTmuxDataDir,
-		agyTmuxAgentsDir,
 		codexStubBinary,
 		envPath,
 		codexStubBinary,

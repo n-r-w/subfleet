@@ -76,10 +76,6 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		Uncertain:      false,
 		MayHaveEffects: false,
 	})
-	hint := execution.AttachHint{
-		SocketPath: "/private/socket",
-		PaneID:     "%3",
-	}
 	created, updated, lastTurn := time.UnixMilli(1), time.UnixMilli(3), time.UnixMilli(2)
 	record := SessionRecord{
 		View:             row,
@@ -129,8 +125,8 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 			},
 		},
 	}, nil)
-	source.EXPECT().InspectLiveSessions().Return(
-		map[string]delegation.View{fault.ID: fault, stale.ID: stale}, map[string]execution.AttachHint{another.ID: hint},
+	source.EXPECT().InspectLiveFaults().Return(
+		map[string]delegation.View{fault.ID: fault, stale.ID: stale},
 	)
 
 	// Act by selecting the project with an exact initiating agent.
@@ -170,7 +166,6 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 		Model:            mo.Some("fixture-model"),
 		Thinking:         mo.Some("high"),
 		WriteFault:       fault.Failure,
-		AttachHint:       execution.AttachHint{},
 	}, list.Sessions[0])
 
 	// Assert that a reader error omits all selectors without removing the row or replacing its committed failure.
@@ -181,7 +176,6 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	require.Equal(t, mo.None[string](), unreadable.Model)
 	require.Equal(t, mo.None[string](), unreadable.Thinking)
 	require.True(t, unreadable.WriteFault.IsNone())
-	require.Equal(t, hint, unreadable.AttachHint)
 }
 
 // TestListGitCommonDirValidationAndWindow checks invalid GitCommonDir rejection and 24-hour windowing.
@@ -209,7 +203,7 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 		return query.InactiveLimit == inactiveLimit && !query.InactiveSince.IsZero() &&
 			query.Scope.Root.IsNone() && query.Scope.GitCommonDir == mo.Some("/repo/.git")
 	})).Return(nil, nil)
-	source.EXPECT().InspectLiveSessions().Return(nil, nil)
+	source.EXPECT().InspectLiveFaults().Return(nil)
 
 	// Act by listing sessions filtered only by GitCommonDir.
 	listing, err := svc.ListSessions(t.Context(), controller.SessionSelection{

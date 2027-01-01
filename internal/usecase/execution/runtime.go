@@ -43,7 +43,6 @@ type actor struct {
 	withContext  bool               // True when the candidate input included workflow guidance.
 	turnKind     string             // Lifecycle log label for the candidate attempt.
 	startedAt    time.Time          // Start timestamp of the active turn.
-	runtime      string             // Persisted retained runtime identifier, if any.
 	startReply   chan commandResult // Pending reply channel for the active start or send caller.
 }
 
@@ -74,7 +73,6 @@ func newActor(manager *Service, view delegation.View) *actor {
 		withContext:  false,
 		turnKind:     "",
 		startedAt:    time.Time{},
-		runtime:      "",
 		startReply:   nil,
 	}
 }
@@ -179,7 +177,7 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 // dispatchStop returns a settled outcome or starts teardown of the owned runtime.
 func (a *actor) dispatchStop(ctx context.Context, cmd command) {
 	a.stoppedBy = cmd.stoppedBy
-	if a.handle == nil && a.runtime == "" && !a.busy &&
+	if a.handle == nil && !a.view.HasRuntime && !a.busy &&
 		(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
 		fault := a.storageFault()
 		if cmd.kind == lifecycleStopCommand || cmd.kind == checkoutReleaseCommand {
@@ -225,7 +223,7 @@ func (a *actor) canSubmit(kind commandKind) error {
 			errors.New("the backend has not delivered the preceding steering input"),
 		)
 	}
-	if a.runtime != "" && a.handle == nil {
+	if a.view.HasRuntime && a.handle == nil {
 		return delegation.SessionNotResumable.WithCause(
 			fmt.Errorf("session %q retains an unreleased resource", a.view.LocalID),
 		)
@@ -352,17 +350,12 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 	if result.handle != nil {
 		a.handle = result.handle
 	}
-	if result.err == nil && a.handle != nil {
-		if attachable, ok := a.handle.(AttachableHandle); ok {
-			a.manager.live.SetAttachHint(a.view.ID, attachable.AttachHint())
-		}
-	}
 	if a.startReply != nil && result.err != nil {
 		if errors.Is(result.err, branch.ErrFenced) {
 			// The durable fence can beat Fleet's mailbox command. Retire the
 			// candidate now, before a cold actor can be evicted without replying.
 			if a.view.Status != execution.Starting && a.view.Attempt.Pending() {
-				_ = a.recordSubmissionFailure(ctx, a.submissionFailure(result.err), "")
+				_ = a.recordSubmissionFailure(ctx, a.submissionFailure(result.err))
 			}
 			return
 		}
@@ -391,10 +384,6 @@ func (a *actor) retireSubmission(ctx context.Context, result workerResult) {
 	if a.startReply == nil || !a.view.Attempt.Pending() || a.release.reason == releaseShutdown {
 		return
 	}
-	if _, exited := errors.AsType[SubmissionExitError](result.err); exited {
-		a.failJob(ctx, result.err)
-		return
-	}
 	if a.view.Status == execution.Starting {
 		return
 	}
@@ -402,7 +391,7 @@ func (a *actor) retireSubmission(ctx context.Context, result workerResult) {
 	if cause == nil {
 		cause = context.Canceled
 	}
-	_ = a.recordSubmissionFailure(ctx, a.submissionFailure(cause), "")
+	_ = a.recordSubmissionFailure(ctx, a.submissionFailure(cause))
 }
 
 // fenceHandle rejects further events from this handle without closing its pipes.
@@ -411,7 +400,6 @@ func (a *actor) fenceHandle() { a.epoch = a.manager.epochs.Add(1) }
 // detach invalidates the epoch and cancels outstanding protocol work.
 func (a *actor) detach() {
 	a.fenceHandle()
-	a.manager.live.SetAttachHint(a.view.ID, execution.AttachHint{})
 	if a.cancelSubmit != nil {
 		a.cancelSubmit()
 	}

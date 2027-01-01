@@ -36,8 +36,8 @@ func TestPreparationBarriers(t *testing.T) {
 
 	// Act and assert: neither a stale candidate nor a premature acknowledgment can commit.
 	for _, kind := range []DriverEventKind{
-		PrepareEffect, RuntimeBound, LaunchBound, BackendSessionBound,
-		InputSent, GuidedInputSent, SubmissionRejected, InterruptIntent,
+		PrepareEffect, LaunchBound, BackendSessionBound,
+		InputSent, GuidedInputSent, SubmissionRejected,
 	} {
 		require.ErrorIs(t, barrier(t, a, kind, 1), ErrStaleHandle)
 	}
@@ -49,7 +49,7 @@ func TestPreparationBarriers(t *testing.T) {
 	require.NoError(t, barrier(t, a, GuidedInputSent, 2))
 	require.NoError(t, barrier(t, a, DispatchEffect, 2))
 	require.ErrorIs(t, barrier(t, a, DispatchEffect, 1), ErrStaleHandle)
-	for _, kind := range []DriverEventKind{PrepareEffect, RuntimeBound, InputSent, GuidedInputSent, RetryInput} {
+	for _, kind := range []DriverEventKind{PrepareEffect, InputSent, GuidedInputSent, RetryInput} {
 		require.ErrorIs(t, barrier(t, a, kind, 2), ErrStaleHandle)
 	}
 }
@@ -183,7 +183,7 @@ func TestRetryOwnership(t *testing.T) {
 // TestCancellationDuringBarrier denies authorization if Stop arrives during the durable write.
 func TestCancellationDuringBarrier(t *testing.T) {
 	t.Parallel()
-	// Arrange a retained resource reservation that commits after Stop enters the mailbox.
+	// Arrange a launch binding that commits after Stop enters the mailbox.
 	view := coldView()
 	view.State = view.Admit()
 	a, repo, _ := newFaultActor(t, view)
@@ -191,10 +191,10 @@ func TestCancellationDuringBarrier(t *testing.T) {
 		a.pending = append(a.pending, newCommand(stopCommand, ""))
 	})
 
-	// Act: the driver waits for permission to create the resource.
-	err := barrier(t, a, RuntimeBound, 2)
+	// Act while the driver waits for permission to launch.
+	err := barrier(t, a, LaunchBound, 2)
 
-	// Assert a committed reservation does not grant permission after cancellation.
+	// Assert the committed binding does not grant permission after cancellation.
 	require.ErrorIs(t, err, ErrStaleHandle)
 	require.ErrorIs(t, barrier(t, a, PrepareEffect, 2), ErrStaleHandle)
 	require.ErrorIs(t, barrier(t, a, InputSent, 2), ErrStaleHandle)

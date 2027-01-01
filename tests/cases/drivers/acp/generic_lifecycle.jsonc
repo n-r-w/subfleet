@@ -1,4 +1,4 @@
-// Full generic ACP session lifecycle without tmux (probing, options, permissions, coalesced progress, refusal, interrupt, resume, load replay suppression).
+// Full generic ACP session lifecycle (probing, options, permissions, coalesced progress, refusal, interrupt, resume, load replay suppression).
 {
   "name": "ACP generic full session lifecycle",
   "steps": [

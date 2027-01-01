@@ -2168,12 +2168,6 @@ type Agents struct {
 	Agents []Agent `json:"agents"`
 }
 
-// AttachHint A verified target for attaching to a currently held tmux pane.
-type AttachHint struct {
-	PaneId     string `json:"pane_id"`
-	SocketPath string `json:"socket_path"`
-}
-
 // Availability Executable and version prerequisites for a configured backend.
 type Availability struct {
 	Available        bool    `json:"available"`
@@ -2415,11 +2409,8 @@ type ReloadResultApplied bool
 // Session The latest session state and result, including unsaved write faults while the daemon is running.
 type Session struct {
 	// Agent Subfleet role selected for the session.
-	Agent string `json:"agent"`
-
-	// AttachHint A verified target for attaching to a currently held tmux pane.
-	AttachHint *AttachHint `json:"attach_hint,omitempty"`
-	Backend    string      `json:"backend"`
+	Agent   string `json:"agent"`
+	Backend string `json:"backend"`
 
 	// BackendAgent Named backend agent explicitly selected for the original launch, when known.
 	BackendAgent     *string   `json:"backend_agent,omitempty"`

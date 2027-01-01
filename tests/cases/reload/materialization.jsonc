@@ -3,7 +3,9 @@
   "name": "Reload reports materialization failure and keeps the published policy",
   "steps": [
     // Arrange an active worker and a replacement configuration whose definitions path is obstructed by a file.
-    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"fixture","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_reload"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"instructions","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
@@ -19,12 +21,12 @@
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}},
       // Assert that discovery still reports the original worker description.
       "expect":{"is_error":false,"structured":{"subagents":[{"name":"worker","description":"Test role"}]}}},
-    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     // Act by launching the still-published worker and waiting for its answer.
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"still usable","description":"continued with the published role"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}}}
   ],
   // Assert that the original worker still completes a turn.
-  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"still usable"}]}}}
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: still usable"}]}}}
 }

@@ -83,12 +83,12 @@ func (o ManagedOpen) Validate() error {
 
 // ManagedSettings freezes the role-independent launch intent before any process work.
 type ManagedSettings struct {
-	Choice         config.ManagedOrchestrator // Selected orchestrator preset and optional instructions.
-	Backend        config.Backend             // Backend configuration resolved for the choice.
-	ServerSettings []byte                     // Encoded driver-specific server settings snapshot.
-	IdleTTLSeconds int                        // Idle handle lifetime in seconds; zero disables eviction.
-	ManagedAgent   string                     // Materialized managed definition bound at creation, if any.
-	LaunchOverride mo.Option[chat.Selection]  // Explicit launch selection submitted when creating the chat.
+	Choice  config.ManagedOrchestrator // Selected orchestrator preset and optional instructions.
+	Backend config.Backend             // Backend configuration resolved for the choice.
+
+	IdleTTLSeconds int                       // Idle handle lifetime in seconds; zero disables eviction.
+	ManagedAgent   string                    // Materialized managed definition bound at creation, if any.
+	LaunchOverride mo.Option[chat.Selection] // Explicit launch selection submitted when creating the chat.
 }
 
 // BackendBinding returns the canonical backend compatibility key for these settings.

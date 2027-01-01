@@ -73,7 +73,7 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 		require.NoError(t, runtime.server.Close())
 		require.ErrorIs(t, <-served, http.ErrServerClosed)
 		daemon.daemon.BeginShutdown()
-		require.NoError(t, daemon.daemon.Close(context.WithoutCancel(ctx)))
+		require.NoError(t, daemon.daemon.Close())
 	}()
 	base := "http://" + daemon.Addr()
 	client, err := operator.NewClientWithResponses(base)

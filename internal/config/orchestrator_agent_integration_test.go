@@ -114,7 +114,7 @@ orchestrator:
 		require.Equal(t, "Inline header.\n\nFile instructions body.", body)
 
 		// Act load the same document as the daemon.
-		cfg, err := Load(cfgPath, nil, nil, nil)
+		cfg, err := Load(cfgPath, nil, nil)
 
 		// Assert the published snapshot carries the complete resolved instructions.
 		require.NoError(t, err)

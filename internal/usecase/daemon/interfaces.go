@@ -45,7 +45,7 @@ type SessionLifecycle interface {
 	ReconcileOrchestrators(context.Context, config.Config) error
 	SweepManagedAgents(context.Context, driver.Kind, func(context.Context, []driver.AgentReference) error) error
 	BeginShutdown()
-	Close(context.Context) error
+	Close() error
 }
 
 // ManagedDefinitions groups opaque materialized driver definitions by namespace.

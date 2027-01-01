@@ -46,12 +46,6 @@ model Failure {
   may_have_effects?: boolean;
 }
 
-/** A verified target for attaching to a currently held tmux pane. */
-model AttachHint {
-  socket_path: string;
-  pane_id: string;
-}
-
 /** The latest session state and result, including unsaved write faults while the daemon is running. */
 model Session {
   /** Global identifier used by Operator routes. */
@@ -82,7 +76,6 @@ model Session {
   /** The live storage diagnostic when a failed write changed state without adding an event. */
   write_fault?: Failure;
   has_runtime: boolean;
-  attach_hint?: AttachHint;
   backend_session_id?: string;
   handler_id?: string;
   installed_version?: string;

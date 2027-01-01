@@ -48,7 +48,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			catalog,
 			nil,
 			newPublisher(t),
-			map[driver.Kind]Driver{driver.TmuxSession: adapter},
+			map[driver.Kind]Driver{driver.ACP: adapter},
 		)
 		settings := LaunchSettings{
 			Initiator:      "reader",
@@ -57,25 +57,24 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			IdleTTLSeconds: 10,
 			Role:           config.Agent{},
 			Backend: config.Backend{
-				Driver:    driver.TmuxSession,
+				Driver:    driver.ACP,
 				Profile:   "",
 				Bin:       "",
 				ExtraArgs: nil,
 				Env:       nil,
 				Settings:  nil,
 			},
-			ServerSettings: nil,
-			ManagedAgent:   "",
+			ManagedAgent: "",
 		}
 		prepared := PreparedLaunch{
-			Driver:           driver.TmuxSession,
+			Driver:           driver.ACP,
 			Snapshot:         []byte("native selection"),
 			HandlerID:        "",
 			InstalledVersion: "",
 			ManagedAgent:     "",
 		}
 		selected := driver.AgentReference{
-			Driver:     driver.TmuxSession,
+			Driver:     driver.ACP,
 			Definition: "",
 			Launch:     string(prepared.Snapshot),
 		}
@@ -120,11 +119,11 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			),
 		)
 		durable := driver.AgentReference{
-			Driver:     driver.TmuxSession,
+			Driver:     driver.ACP,
 			Definition: "durable definition",
 			Launch:     "durable launch",
 		}
-		repo.EXPECT().ReadSavedAgentReferences(gomock.Any(), driver.TmuxSession).
+		repo.EXPECT().ReadSavedAgentReferences(gomock.Any(), driver.ACP).
 			Return([]driver.AgentReference{durable}, nil).Times(2)
 		repo.EXPECT().ReadSavedAgentReferences(gomock.Any(), driver.PiRPC).Return(nil, nil)
 		pruned := make(chan []driver.AgentReference, 1)
@@ -144,7 +143,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 				pruned <- retained
 				return nil
 			}
-			swept <- service.SweepManagedAgents(t.Context(), driver.TmuxSession, collect)
+			swept <- service.SweepManagedAgents(t.Context(), driver.ACP, collect)
 		}()
 		synctest.Wait()
 
@@ -189,7 +188,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 			t,
 			service.SweepManagedAgents(
 				t.Context(),
-				driver.TmuxSession,
+				driver.ACP,
 				func(_ context.Context, retained []driver.AgentReference) error {
 					require.Equal(t, []driver.AgentReference{durable}, retained)
 					return nil
@@ -232,7 +231,6 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 				Env:       nil,
 				Settings:  nil,
 			},
-			ServerSettings: nil,
 			IdleTTLSeconds: 0,
 			ManagedAgent:   selectedDef,
 			LaunchOverride: mo.None[chat.Selection](),

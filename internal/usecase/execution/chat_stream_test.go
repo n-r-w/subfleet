@@ -187,23 +187,19 @@ func TestManagedThinkingDeadlines(t *testing.T) {
 	require.Equal(t, []string{"a:Plan: ", "a:check files now", "b:**unfinished", "c:_pending"}, saved)
 }
 
-// TestActorThinkingNormalization verifies that subagent output and batch commits normalize thinking text
-// and drop whitespace-only thinking records while preserving observation cursors.
+// TestActorThinkingNormalization checks that only thinking is trimmed and blank thinking is dropped.
 func TestActorThinkingNormalization(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a running actor whose repository records all committed updates.
 	a, repo, _ := newFaultActor(t, delegation.View{})
 	a.view.Status = execution.Running
-	var commits [][]TurnUpdate
-	repo.EXPECT().
-		CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, first TurnUpdate, rest ...TurnUpdate) (int64, error) {
-			batch := append([]TurnUpdate{first}, rest...)
-			commits = append(commits, batch)
+	var commits []TurnUpdate
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Times(2).
+		DoAndReturn(func(_ context.Context, update TurnUpdate, _ ...TurnUpdate) (int64, error) {
+			commits = append(commits, update)
 			return int64(len(commits)), nil
-		}).
-		AnyTimes()
+		})
 
 	thinkingProgress := func(text string) execution.Progress {
 		return execution.Progress{
@@ -236,63 +232,18 @@ func TestActorThinkingNormalization(t *testing.T) {
 		}
 	}
 
-	// Act via recordOutput with padded thinking, whitespace-only thinking without cursor, and whitespace-only with cursor.
+	// Act with padded thinking, blank thinking and formatted answer text.
 	require.NoError(
 		t,
 		a.recordOutput(t.Context(), NewOutputEvent(a.epoch, thinkingProgress("\n\n**step 1**  \r\n\n\nstep 2\n\n"))),
 	)
 	require.NoError(t, a.recordOutput(t.Context(), NewOutputEvent(a.epoch, thinkingProgress("  \n\n\t "))))
-	withCursor := NewOutputEvent(a.epoch, thinkingProgress("\n\n"))
-	withCursor.DriverState = DriverState{
-		Runtime:     mo.None[string](),
-		Observation: "cursor-1",
-	}
-	require.NoError(t, a.recordOutput(t.Context(), withCursor))
+	require.NoError(t, a.recordOutput(t.Context(), NewOutputEvent(a.epoch, textProgress("**answer**\n\n"))))
 
-	// Assert padded thinking is normalized, empty thinking is dropped, and cursor-bearing empty thinking checkpoints.
+	// Assert only substantive records reach the journal in stream order.
 	require.Len(t, commits, 2)
-	require.Len(t, commits[0], 1)
-	require.Equal(t, execution.Output, commits[0][0].Event)
-	require.Equal(t, "step 1\n\nstep 2", commits[0][0].Progress.Text)
-	require.Len(t, commits[1], 1)
-	require.Equal(t, execution.CheckpointSaved, commits[1][0].Event)
-	require.Equal(t, "cursor-1", commits[1][0].DriverState.Observation)
-
-	// Act via commitObservation with mixed progress and with an all-whitespace thinking batch.
-	checkpoint := a.update(execution.CheckpointSaved)
-	checkpoint.DriverState = DriverState{
-		Runtime:     mo.None[string](),
-		Observation: "cursor-2",
-	}
-	require.NoError(t, a.commitObservation(
-		t.Context(),
-		[]execution.Progress{
-			thinkingProgress("\n\n_plan_\n\n"),
-			thinkingProgress(" \n "),
-			textProgress("**answer**\n\n"),
-		},
-		checkpoint,
-	))
-	emptyBatchCheckpoint := a.update(execution.CheckpointSaved)
-	emptyBatchCheckpoint.DriverState = DriverState{
-		Runtime:     mo.None[string](),
-		Observation: "cursor-3",
-	}
-	require.NoError(t, a.commitObservation(
-		t.Context(),
-		[]execution.Progress{thinkingProgress("\n\n")},
-		emptyBatchCheckpoint,
-	))
-
-	// Assert batch commits normalize thinking, drop empty thinking, keep non-thinking text, and preserve cursors.
-	require.Len(t, commits, 4)
-	require.Len(t, commits[2], 2)
-	require.Equal(t, execution.Thinking, commits[2][0].Progress.Kind)
-	require.Equal(t, "plan", commits[2][0].Progress.Text)
-	require.Equal(t, execution.Text, commits[2][1].Progress.Kind)
-	require.Equal(t, "**answer**\n\n", commits[2][1].Progress.Text)
-	require.Equal(t, "cursor-2", commits[2][1].DriverState.Observation)
-	require.Len(t, commits[3], 1)
-	require.Equal(t, execution.CheckpointSaved, commits[3][0].Event)
-	require.Equal(t, "cursor-3", commits[3][0].DriverState.Observation)
+	require.Equal(t, execution.Thinking, commits[0].Progress.Kind)
+	require.Equal(t, "step 1\n\nstep 2", commits[0].Progress.Text)
+	require.Equal(t, execution.Text, commits[1].Progress.Kind)
+	require.Equal(t, "**answer**\n\n", commits[1].Progress.Text)
 }

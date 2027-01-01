@@ -220,14 +220,14 @@ done
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
 		}, executionuc.LaunchRequest{
-			AttemptID:    71,
-			ID:           "sess-verify-" + mode,
-			PhysicalCWD:  dir,
-			Agent:        "worker",
-			Depth:        1,
-			Epoch:        1,
-			BackendID:    "",
-			Observation:  "",
+			AttemptID:   71,
+			ID:          "sess-verify-" + mode,
+			PhysicalCWD: dir,
+			Agent:       "worker",
+			Depth:       1,
+			Epoch:       1,
+			BackendID:   "",
+
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, events)
 		require.NoError(t, err)

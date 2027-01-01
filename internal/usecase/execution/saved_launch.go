@@ -18,7 +18,6 @@ type SavedLaunch struct {
 	Thinking       string            // Configured thinking level at launch time.
 	IdleTTLSeconds int               // Idle handle lifetime in seconds; zero disables eviction.
 	PromptNumber   int64             // Latest committed prompt sequence number.
-	CleanupBlocked bool              // Previous runtime cleanup failed while the conversation remained resumable.
 }
 
 // origin recovers the recorded operator scope for session workflow failures.

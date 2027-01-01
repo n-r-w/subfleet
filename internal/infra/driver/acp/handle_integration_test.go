@@ -147,8 +147,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 			Env:       nil,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
-		ManagedAgent:   "",
+		ManagedAgent: "",
 	}, dir)
 	require.NoError(t, err)
 
@@ -161,7 +160,6 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -234,8 +232,7 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 			Env:       env,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
-		ManagedAgent:   "",
+		ManagedAgent: "",
 	}, dir)
 	require.NoError(t, err)
 
@@ -248,7 +245,6 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -264,7 +260,6 @@ func TestBackendPATHResolutionOnLaunchAndResume(t *testing.T) {
 		Depth:        1,
 		Epoch:        2,
 		BackendID:    "s1",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -307,8 +302,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 			Env:       nil,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
-		ManagedAgent:   "",
+		ManagedAgent: "",
 	}, dir)
 	require.NoError(t, err)
 
@@ -337,7 +331,6 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, events)
 	require.NoError(t, err)
@@ -428,7 +421,6 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "s1",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}
 
@@ -484,7 +476,6 @@ func TestManagedDefinitionRestoreOnColdLaunch(t *testing.T) {
 		Depth:        1,
 		Epoch:        1,
 		BackendID:    "s1",
-		Observation:  "",
 		SessionUsage: mo.None[execution.SessionUsage](),
 	}, AllowPreparation(t))
 	require.Error(t, err)
@@ -546,7 +537,6 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 			Depth:        1,
 			Epoch:        1,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, AllowPreparation(t))
 
@@ -578,7 +568,6 @@ func TestLaunchFailureClosesPreparedSession(t *testing.T) {
 			Depth:        1,
 			Epoch:        1,
 			BackendID:    "",
-			Observation:  "",
 			SessionUsage: mo.None[execution.SessionUsage](),
 		}, AllowPreparation(t))
 

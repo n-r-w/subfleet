@@ -38,9 +38,6 @@ func (h *Daemon) startBinary(ctx context.Context, binary string) error {
 	cmd := exec.CommandContext(run, binary, "serve", "--config", filepath.Join(h.dir, configFile))
 	cmd.Dir = h.dir
 	cmd.Env = h.environment
-	if h.tmuxDir != "" {
-		cmd.Env = append(cmd.Environ(), "TMUX_TMPDIR="+h.tmuxDir)
-	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		force()
@@ -144,28 +141,6 @@ func observeBinary(
 		return
 	}
 	done <- nil
-}
-
-// SetTerminalDirectory selects the next private daemon process's inherited tmux directory.
-func (h *Daemon) SetTerminalDirectory(dir string) { h.tmuxDir = dir }
-
-// ExpectStartFailure verifies the built process exits before reporting readiness.
-func (h *Daemon) ExpectStartFailure(ctx context.Context, in struct {
-	Cause string `json:"cause"`
-},
-) (any, error) {
-	if h.Active() || h.binary == "" {
-		return nil, errors.New("expected an inactive built daemon")
-	}
-	_, err := h.Start(ctx)
-	if err == nil {
-		return nil, errors.New("built daemon reported readiness despite the expected startup failure")
-	}
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.Exited() &&
-		errors.Is(err, errExitedBeforeReadiness) && strings.Contains(err.Error(), in.Cause) {
-		return struct{}{}, nil
-	}
-	return nil, fmt.Errorf("unexpected startup failure: %w", err)
 }
 
 // Crash kills only the built daemon and waits for SIGKILL before the fixture can restart it.

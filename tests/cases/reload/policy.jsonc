@@ -3,15 +3,17 @@
   "name": "Reload changes new work but preserves live history",
   "steps": [
     // Arrange a settled session and a second client.
-    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"fixture","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_reload"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.6.6"}},
+    {"id":"instructions","kind":"prepare","handler":"WriteReloadFile","request":{"path":"role.md","content":"Follow the fixture instructions."}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
-    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"project","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"lifecycle"}},
     {"id":"owner","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"owner"}},
     {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"launch","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"original","description":"reload fixture"}},
       "expect":{"is_error":false,"structured":{"session_id":"sf-1"}}},
     {"id":"initial","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"]}},
-      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}},
+      "expect":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"agy: original"}]}}},
     {"id":"auditor","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"auditor"}},
     {"id":"audit-init","kind":"action","handler":"CallMCP","request":{"client":"auditor","tool":"init","arguments":{}}},
     // Act by listing agents as the owner before changing policy.

@@ -80,7 +80,6 @@ func newCatalogTestService(
 ) *Service {
 	t.Helper()
 	repo := NewMockSessionRepository(ctrl)
-	repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil).AnyTimes()
 	svc := New(repo, nil, nil, nil, nil, live, nil)
 	svc.ConfigureManaged(ManagedServices{
 		Stops:     nil,
@@ -133,7 +132,6 @@ func TestOpenChatSeedingAndSettingsDefaultUpdate(t *testing.T) {
 			Env:       nil,
 			Settings:  nil,
 		},
-		ServerSettings: nil,
 		IdleTTLSeconds: 60,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),
@@ -610,7 +608,6 @@ func TestLaunchCatalogBackgroundProbesDeduplicateCapAndDrain(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 60,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),
@@ -646,7 +643,7 @@ func TestLaunchCatalogBackgroundProbesDeduplicateCapAndDrain(t *testing.T) {
 	require.Len(t, got1.Orchestrators, 3)
 	require.LessOrEqual(t, peak.Load(), int32(backgroundProbeConcurrency))
 	closeDone := make(chan error, 1)
-	go func() { closeDone <- svc.Close(t.Context()) }()
+	go func() { closeDone <- svc.Close() }()
 	select {
 	case closeErr := <-closeDone:
 		require.NoError(t, closeErr)
@@ -723,7 +720,6 @@ func TestRefreshOrchestratorSingleFlightErrorsAndCancel(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 60,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),
@@ -749,7 +745,6 @@ func TestRefreshOrchestratorSingleFlightErrorsAndCancel(t *testing.T) {
 					Env:       nil,
 					Settings:  nil,
 				},
-				ServerSettings: nil,
 				IdleTTLSeconds: 60,
 				ManagedAgent:   "",
 				LaunchOverride: mo.None[chat.Selection](),
@@ -766,7 +761,7 @@ func TestRefreshOrchestratorSingleFlightErrorsAndCancel(t *testing.T) {
 			driver.CodexAppServer: codexDrv,
 			driver.ACP:            genericDrv,
 		})
-		t.Cleanup(func() { require.NoError(t, svc.Close(t.Context())) })
+		t.Cleanup(func() { require.NoError(t, svc.Close()) })
 
 		// Act on stale revision, unknown config, and unsupported driver.
 		_, staleErr := svc.RefreshOrchestrator(t.Context(), "codex", "stale-rev")
@@ -877,7 +872,6 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 			MaxWaitSeconds: mo.None[int](),
 		},
 		Backend:        codexBackend,
-		ServerSettings: nil,
 		IdleTTLSeconds: 60,
 		ManagedAgent:   "",
 		LaunchOverride: mo.None[chat.Selection](),
@@ -892,7 +886,7 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 	svc := newCatalogTestService(t, ctrl, store, catalog, live, map[driver.Kind]ManagedDriver{
 		driver.CodexAppServer: codexDrv,
 	})
-	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
+	t.Cleanup(func() { require.NoError(t, svc.Close()) })
 
 	// Assert CanRefreshChatModels across states and capabilities.
 	stateWith := func(status string, stopping, blocked bool) chat.State {
@@ -1123,7 +1117,7 @@ func TestCheckReadyIdleSettingsPolicy(t *testing.T) {
 			live := NewMockLivePublisher(ctrl)
 			cat := NewMockManagedCatalog(ctrl)
 			svc := newCatalogTestService(t, ctrl, store, cat, live, nil)
-			t.Cleanup(func() { require.NoError(t, svc.Close(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, svc.Close()) })
 
 			liveCaps := chat.Capabilities{
 				Images:      map[string]chat.ImageLimits{},

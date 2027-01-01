@@ -19,7 +19,7 @@ import (
 	textgenuc "github.com/n-r-w/subfleet/internal/usecase/textgen"
 )
 
-// managedDefinitionPrefix isolates ACP managed agent definition files from tmux files.
+// managedDefinitionPrefix scopes managed agent files to ACP.
 const managedDefinitionPrefix = "subfleet-acp-"
 
 // Service owns ACP probing, session launching, saved selection decoding, and managed-agent lifecycle.

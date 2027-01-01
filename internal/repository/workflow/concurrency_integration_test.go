@@ -46,7 +46,7 @@ transitions: [{from: first, to: last, type: advance}]
 	for _, name := range []string{"work.yml", "other.yml"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(graph), mode))
 	}
-	cfg, err := loader.Load(cfgFile, nil, nil, nil)
+	cfg, err := loader.Load(cfgFile, nil, nil)
 	require.NoError(t, err)
 	db, err := sqlite.New(t.Context(), root)
 	require.NoError(t, err)
