@@ -315,24 +315,28 @@ function predecessors(trail: NavigationTrail, bounds: BrowserHistoryBounds) {
 
 /** Verified traversal and visible controls for the embedded stage. */
 export interface WorkbenchAnchors {
-  /** Distance to a proven owner visit. */
+  /** Distance to a proven immediate owner visit (session, task, or project). */
   basePopOffset: number | null;
+  /** Distance to a proven main task or project base screen across stacked sessions and inspections. */
+  rootClosePopOffset: number | null;
   /** Includes nested files on a cold transcript link. */
   visibleDepth: number;
-  /** Offer direct return at depth two. */
+  /** Show Close on every Workbench view above the main task or project screen. */
   showClose: boolean;
   /** A retained predecessor exists. */
   canStepBack: boolean;
 }
 
-/** Count contiguous inspections of the current owner. */
+/** Resolve immediate owner and root task/project anchors across contiguous Workbench visits. */
 export function resolveWorkbenchAnchors(
   trail: NavigationTrail,
   location: RouteLocation,
   bounds: BrowserHistoryBounds,
+  resolvedTaskKey?: string,
 ): WorkbenchAnchors {
   const visits = predecessors(trail, bounds);
-  const owner = visits[0]?.ownerKey;
+  const current = visits[0];
+  const owner = current?.ownerKey;
   let run = 0;
   let basePopOffset: number | null = null;
   for (const entry of visits) {
@@ -343,13 +347,38 @@ export function resolveWorkbenchAnchors(
     }
     run++;
   }
+  const targetTask = current?.taskKey ?? resolvedTaskKey;
+  let rootClosePopOffset: number | null = null;
+  if (current?.routeKind === 'workbench' && (current.isInspection || current.isSession)) {
+    for (const [offset, entry] of visits.entries()) {
+      if (entry.routeKind !== 'workbench') break;
+      if (targetTask) {
+        const sameTaskOrBareSession =
+          entry.taskKey === targetTask || (offset === 0 && !current.taskKey);
+        if (!sameTaskOrBareSession) break;
+        if (!entry.isInspection && !entry.isSession && entry.taskKey === targetTask) {
+          rootClosePopOffset = offset;
+          break;
+        }
+      } else {
+        if (entry.ownerKey !== owner) break;
+        if (!entry.isInspection && !entry.isSession) {
+          rootClosePopOffset = offset;
+          break;
+        }
+      }
+    }
+  }
   const inspection = parseWorkbenchInspection(location);
   const coldDepth = inspection?.kind === 'link' ? inspection.files.length : 1;
   const visibleDepth = basePopOffset !== null || run >= 2 ? run : Math.max(run, coldDepth);
   return {
     basePopOffset,
+    rootClosePopOffset,
     visibleDepth,
-    showClose: visibleDepth >= 2,
+    showClose: Boolean(
+      current?.routeKind === 'workbench' && (current.isInspection || current.isSession),
+    ),
     canStepBack: visits.length > 1,
   };
 }
@@ -377,6 +406,8 @@ export interface StandaloneAnchors {
   closePopOffset: number | null;
   /** Back replaces a direct grant with its comparison. */
   coldGrantStrip?: boolean;
+  /** Close strips a cold grant stack when no undrilled diff precedes it in history. */
+  coldGrantClose?: boolean;
 }
 
 /** Standalone files drill from the first retained visit. */
@@ -396,7 +427,7 @@ export function resolveStandaloneFileAnchors(
 export function resolveStandaloneDiffAnchors(
   trail: NavigationTrail,
   bounds: BrowserHistoryBounds,
-): StandaloneAnchors & { coldGrantStrip: boolean } {
+): StandaloneAnchors & { coldGrantStrip: boolean; coldGrantClose: boolean } {
   const visits = predecessors(trail, bounds);
   let origin: number | undefined;
   let run = 0;
@@ -412,5 +443,6 @@ export function resolveStandaloneDiffAnchors(
     canBack: origin !== 0,
     closePopOffset: origin !== undefined && origin >= 2 ? origin : null,
     coldGrantStrip: origin === undefined && run === 1,
+    coldGrantClose: origin === undefined && run >= 2,
   };
 }

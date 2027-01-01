@@ -69,7 +69,43 @@ it('counts cold visits including slot zero and recomputes after replacing the or
   // Assert
   expect(resolveWorkbenchAnchors(forward, loc(b), {})).toMatchObject({
     basePopOffset: 1,
+    rootClosePopOffset: 1,
+    showClose: true,
+  });
+});
+// Close always appears on Workbench sessions and inspections and jumps directly to the verified main task or project screen.
+it('resolves rootClosePopOffset across stacked sessions and inspections back to the main task or project', () => {
+  // Arrange
+  const s1 = `${task}/sessions/1`,
+    s2 = `${task}/sessions/2`,
+    s2FileA = `${s2}?grant=a`,
+    s2FileB = `${s2}?grant=b`;
+  // Act & Assert
+  expect(resolveWorkbenchAnchors(trail(task), loc(task), {})).toMatchObject({
     showClose: false,
+    rootClosePopOffset: null,
+  });
+  expect(resolveWorkbenchAnchors(trail(task, a), loc(a), {})).toMatchObject({
+    showClose: true,
+    rootClosePopOffset: 1,
+  });
+  expect(
+    resolveWorkbenchAnchors(trail(task, s1, s2, s2FileA, s2FileB), loc(s2FileB), {}),
+  ).toMatchObject({
+    showClose: true,
+    basePopOffset: 2,
+    rootClosePopOffset: 4,
+  });
+  expect(resolveWorkbenchAnchors(trail(task, s1, s2), loc(s2), {})).toMatchObject({
+    showClose: true,
+    rootClosePopOffset: 2,
+  });
+  expect(
+    resolveWorkbenchAnchors(trail('/projects/p', s1, s2FileA), loc(s2FileA), {}),
+  ).toMatchObject({
+    showClose: true,
+    rootClosePopOffset: null,
+    canStepBack: true,
   });
 });
 // Reload after Close retains both forward entries even at browser index zero.
@@ -110,8 +146,18 @@ it('distinguishes same-file, granted and cold diff drills', () => {
   // Act and assert
   expect(anchors(other, diff).canBack).toBe(false);
   expect(anchors(other, diff, diff, c)).toMatchObject({ canBack: true, closePopOffset: 2 });
-  expect(anchors(c)).toEqual({ canBack: true, coldGrantStrip: true, closePopOffset: null });
-  expect(anchors(c, d)).toEqual({ canBack: true, coldGrantStrip: false, closePopOffset: null });
+  expect(anchors(c)).toEqual({
+    canBack: true,
+    coldGrantStrip: true,
+    coldGrantClose: false,
+    closePopOffset: null,
+  });
+  expect(anchors(c, d)).toEqual({
+    canBack: true,
+    coldGrantStrip: false,
+    coldGrantClose: true,
+    closePopOffset: null,
+  });
 });
 // App retention and live browser retention independently limit Close.
 it('caps pushes and clamps standalone traversal', () => {

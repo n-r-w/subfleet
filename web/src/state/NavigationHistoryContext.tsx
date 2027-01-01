@@ -168,8 +168,8 @@ function historyValue(
     visitId: visit.nav.visitId,
     reveal: visit.nav.reveal,
     // Render the arriving visit immediately, but recheck eviction at action time.
-    getLiveWorkbenchAnchors: () =>
-      resolveWorkbenchAnchors(visit.trail, visit.location, session.getBounds()),
+    getLiveWorkbenchAnchors: (resolvedTaskKey?: string) =>
+      resolveWorkbenchAnchors(visit.trail, visit.location, session.getBounds(), resolvedTaskKey),
     getLiveSessionParentOffset: (taskKey: string) =>
       resolveSessionParentPopOffset(visit.trail, taskKey, session.getBounds()),
     getLiveStandaloneFileAnchors: () =>
