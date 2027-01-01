@@ -41,14 +41,16 @@ func checkExecutionCheckout(
 	return nil
 }
 
+// ownerCheckoutQuery selects the root checkout binding.
+const ownerCheckoutQuery = taskroot.BoundOwnerLineageCTE + ` SELECT (
+ SELECT root.worktree_id FROM lineage l
+ JOIN orchestrators root ON root.id = l.id WHERE l.parent IS NULL
+)`
+
 // checkOwnerCheckout checks a delegated target and its root task's durable checkout binding.
 func checkOwnerCheckout(ctx context.Context, tx *sql.Tx, owner, physicalCWD string) error {
-	const query = `SELECT (
- SELECT root.worktree_id FROM task_owners own
- JOIN orchestrators root ON root.id = own.task_id WHERE own.owner_id = ?
-)`
 	var worktreeID mo.Option[string]
-	if err := tx.QueryRowContext(ctx, query, owner).Scan(&worktreeID); err != nil {
+	if err := tx.QueryRowContext(ctx, ownerCheckoutQuery, owner).Scan(&worktreeID); err != nil {
 		return err
 	}
 	return checkExecutionCheckout(ctx, tx, physicalCWD, worktreeID)

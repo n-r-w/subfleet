@@ -153,16 +153,7 @@ func (s *Service) ListOutcomeRows(ctx context.Context) ([]webmonitor.OutcomeRow,
 
 // taskSessionsQuery walks only the requested task, retaining each direct session's project identity.
 func taskSessionsQuery() string {
-	return `WITH RECURSIVE task_session_tree(session_id,root_orchestrator_id,project_git_dir,project_dir) AS (
- SELECT s.id,o.id,coalesce(s.git_common_dir,''),
-        CASE WHEN coalesce(s.git_common_dir,'')<>'' THEN '' ELSE s.physical_cwd END
- FROM orchestrators o JOIN sessions s ON s.orchestrator_id=o.id
- WHERE o.id=? AND o.parent_session_id IS NULL
- UNION
- SELECT child_s.id,t.root_orchestrator_id,t.project_git_dir,t.project_dir
- FROM task_session_tree t JOIN orchestrators child_o ON child_o.parent_session_id=t.session_id
- JOIN sessions child_s ON child_s.orchestrator_id=child_o.id
- )
+	return `WITH RECURSIVE ` + taskroot.TaskSessionTreeCTE + `
  SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
  JOIN task_session_tree rt ON rt.session_id=s.id
  JOIN orchestrators so ON so.id=s.orchestrator_id
