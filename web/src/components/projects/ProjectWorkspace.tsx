@@ -104,23 +104,9 @@ export default function ProjectWorkspace({
     disabledReason: labels.editorUnavailable,
     onAction: () => closeOverflow.current?.(),
   });
-  if (!project) {
-    if (!summary.error) return preview ?? (summary.isPending ? <Spin /> : null);
-    return (
-      <>
-        {preview}
-        <div role="alert">
-          {summary.error.message}{' '}
-          <Button type="text" size="small" onClick={() => summary.refetch()}>
-            {labels.retry}
-          </Button>
-        </div>
-      </>
-    );
-  }
-  const checkouts = main ? [main, ...worktrees] : worktrees;
   const activePreview = !!preview;
-  const hasSwitcher = project.is_git && checkouts.length > 1;
+  const checkouts = project ? (main ? [main, ...worktrees] : worktrees) : [];
+  const hasSwitcher = Boolean(project?.is_git && checkouts.length > 1);
   const editorWidth =
     headerWidth >= EDITOR_WIDE_MIN_WIDTH || headerWidth === 0
       ? WIDE_EDITOR_WIDTH
@@ -145,7 +131,13 @@ export default function ProjectWorkspace({
     ICON_ACTION_WIDTH;
   const overflowKeys = selectOverflowActions(headerWidth, reservedHeaderWidth, priorityActions);
   // Worktrees reports its own Git and membership failures; folders have no such tab.
-  const failed = summary.isError ? summary : !project.is_git && counts.isError ? counts : undefined;
+  const failed = project
+    ? summary.isError
+      ? summary
+      : !project.is_git && counts.isError
+        ? counts
+        : undefined
+    : undefined;
   const read = summary.isError ? summaryRead : countsRead;
   const overflowItems: NonNullable<MenuProps['items']> = [];
   if (overflowKeys.has('editor') && editorMenu.item) overflowItems.push(editorMenu.item);
@@ -178,85 +170,99 @@ export default function ProjectWorkspace({
       onChange={(id) => onSelectCheckout(id || undefined)}
     />
   );
+  // Keep the workspace root and preview child slot stable across pending, error, and loaded project states.
   return (
-    <section className="sf-project-workspace" aria-label={project.name}>
-      <ViewHeader
-        headerRef={headerRef}
-        className="sf-project-workspace-header sf-editor-header"
-        inert={headerCovered}
-        heading={<h1 title={project.name}>{project.name}</h1>}
-        icon={<EntityIcon kind="project" />}
-        tools={
-          <>
-            {checkoutSwitcher}
-            {!overflowKeys.has('editor') && (
-              <OpenInEditorButton
-                absPath={path}
-                isDir
-                disabled={Boolean(selected?.missing_on_disk)}
-                disabledTitle={labels.editorUnavailable}
+    <section className="sf-project-workspace" aria-label={project?.name}>
+      {project ? (
+        <ViewHeader
+          headerRef={headerRef}
+          className="sf-project-workspace-header sf-editor-header"
+          inert={headerCovered}
+          heading={<h1 title={project.name}>{project.name}</h1>}
+          icon={<EntityIcon kind="project" />}
+          tools={
+            <>
+              {checkoutSwitcher}
+              {!overflowKeys.has('editor') && (
+                <OpenInEditorButton
+                  absPath={path}
+                  isDir
+                  disabled={Boolean(selected?.missing_on_disk)}
+                  disabledTitle={labels.editorUnavailable}
+                />
+              )}
+              <IconButton
+                icon={<PlusOutlined aria-hidden />}
+                label={selected?.branch ? `New chat in ${selected.branch}` : labels.newChat}
+                disabled={!launch || !onLaunch}
+                onClick={() => launch && onLaunch?.(launch)}
               />
-            )}
-            <IconButton
-              icon={<PlusOutlined aria-hidden />}
-              label={selected?.branch ? `New chat in ${selected.branch}` : labels.newChat}
-              disabled={!launch || !onLaunch}
-              onClick={() => launch && onLaunch?.(launch)}
-            />
-            {overflowItems.length > 0 && (
-              <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
-            )}
-          </>
-        }
-        metadata={
-          <div className="sf-project-workspace-meta">
-            {!project.is_git
-              ? labels.folder
-              : selected &&
-                (selected.id ? (
-                  <WorktreeLabel>{checkoutBranchLabel(selected.branch)}</WorktreeLabel>
-                ) : (
-                  checkoutBranchLabel(selected.branch)
-                ))}
-            {path && <code title={path}> · {abbreviateHomePath(path, homePath)}</code>}
-            {!!summary.data?.active_count && (
-              <span>
-                {' '}
-                · {formatCount(summary.data.active_count, labels.activeChat, labels.activeChats)}
-              </span>
-            )}
-          </div>
-        }
-      />
-      {preview}
-      <div className="sf-project-overview" hidden={activePreview} inert={activePreview}>
-        {!project.is_git && selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
-        <ProjectSettings
-          project={project}
-          preview={activePreview}
-          homePath={homePath}
-          count={checkouts.length}
-          roster={workspace.roster}
-          checkout={review.checkout}
-          onSelectCheckout={onSelectCheckout}
-          onLaunch={onLaunch}
-          onManageGroups={onManageGroups}
-          onWorkspaceChanged={onWorkspaceChanged}
+              {overflowItems.length > 0 && (
+                <ActionOverflowMenu closeRef={closeOverflow} items={overflowItems} />
+              )}
+            </>
+          }
+          metadata={
+            <div className="sf-project-workspace-meta">
+              {!project.is_git
+                ? labels.folder
+                : selected &&
+                  (selected.id ? (
+                    <WorktreeLabel>{checkoutBranchLabel(selected.branch)}</WorktreeLabel>
+                  ) : (
+                    checkoutBranchLabel(selected.branch)
+                  ))}
+              {path && <code title={path}> · {abbreviateHomePath(path, homePath)}</code>}
+              {!!summary.data?.active_count && (
+                <span>
+                  {' '}
+                  · {formatCount(summary.data.active_count, labels.activeChat, labels.activeChats)}
+                </span>
+              )}
+            </div>
+          }
         />
-        {failed && (
-          <div>
-            {read.failure === failed.error ? (
-              <div role="alert">{failed.error?.message}</div>
-            ) : (
-              <ReadStatus stale={!!failed.data} />
-            )}
-            <Button type="text" size="small" onClick={() => void read.refresh()}>
-              {labels.retry}
-            </Button>
-          </div>
-        )}
-      </div>
-      {editorMenu.modal}
+      ) : null}
+      {preview}
+      {project ? (
+        <div className="sf-project-overview" hidden={activePreview} inert={activePreview}>
+          {!project.is_git && selected?.missing_on_disk && <div role="alert">{labels.missing}</div>}
+          <ProjectSettings
+            project={project}
+            preview={activePreview}
+            homePath={homePath}
+            count={checkouts.length}
+            roster={workspace.roster}
+            checkout={review.checkout}
+            onSelectCheckout={onSelectCheckout}
+            onLaunch={onLaunch}
+            onManageGroups={onManageGroups}
+            onWorkspaceChanged={onWorkspaceChanged}
+          />
+          {failed && (
+            <div>
+              {read.failure === failed.error ? (
+                <div role="alert">{failed.error?.message}</div>
+              ) : (
+                <ReadStatus stale={!!failed.data} />
+              )}
+              <Button type="text" size="small" onClick={() => void read.refresh()}>
+                {labels.retry}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : summary.error ? (
+        <div role="alert">
+          {summary.error.message}{' '}
+          <Button type="text" size="small" onClick={() => summary.refetch()}>
+            {labels.retry}
+          </Button>
+        </div>
+      ) : !activePreview && summary.isPending ? (
+        <Spin />
+      ) : null}
+      {project ? editorMenu.modal : null}
     </section>
   );
 }

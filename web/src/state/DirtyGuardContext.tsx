@@ -206,7 +206,9 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
 
   const dirtyHandlers = useCallback(
     (leavingRoute = false) =>
-      handlersRef.current.filter((item) => (leavingRoute || !item.routeOnly) && item.isDirty()),
+      handlersRef.current.filter(
+        (item) => (leavingRoute || !item.routeOnly) && (item.isDirty() || item.isSaving?.()),
+      ),
     [],
   );
   const hasDirty = useCallback(
@@ -261,7 +263,7 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
               if (!live()) return;
               const ok =
                 results.every((result) => result.status === 'fulfilled' && result.value) &&
-                savingHandlers.every((handler) => !handler.isDirty());
+                savingHandlers.every((handler) => !handler.isDirty() && !handler.isSaving?.());
               if (!ok) {
                 done(false);
                 return;

@@ -945,7 +945,6 @@ function WorkbenchShell({
           gitFilesTarget={filesGitAvailable ? filesTarget : undefined}
           registeredBase={registeredBase}
           filesTarget={filesTarget}
-          scope={effectiveChangesScope}
           denied={projectWorkspace.checkoutGone || checkout.removed || deniedScope === scopeKey}
           revokedToken={revokedToken}
           onLoadedPath={reportPreviewPath}

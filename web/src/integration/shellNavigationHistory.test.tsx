@@ -98,6 +98,71 @@ it('preserves project navigation through summary failure', async () => {
   await waitFor(() => expect(router.state.location.search).toBe('?tab=general'));
   expect(router.state.historyAction).toBe('REPLACE');
 });
+
+// Resolving delayed project metadata must keep a mounted granted-file editor and its draft intact.
+it('keeps a granted file draft mounted when project summary resolves', async () => {
+  // Arrange a project grant route whose summary response resolves after the user edits the file.
+  let resolveSummary!: (response: Response) => void;
+  const summaryPromise = new Promise<Response>((resolve) => {
+    resolveSummary = resolve;
+  });
+  daemon(repo, (url) => {
+    if (url.pathname.endsWith('/summary')) return summaryPromise;
+    if (url.pathname.endsWith('/files/nested-grant'))
+      return Response.json({
+        token: 'nested-grant',
+        path: `${repo.root_path}/details.txt`,
+        name: 'details.txt',
+        preview_kind: 'text',
+        size: 14,
+        text: 'project detail\n',
+        content_hash: 'h1',
+        media_type: 'text/plain',
+        read_only: false,
+        origin: { kind: 'project', id: repo.key },
+      });
+  });
+  browse(`${route}?grant=nested-grant`);
+  const stage = within(await screen.findByLabelText('Inspection'));
+  await stage.findByRole('textbox');
+  const beforeView = EditorView.findFromDOM(stage.getByRole('textbox'));
+  if (!beforeView) throw Error('Missing mounted CodeMirror editor');
+  expect(beforeView.state.readOnly).toBe(false);
+  act(() =>
+    beforeView.dispatch({
+      changes: { from: 0, to: beforeView.state.doc.length, insert: 'unsaved draft' },
+    }),
+  );
+  expect(beforeView.state.doc.toString()).toBe('unsaved draft');
+  await stage.findByRole('button', { name: 'Save' });
+
+  // Act by resolving the delayed project summary so ProjectWorkspace transitions from pending to loaded.
+  await act(async () => {
+    resolveSummary(
+      Response.json({
+        project: {
+          key: repo.key,
+          name: repo.name,
+          path: repo.root_path,
+          is_git: true,
+          registered: true,
+          memory_excluded: false,
+        },
+        registered: true,
+        active_count: 0,
+        archived_count: 0,
+      }),
+    );
+  });
+
+  // Assert the workspace header loads while the exact editor instance and draft stay mounted.
+  await screen.findByRole('heading', { name: repo.name });
+  const liveStage = within(screen.getByLabelText('Inspection'));
+  const afterView = EditorView.findFromDOM(liveStage.getByRole('textbox'));
+  expect(afterView).toBe(beforeView);
+  expect(afterView?.state.doc.toString()).toBe('unsaved draft');
+  expect(liveStage.getByRole('button', { name: 'Save' })).toBeVisible();
+});
 // Closing a denied checkout inspection releases the deferred owner reset.
 it('keeps the denied inspection until the user leaves', async () => {
   // Arrange
@@ -309,6 +374,46 @@ it('retraces a hosted draft, a diff and Open in Files while keeping the dock clo
   await act(() => router.navigate(2));
   expect(await screen.findByRole('link', { name: 'Details' })).toBeVisible();
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+// Changing the Changes sidebar base must not retarget a default-target hosted review visit on Forward.
+it('keeps a default-target hosted review visit isolated from Changes base switches', async () => {
+  // Arrange a hosted review opened without an explicit targetBranch in the URL.
+  daemon(repo, (url) => {
+    if (url.pathname.endsWith('/git/review'))
+      return Response.json({
+        ...reviewStatus,
+        target_branch: url.searchParams.get('target') ?? 'main',
+      });
+    if (url.pathname.endsWith('/changes'))
+      return Response.json({
+        root: repo.root_path,
+        branch: 'feat',
+        git_state: checkoutState,
+        workspaces: [],
+        files: [{ path: 'guide.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
+      });
+  });
+  const { router } = browse(route);
+  await connect();
+  fireEvent.click(await inspector().findByRole('button', { name: 'Create MR' }));
+  await screen.findByLabelText('Hosted review');
+  expect(router.state.location.search).not.toContain('targetBranch=');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
+    target: { value: 'Default main draft' },
+  });
+
+  // Act: go Back, switch Changes comparison base to release, then navigate Forward to the hosted visit.
+  await act(() => router.navigate(-1));
+  await waitFor(() => expect(screen.queryByLabelText('Hosted review')).toBeNull());
+  fireEvent.click(inspector().getByRole('button', { name: 'Review scope' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Compare to/ }));
+  fireEvent.click(await screen.findByTitle('origin/release'));
+  await act(() => router.navigate(1));
+
+  // Assert the hosted review visit keeps its default main target and restores the original draft.
+  await screen.findByLabelText('Hosted review');
+  expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Default main draft');
 });
 
 // A line link is a visit, not a second browser POST. Back restores Preview.

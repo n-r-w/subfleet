@@ -323,4 +323,41 @@ describe('useDocumentBuffer', () => {
     expect(result.current.state.saveError).toBeUndefined();
     expect(result.current.state.savedHash).toBe('h-saved');
   });
+
+  // Exposes the active save promise for navigation guards and blocks discard while a save is pending.
+  it('exposes isSaving and joinSave during an in-flight save and ignores discard until settled', async () => {
+    // Arrange a dirty buffer with a deferred save response.
+    const { result } = renderHook(() => useDocumentBuffer('alpha', 'h1'));
+    act(() => result.current.applyDocChange(Text.of(['beta'])));
+    let resolveSave!: (value: { contentHash: string }) => void;
+    const saveFn = vi.fn(
+      () =>
+        new Promise<{ contentHash: string }>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    // Act: start a save, inspect isSaving/joinSave, and attempt discard while in flight.
+    let savePromise!: Promise<boolean>;
+    act(() => {
+      savePromise = result.current.submitSave(saveFn);
+    });
+    expect(result.current.isSaving()).toBe(true);
+    const joined = result.current.joinSave();
+    expect(joined).toBe(savePromise);
+    act(() => result.current.discard());
+    expect(result.current.state.currentDoc.toString()).toBe('beta');
+
+    // Act: resolve the save and assert both predicates clear.
+    await act(async () => {
+      resolveSave({ contentHash: 'h2' });
+      expect(await joined).toBe(true);
+    });
+
+    // Assert post-settlement state is clean and idle.
+    expect(result.current.isSaving()).toBe(false);
+    expect(result.current.joinSave()).toBeNull();
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.state.savedHash).toBe('h2');
+  });
 });

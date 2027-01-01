@@ -1666,3 +1666,93 @@ it('omits the Find trigger for non-textual image previews', async () => {
   expect(await screen.findByAltText('diagram.png')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Find in file' })).toBeNull();
 });
+
+// Route navigation while a FileViewer PUT is pending joins that write and keeps Undo-before-ack protected.
+it('joins an in-flight FileViewer save on navigation without offering Discard or allowing Undo escape', async () => {
+  // Arrange a writable file inside a data router with DirtyGuardProvider and deferred PUT responses.
+  let putCount = 0;
+  let pendingSave = pendingResponse();
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'PUT' && url.includes(`/api/v1/web/files/${file.token}`)) {
+      putCount += 1;
+      return pendingSave.promise;
+    }
+    if (url.includes(`/api/v1/web/files/${file.token}/blame`)) return Response.json(attribution);
+    if (url.includes(`/api/v1/web/files/${file.token}`)) return Response.json(file);
+    return Response.json({ status: 'available' });
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              <FileViewer token={file.token} presentation="standalone" />
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+        path: '/files/:token',
+      },
+      { path: '/other', element: <div data-testid="other-route">Other</div> },
+    ],
+    { initialEntries: [`/files/${file.token}`] },
+  );
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App>
+        <QueryClientProvider client={client}>
+          <FindShortcutProvider>
+            <LiveWorkspaceProvider.Provider value={null}>
+              <RouterProvider router={router} />
+            </LiveWorkspaceProvider.Provider>
+          </FindShortcutProvider>
+        </QueryClientProvider>
+      </App>
+    </ConfigProvider>,
+  );
+
+  // Act: edit, start Save, undo back to the old baseline while PUT is pending, and attempt navigation.
+  await screen.findByRole('textbox');
+  replaceSourceDocument('const x = 99;');
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(putCount).toBe(1));
+  replaceSourceDocument(file.text ?? '');
+  await act(async () => {
+    await router.navigate('/other');
+  });
+
+  // Assert navigation waits on the pending PUT without offering Discard or leaving early.
+  expect(router.state.location.pathname).toBe(`/files/${file.token}`);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(putCount).toBe(1);
+
+  // Act: acknowledge the PUT; the undone local text now differs from disk so departure must stay canceled.
+  await act(async () => {
+    pendingSave.resolve(
+      Response.json({ ...file, text: 'const x = 99;', content_hash: 'saved-hash-99' }),
+    );
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  expect(router.state.location.pathname).toBe(`/files/${file.token}`);
+
+  // Act: save the undone text, navigate while in flight, then settle cleanly.
+  pendingSave = pendingResponse();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(putCount).toBe(2));
+  await act(async () => {
+    await router.navigate('/other');
+  });
+  expect(router.state.location.pathname).toBe(`/files/${file.token}`);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => {
+    pendingSave.resolve(
+      Response.json({ ...file, text: file.text, content_hash: 'saved-hash-restored' }),
+    );
+  });
+
+  // Assert navigation proceeds to /other on settlement without sending a duplicate PUT.
+  await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
+  expect(putCount).toBe(2);
+});

@@ -850,14 +850,27 @@ function SelectedDiff({
       !lost && activeEditableSection
         ? {
             isDirty: buffer.isDirty,
-            save: () => handleSave(),
+            isSaving: buffer.isSaving,
+            save: () => buffer.joinSave() ?? handleSave(),
             discard: handleDiscard,
             label: filename,
           }
         : null,
-    [lost, activeEditableSection, buffer.isDirty, handleSave, handleDiscard, filename],
+    [
+      lost,
+      activeEditableSection,
+      buffer.isDirty,
+      buffer.isSaving,
+      buffer.joinSave,
+      handleSave,
+      handleDiscard,
+      filename,
+    ],
   );
-  useDirtyGuardRegistration(guardHandler, Boolean(!lost && activeEditableSection && buffer.dirty));
+  useDirtyGuardRegistration(
+    guardHandler,
+    Boolean(!lost && activeEditableSection && (buffer.dirty || buffer.state.saving)),
+  );
   const patchError = useRetainedQueryError(identity, patch);
   const live = confirmed && present && !patchError && !lost && !checking;
   const pending =

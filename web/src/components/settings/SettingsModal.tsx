@@ -96,6 +96,7 @@ export default function SettingsModal({
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const guardOutcomeRef = useRef<'cancel' | 'failed' | 'closing'>('cancel');
+  const localGuardSavingRef = useRef(false);
   const blockedEscapeRef = useRef<KeyboardEvent | null>(null);
 
   const { register, dirtyTabs, isDirty, save, discard, saving } = useProjectDrafts((failed) => {
@@ -105,6 +106,13 @@ export default function SettingsModal({
   }, COPY.title);
 
   const dirty = dirtyTabs.size > 0;
+  // Retire a stale local confirmation if an external guard (such as router Discard or Save) cleared all drafts.
+  useEffect(() => {
+    if (confirmClose && !dirty && !saving && !localGuardSavingRef.current) {
+      guardOutcomeRef.current = 'cancel';
+      setConfirmClose(false);
+    }
+  }, [confirmClose, dirty, saving]);
   const tabMode = tabs.find((item) => item.key === activeTab)?.mode ?? 'readonly';
   const isFormTab = tabMode === 'form';
   const isInstantTab = tabMode === 'instant';
@@ -324,7 +332,9 @@ export default function SettingsModal({
             dirty
             saving={saving}
             onClick={() => {
+              localGuardSavingRef.current = true;
               void save().then((ok) => {
+                localGuardSavingRef.current = false;
                 guardOutcomeRef.current = ok ? 'closing' : 'failed';
                 setConfirmClose(false);
                 if (ok) onClose();

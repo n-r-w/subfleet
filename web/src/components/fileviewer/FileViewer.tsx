@@ -504,14 +504,23 @@ export function FileViewer({
       sourceCapable && inspected
         ? {
             isDirty: buffer.isDirty,
-            save: () => handleSave(),
+            isSaving: buffer.isSaving,
+            save: () => buffer.joinSave() ?? handleSave(),
             discard: handleDiscard,
             label: inspected.name,
           }
         : null,
-    [sourceCapable, inspected, buffer.isDirty, handleSave, handleDiscard],
+    [
+      sourceCapable,
+      inspected,
+      buffer.isDirty,
+      buffer.isSaving,
+      buffer.joinSave,
+      handleSave,
+      handleDiscard,
+    ],
   );
-  useDirtyGuardRegistration(guardHandler, sourceCapable && buffer.dirty);
+  useDirtyGuardRegistration(guardHandler, sourceCapable && (buffer.dirty || buffer.state.saving));
 
   // Keep grant retirement subscribed separately from a browser selector's file changes.
   const grant = useMonitorInterest(

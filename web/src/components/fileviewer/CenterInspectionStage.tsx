@@ -12,7 +12,6 @@ import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/so
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
-import type { TreeScope } from '../changes/ChangesToolbar';
 import type HostedReviewViewComponent from '../changes/HostedReviewView';
 import { buildReviewContext } from '../changes/reviewPair';
 import type { useCheckout } from '../changes/useCheckout';
@@ -96,7 +95,6 @@ export function CenterInspectionStage({
   filesTarget,
   revokedToken,
   denied,
-  scope,
   diff,
   hosted,
   onLoadedPath,
@@ -119,7 +117,6 @@ export function CenterInspectionStage({
   filesTarget?: WorkspaceTarget;
   /** Grant invalidated by the workspace monitor. */ revokedToken?: string;
   /** The linked checkout no longer exists. */ denied?: boolean;
-  /** Effective branch comparison. */ scope?: TreeScope;
   /** Active checkout context for rendering git diffs inside this stage. */
   diff?: StageDiff;
   /** Shell-owned drafts survive navigation away from the review form. */
@@ -209,12 +206,18 @@ export function CenterInspectionStage({
       if (!diff || !hosted) return fallback(unavailable.hosted);
       const { checkout, target } = diff;
       if (!checkout.isError && (checkout.isPending || checkout.isLoading)) return fallback();
-      const context = buildReviewContext(target, checkout.data, scope ?? {}, {
-        root: inspection.root,
-        remote: inspection.remote,
-        source_branch: inspection.sourceBranch,
-        target_branch: inspection.targetBranch,
-      });
+      // Reconstruct routed hosted reviews strictly from their URL hints, never from mutable Changes sidebar scope.
+      const context = buildReviewContext(
+        target,
+        checkout.data,
+        {},
+        {
+          root: inspection.root,
+          remote: inspection.remote,
+          source_branch: inspection.sourceBranch,
+          target_branch: inspection.targetBranch,
+        },
+      );
       if ((checkout.isError && !checkout.data) || !context)
         return fallback(
           checkout.error?.message ?? unavailable.hosted,

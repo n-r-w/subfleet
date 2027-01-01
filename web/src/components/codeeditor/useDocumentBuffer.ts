@@ -98,7 +98,7 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
   );
   const stateRef = useRef(state);
   stateRef.current = state;
-  const savingRef = useRef(false);
+  const pendingSaveRef = useRef<Promise<boolean> | null>(null);
 
   const commit = useCallback((updater: (previous: DocumentBufferState) => DocumentBufferState) => {
     const next = updater(stateRef.current);
@@ -108,6 +108,12 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
   }, []);
 
   const isDirty = useCallback(() => !stateRef.current.currentDoc.eq(stateRef.current.savedDoc), []);
+
+  /** Reports whether a conditional save request is currently in flight. */
+  const isSaving = useCallback(() => pendingSaveRef.current !== null, []);
+
+  /** Returns the active save promise so navigation guards can join an in-flight write without duplicating it. */
+  const joinSave = useCallback(() => pendingSaveRef.current, []);
 
   /** Returns the latest committed logical LF document snapshot synchronously. */
   const getCurrentDoc = useCallback(() => stateRef.current.currentDoc, []);
@@ -156,74 +162,79 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
    * in flight stays dirty after acknowledgement. Skips ordinary saves when logically clean.
    */
   const submitSave = useCallback(
-    async (
+    (
       saveFn: (content: string, expectedHash: string) => Promise<SaveBufferResult>,
       options?: SubmitSaveOptions,
     ): Promise<boolean> => {
-      if (savingRef.current) return false;
+      if (pendingSaveRef.current) return Promise.resolve(false);
       const overrideExpectedHash = options?.overrideExpectedHash;
       const snapshot = stateRef.current;
       // Never rewrite untouched files when the buffer is logically clean and no conflict override is requested.
       if (!overrideExpectedHash && snapshot.currentDoc.eq(snapshot.savedDoc)) {
-        return true;
+        return Promise.resolve(true);
       }
       const expectedHash = overrideExpectedHash ?? snapshot.savedHash;
       const submittedDoc = snapshot.currentDoc;
       const serialized = serializeDiskText(submittedDoc, snapshot.format);
 
-      savingRef.current = true;
       commit((previous) => ({
         ...previous,
         saving: true,
       }));
 
-      try {
-        const result = await saveFn(serialized, expectedHash);
-        commit((previous) => ({
-          ...previous,
-          savedDoc: submittedDoc,
-          savedHash: result.contentHash,
-          saving: false,
-          saveError: undefined,
-          conflict: undefined,
-          externalNotice: undefined,
-          diskDiverged: false,
-          pendingDiskSnapshot: undefined,
-          // After saving a mixed-EOL file, separators on disk are now normalized to format.eol.
-          format: previous.format.mixedEol
-            ? { ...previous.format, mixedEol: false }
-            : previous.format,
-        }));
-        return true;
-      } catch (error) {
-        if (
-          error instanceof WebFileApiError &&
-          error.status === 409 &&
-          error.code === 'conflict' &&
-          error.currentHash
-        ) {
-          const conflictHash = error.currentHash;
-          const conflictMessage = error.message;
+      let settled = false;
+      const savePromise = (async (): Promise<boolean> => {
+        try {
+          const result = await saveFn(serialized, expectedHash);
+          commit((previous) => ({
+            ...previous,
+            savedDoc: submittedDoc,
+            savedHash: result.contentHash,
+            saving: false,
+            saveError: undefined,
+            conflict: undefined,
+            externalNotice: undefined,
+            diskDiverged: false,
+            pendingDiskSnapshot: undefined,
+            // After saving a mixed-EOL file, separators on disk are now normalized to format.eol.
+            format: previous.format.mixedEol
+              ? { ...previous.format, mixedEol: false }
+              : previous.format,
+          }));
+          return true;
+        } catch (error) {
+          if (
+            error instanceof WebFileApiError &&
+            error.status === 409 &&
+            error.code === 'conflict' &&
+            error.currentHash
+          ) {
+            const conflictHash = error.currentHash;
+            const conflictMessage = error.message;
+            commit((previous) => ({
+              ...previous,
+              saving: false,
+              saveError: undefined,
+              diskDiverged: true,
+              conflict: { currentHash: conflictHash, message: conflictMessage },
+            }));
+            return false;
+          }
+          options?.onError?.(error);
+          const message = error instanceof Error ? error.message : String(error);
           commit((previous) => ({
             ...previous,
             saving: false,
-            saveError: undefined,
-            diskDiverged: true,
-            conflict: { currentHash: conflictHash, message: conflictMessage },
+            saveError: message,
           }));
           return false;
+        } finally {
+          settled = true;
+          pendingSaveRef.current = null;
         }
-        options?.onError?.(error);
-        const message = error instanceof Error ? error.message : String(error);
-        commit((previous) => ({
-          ...previous,
-          saving: false,
-          saveError: message,
-        }));
-        return false;
-      } finally {
-        savingRef.current = false;
-      }
+      })();
+      if (!settled) pendingSaveRef.current = savePromise;
+      return savePromise;
     },
     [commit],
   );
@@ -271,6 +282,7 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
 
   /** Discards local unsaved edits, applying any retained fresh disk snapshot immediately. */
   const discard = useCallback(() => {
+    if (pendingSaveRef.current) return;
     commit((previous) => {
       if (previous.pendingDiskSnapshot) {
         return applyCleanSnapshot(
@@ -343,6 +355,8 @@ export function useDocumentBuffer(initialRaw = '', initialHash = '') {
     state,
     dirty,
     isDirty,
+    isSaving,
+    joinSave,
     getCurrentDoc,
     applyDocChange,
     serializeCurrent,

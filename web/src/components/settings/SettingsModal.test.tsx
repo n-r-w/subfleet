@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { App as AntApp } from 'antd';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { App as AntApp, ConfigProvider } from 'antd';
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
 import { DirtyGuardProvider, useDirtyGuard } from '../../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../../state/NavigationHistoryContext';
 import { NavigationRouter } from '../../test/NavigationRouter';
 import { globalPreferences } from '../../test/projectSettings';
 import type { SettingsTab } from './SettingsModal';
@@ -472,4 +474,59 @@ it('defers route guard navigation to an in-flight Save instead of exposing Disca
   resolvePatch();
   await waitFor(() => expect(proceed).toHaveBeenCalledOnce());
   expect(cancel).not.toHaveBeenCalled();
+});
+
+// Dismisses the local Settings unsaved-changes dialog if router Discard clears the draft underneath.
+it('dismisses the local unsaved-changes dialog when router Discard clears Settings drafts', async () => {
+  // Arrange a shell-mounted SettingsModal with a real data router and DirtyGuardProvider.
+  stubSettingsFetch();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <NavigationHistoryProvider storage={null} getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              <QueryClientProvider client={client}>
+                {globalPreferences('titles')}
+                <Outlet />
+              </QueryClientProvider>
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+        children: [
+          { path: '/tasks/a', element: <div>Task A</div> },
+          { path: '/tasks/b', element: <div>Task B</div> },
+        ],
+      },
+    ],
+    { initialEntries: ['/tasks/a', '/tasks/b'], initialIndex: 1 },
+  );
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <AntApp>
+        <RouterProvider router={router} />
+      </AntApp>
+    </ConfigProvider>,
+  );
+
+  // Act: dirty a global tab, press Escape to open the local Settings guard, then navigate Back and Discard via router guard.
+  const toggle = await screen.findByRole('switch', { name: 'Automatic chat titles' });
+  fireEvent.click(toggle);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await findGuardDialog();
+
+  await act(async () => {
+    await router.navigate(-1);
+  });
+  const routerPrompt = await screen.findByText(
+    'Save or discard your changes to Settings before leaving?',
+  );
+  const routerDialog = routerPrompt.closest('[role="dialog"]') as HTMLElement;
+  fireEvent.click(within(routerDialog).getByRole('button', { name: 'Discard' }));
+
+  // Assert the route leaves, the draft resets, and no stale local unsaved prompt remains visible.
+  await waitFor(() => expect(router.state.location.pathname).toBe('/tasks/a'));
+  expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await waitFor(() => expect(queryGuardDialog()).toBeNull());
 });
