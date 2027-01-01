@@ -84,6 +84,7 @@ func (s *Service) authorizeCheckout(ctx context.Context, target web.GitCheckoutT
 		SessionID:    target.Review.SessionID,
 		ProjectKey:   mo.TupleToOption(target.Review.ProjectKey, target.Review.Kind == web.TargetKindProject),
 		WorktreeID:   target.Review.WorktreeID,
+		WorktreePath: target.Review.WorktreePath,
 		ExpectedRoot: target.Root,
 	})
 }

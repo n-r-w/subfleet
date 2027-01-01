@@ -129,6 +129,13 @@ type Inspection interface {
 	ReadReceipt(context.Context, string) (chat.Intent, chat.Receipt, error)
 }
 
+// TaskRepoAnchor pins the live repository used for sibling discovery.
+type TaskRepoAnchor struct {
+	Root         string // Verified working tree for Git inventory.
+	GitCommonDir string // Physical repository identity.
+	AllowMain    bool   // Main is an alternate to a linked chat checkout.
+}
+
 // ReviewOrigin never substitutes an inferred grouping hint for a physical directory.
 type ReviewOrigin struct {
 	GitCommonDir    mo.Option[string] // Repository identity recorded at launch for removed directories.
@@ -207,13 +214,26 @@ type GitInspector interface {
 
 // ReviewRoot supplies a physical root and any required project registration.
 type ReviewRoot struct {
-	Path       string            // Physical Git top level.
-	ProjectKey mo.Option[string] // Absent for task reviews.
-	BaseRef    mo.Option[string] // Registered project comparison base.
+	Checkout   mo.Option[workspace.CheckoutInfo] // Live identity for verified path selections.
+	Path       string                            // Physical Git top level.
+	ProjectKey mo.Option[string]                 // Registered owner or live checkout binding.
+	BaseRef    mo.Option[string]                 // Registered project comparison base.
+}
+
+// LiveWorktree supplies a verified alternate checkout for task navigation.
+type LiveWorktree struct {
+	PhysicalPath string                 // Canonical checkout root.
+	Info         workspace.CheckoutInfo // Observed Git facts.
 }
 
 // WorkspaceCheckouts selects live review roots and observes their Git identity.
 type WorkspaceCheckouts interface {
+	// ResolveTaskAnchor selects a verified repository from the ordered task origins.
+	ResolveTaskAnchor(context.Context, []ReviewOrigin) (TaskRepoAnchor, error)
+	// ListTaskLiveWorktrees reads verified siblings of that repository.
+	ListTaskLiveWorktrees(context.Context, TaskRepoAnchor) ([]LiveWorktree, error)
+	// CheckoutGuarded reports lifecycle exclusions on a member checkout.
+	CheckoutGuarded(context.Context, string) (bool, error)
 	// TaskMentionDirectory verifies the registered task directory for task-only mentions.
 	TaskMentionDirectory(ctx context.Context, task string) (string, error)
 	// SelectReviewOrigins returns ordered alternatives and the exact selected index.

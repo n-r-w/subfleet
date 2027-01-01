@@ -15,10 +15,14 @@ func (s *Service) GitStage(
 	ctx context.Context,
 	req webapi.GitStageRequestObject,
 ) (webapi.GitStageResponseObject, error) {
+	target, selectorErr := taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.WorktreePath, req.Body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	if err := s.gitOps.Stage(
 		ctx,
 		gitPathSelection(
-			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			target,
 			req.Body.Paths,
 			req.Body.All,
 		),
@@ -33,10 +37,14 @@ func (s *Service) GitUnstage(
 	ctx context.Context,
 	req webapi.GitUnstageRequestObject,
 ) (webapi.GitUnstageResponseObject, error) {
+	target, selectorErr := taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.WorktreePath, req.Body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	if err := s.gitOps.Unstage(
 		ctx,
 		gitPathSelection(
-			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			target,
 			req.Body.Paths,
 			req.Body.All,
 		),
@@ -51,10 +59,14 @@ func (s *Service) GitDiscard(
 	ctx context.Context,
 	req webapi.GitDiscardRequestObject,
 ) (webapi.GitDiscardResponseObject, error) {
+	target, selectorErr := taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.WorktreePath, req.Body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	if err := s.gitOps.Discard(
 		ctx,
 		gitPathSelection(
-			taskGitCheckoutTarget(req.Id, req.Body.SessionId, req.Body.Root),
+			target,
 			req.Body.Paths,
 			req.Body.All,
 		),
@@ -78,8 +90,12 @@ func (s *Service) GitDeleteUntracked(
 	ctx context.Context, req webapi.GitDeleteUntrackedRequestObject,
 ) (webapi.GitDeleteUntrackedResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.DeleteUntracked(ctx, GitDeleteUntrackedCommand{
-		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout: target,
 		Paths:    body.Paths,
 	})
 	if err != nil {
@@ -94,16 +110,23 @@ func (s *Service) GitCommit(
 	req webapi.GitCommitRequestObject,
 ) (webapi.GitCommitResponseObject, error) {
 	body := req.Body
-	result, err := s.gitOps.Commit(ctx, GitCommitCommand{
-		Checkout:          taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
-		Message:           body.Message,
-		ExpectedBranch:    mo.EmptyableToOption(lo.FromPtr(body.ExpectedBranch)),
-		ExpectedIndexHash: body.ExpectedIndexHash,
-		Push:              lo.FromPtr(body.Push),
-		Remote:            mo.PointerToOption(body.Remote),
-		DestinationBranch: mo.PointerToOption(body.DestinationBranch),
-		SetUpstream:       lo.FromPtr(body.SetUpstream),
-	})
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
+	result, err := s.gitOps.Commit(
+		ctx,
+		gitCommitCommand(
+			target,
+			body.Message,
+			body.ExpectedBranch,
+			body.ExpectedIndexHash,
+			body.Push,
+			body.Remote,
+			body.DestinationBranch,
+			body.SetUpstream,
+		),
+	)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -113,14 +136,12 @@ func (s *Service) GitCommit(
 // GitPush pushes to the named remote and branch using the reviewed lease when requested.
 func (s *Service) GitPush(ctx context.Context, req webapi.GitPushRequestObject) (webapi.GitPushResponseObject, error) {
 	body := req.Body
-	result, err := s.gitOps.Push(ctx, GitPushCommand{
-		Checkout:            taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
-		Remote:              body.Remote,
-		DestinationBranch:   body.DestinationBranch,
-		SetUpstream:         lo.FromPtr(body.SetUpstream),
-		ForceWithLease:      lo.FromPtr(body.ForceWithLease),
-		ExpectedUpstreamOID: mo.PointerToOption(body.ExpectedUpstreamOid),
-	})
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
+	result, err := s.gitOps.Push(ctx, gitPushCommand(target, body.Remote, body.DestinationBranch,
+		body.SetUpstream, body.ForceWithLease, body.ExpectedUpstreamOid))
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
@@ -139,8 +160,12 @@ func (s *Service) GitFetch(
 	req webapi.GitFetchRequestObject,
 ) (webapi.GitFetchResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.Fetch(ctx, GitFetchCommand{
-		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout: target,
 		Remote:   mo.PointerToOption(body.Remote),
 	})
 	if err != nil {
@@ -152,8 +177,12 @@ func (s *Service) GitFetch(
 // GitPull fast-forwards the branch to its upstream.
 func (s *Service) GitPull(ctx context.Context, req webapi.GitPullRequestObject) (webapi.GitPullResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.Pull(ctx, GitPullCommand{
-		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout: target,
 	})
 	if err != nil {
 		return gitFailure(err, true), nil
@@ -167,8 +196,12 @@ func (s *Service) GitCheckout(
 	req webapi.GitCheckoutRequestObject,
 ) (webapi.GitCheckoutResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.Checkout(ctx, GitCheckoutCommand{
-		Checkout: taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout: target,
 		Branch:   body.Branch,
 		Create:   lo.FromPtr(body.Create),
 	})
@@ -183,12 +216,11 @@ func (s *Service) GitReviewStatus(
 	ctx context.Context, req webapi.GitReviewStatusRequestObject,
 ) (webapi.GitReviewStatusResponseObject, error) {
 	p := req.Params
-	result, err := s.gitOps.ReviewStatus(ctx, GitReviewQuery{
-		Checkout: taskGitCheckoutTarget(req.Id, p.SessionId, p.Root),
-		Remote:   mo.PointerToOption(p.Remote),
-		Source:   mo.PointerToOption(p.Source),
-		Target:   mo.PointerToOption(p.Target),
-	})
+	target, selectorErr := taskGitCheckoutTarget(req.Id, p.SessionId, p.WorktreePath, p.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
+	result, err := s.gitOps.ReviewStatus(ctx, gitReviewQuery(target, p.Remote, p.Source, p.Target))
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
@@ -199,20 +231,33 @@ func (s *Service) GitReviewStatus(
 func (s *Service) GitCreateReview(
 	ctx context.Context, req webapi.GitCreateReviewRequestObject,
 ) (webapi.GitCreateReviewResponseObject, error) {
-	body := req.Body
-	result, err := s.gitOps.CreateReview(ctx, GitCreateReviewCommand{
-		Checkout:     taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
-		Remote:       mo.PointerToOption(body.Remote),
-		SourceBranch: body.SourceBranch,
-		TargetBranch: body.TargetBranch,
-		Title:        body.Title,
-		Description:  body.Description,
-		Draft:        body.Draft,
-	})
+	command, selectorErr := taskCreateReviewCommand(req)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
+	result, err := s.gitOps.CreateReview(ctx, command)
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
 	return webapi.GitCreateReview200JSONResponse{Review: mapHostedReview(result.Review)}, nil
+}
+
+// taskCreateReviewCommand validates the task selector before constructing the hosting request.
+func taskCreateReviewCommand(req webapi.GitCreateReviewRequestObject) (GitCreateReviewCommand, error) {
+	body := req.Body
+	target, err := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if err != nil {
+		return GitCreateReviewCommand{}, err
+	}
+	return gitCreateReviewCommand(
+		target,
+		body.Remote,
+		body.SourceBranch,
+		body.TargetBranch,
+		body.Title,
+		body.Description,
+		body.Draft,
+	), nil
 }
 
 // mapHostedReview maps the hosting identity and operator-facing link.
@@ -250,8 +295,12 @@ func (s *Service) GitDraftCommit(
 	ctx context.Context, req webapi.GitDraftCommitRequestObject,
 ) (webapi.GitDraftCommitResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.DraftCommit(ctx, GitDraftCommitCommand{
-		Checkout:          taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout:          target,
 		ExpectedIndexHash: body.ExpectedIndexHash,
 	})
 	if err != nil {
@@ -265,8 +314,12 @@ func (s *Service) GitDraftReview(
 	ctx context.Context, req webapi.GitDraftReviewRequestObject,
 ) (webapi.GitDraftReviewResponseObject, error) {
 	body := req.Body
+	target, selectorErr := taskGitCheckoutTarget(req.Id, body.SessionId, body.WorktreePath, body.Root)
+	if selectorErr != nil {
+		return gitFailure(selectorErr, false), nil
+	}
 	result, err := s.gitOps.DraftReview(ctx, GitDraftReviewCommand{
-		Checkout:     taskGitCheckoutTarget(req.Id, body.SessionId, body.Root),
+		Checkout:     target,
 		Remote:       mo.PointerToOption(body.Remote),
 		SourceBranch: body.SourceBranch,
 		TargetBranch: body.TargetBranch,
@@ -361,5 +414,72 @@ func mapGitDraftReview(result gitops.DraftReviewResult) webapi.WebGitDraftReview
 		Title:       result.Title,
 		Description: result.Description,
 		Truncated:   result.Truncated,
+	}
+}
+
+// gitPushCommand preserves lease and upstream choices for both owner kinds.
+func gitPushCommand(
+	target GitCheckoutTarget,
+	remote, branch string,
+	upstream, lease *bool,
+	oid *string,
+) GitPushCommand {
+	return GitPushCommand{
+		Checkout:            target,
+		Remote:              remote,
+		DestinationBranch:   branch,
+		SetUpstream:         lo.FromPtr(upstream),
+		ForceWithLease:      lo.FromPtr(lease),
+		ExpectedUpstreamOID: mo.PointerToOption(oid),
+	}
+}
+
+// gitReviewQuery preserves optional hosting selectors for both owner kinds.
+func gitReviewQuery(target GitCheckoutTarget, remote, source, destination *string) GitReviewQuery {
+	return GitReviewQuery{
+		Checkout: target,
+		Remote:   mo.PointerToOption(remote),
+		Source:   mo.PointerToOption(source),
+		Target:   mo.PointerToOption(destination),
+	}
+}
+
+// gitCommitCommand maps the index precondition and optional push settings.
+func gitCommitCommand(
+	target GitCheckoutTarget,
+	message string,
+	expected *string,
+	index string,
+	push *bool,
+	remote, destination *string,
+	upstream *bool,
+) GitCommitCommand {
+	return GitCommitCommand{
+		Checkout:          target,
+		Message:           message,
+		ExpectedBranch:    mo.EmptyableToOption(lo.FromPtr(expected)),
+		ExpectedIndexHash: index,
+		Push:              lo.FromPtr(push),
+		Remote:            mo.PointerToOption(remote),
+		DestinationBranch: mo.PointerToOption(destination),
+		SetUpstream:       lo.FromPtr(upstream),
+	}
+}
+
+// gitCreateReviewCommand maps a reviewed branch pair to a hosting operation.
+func gitCreateReviewCommand(
+	target GitCheckoutTarget,
+	remote *string,
+	source, destination, title, description string,
+	draft bool,
+) GitCreateReviewCommand {
+	return GitCreateReviewCommand{
+		Checkout:     target,
+		Remote:       mo.PointerToOption(remote),
+		SourceBranch: source,
+		TargetBranch: destination,
+		Title:        title,
+		Description:  description,
+		Draft:        draft,
 	}
 }

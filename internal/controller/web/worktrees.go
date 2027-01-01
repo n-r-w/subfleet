@@ -32,7 +32,12 @@ func (s *Service) GetProjectWorktrees(
 	ctx context.Context,
 	req webapi.GetProjectWorktreesRequestObject,
 ) (webapi.GetProjectWorktreesResponseObject, error) {
-	value, err := s.projects.ListProjectWorktrees(ctx, req.ProjectKey, lo.FromPtr(req.Params.IncludeStatus))
+	value, err := s.projects.ListProjectWorktrees(
+		ctx,
+		req.ProjectKey,
+		lo.FromPtr(req.Params.IncludeStatus),
+		lo.FromPtr(req.Params.IncludeUnregistered),
+	)
 	if err == nil {
 		return webapi.GetProjectWorktrees200JSONResponse(mapProjectWorktrees(value)), nil
 	}
@@ -108,26 +113,6 @@ func (s *Service) CancelWorktreeOperation(
 		return webapi.CancelWorktreeOperation404JSONResponse(detail), nil
 	default:
 		return webapi.CancelWorktreeOperation500JSONResponse(detail), nil
-	}
-}
-
-// DiscoverExternalWorktrees reports importable linked checkouts.
-func (s *Service) DiscoverExternalWorktrees(
-	ctx context.Context,
-	req webapi.DiscoverExternalWorktreesRequestObject,
-) (webapi.DiscoverExternalWorktreesResponseObject, error) {
-	values, err := s.projects.DiscoverExternalWorktrees(ctx, req.ProjectKey)
-	if err == nil {
-		return webapi.DiscoverExternalWorktrees200JSONResponse(mapCandidates(values)), nil
-	}
-	detail, status := workspaceProblem(err)
-	switch status {
-	case http.StatusNotFound:
-		return webapi.DiscoverExternalWorktrees404JSONResponse(detail), nil
-	case http.StatusUnprocessableEntity:
-		return webapi.DiscoverExternalWorktrees422JSONResponse(detail), nil
-	default:
-		return webapi.DiscoverExternalWorktrees500JSONResponse(detail), nil
 	}
 }
 

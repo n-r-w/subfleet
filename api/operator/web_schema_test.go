@@ -303,7 +303,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		{"get", "/api/v1/web/worktree-operations/{operationId}", "GetWorktreeOperation"},
 		{"get", "/api/v1/web/worktree-operations/{operationId}/output", "GetWorktreeOperationOutput"},
 		{"delete", "/api/v1/web/worktree-operations/{operationId}", "CancelWorktreeOperation"},
-		{"get", "/api/v1/web/projects/{projectKey}/worktrees/discover", "DiscoverExternalWorktrees"},
+		{"get", "/api/v1/web/tasks/{id}/checkouts", "GetTaskCheckouts"},
 		{"post", "/api/v1/web/projects/{projectKey}/worktrees/import", "ImportExternalWorktree"},
 		{"post", "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", "ForgetExternalWorktree"},
 		{"delete", "/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", "RemoveManagedWorktree"},
@@ -595,7 +595,46 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	for name, found := range cuts {
 		require.True(t, found, name)
 	}
-	assertOptInBoolean(t, contract.Paths["/api/v1/web/tasks/{id}/changes"].Get, "selected_only")
+	assertOptInBoolean(t, contract.Paths["/api/v1/web/projects/{projectKey}/worktrees"].Get, "include_unregistered")
+	// Assert optional live-path selectors and their rejection contracts across both owners.
+	for _, route := range []string{
+		"/api/v1/web/tasks/{id}/changes", "/api/v1/web/projects/{projectKey}/changes",
+		"/api/v1/web/tasks/{id}/diff", "/api/v1/web/projects/{projectKey}/diff",
+		"/api/v1/web/tasks/{id}/git/review", "/api/v1/web/projects/{projectKey}/git/review",
+		"/api/v1/web/projects/{projectKey}/checkout-status",
+	} {
+		op := contract.Paths[route].Get
+		require.Contains(t, op.Responses, "400", route)
+		found := false
+		for _, param := range op.Parameters {
+			if param.Name == "worktree_path" {
+				require.Equal(t, "query", param.In)
+				require.False(t, param.Required)
+				require.Equal(t, "string", param.Schema.Type)
+				found = true
+			}
+		}
+		require.True(t, found, route)
+	}
+	for _, code := range []string{"403", "409", "422"} {
+		require.Contains(t, contract.Paths["/api/v1/web/projects/{projectKey}/checkout-status"].Get.Responses, code)
+	}
+	for model, fields := range map[string][]string{
+		"WebTaskCheckouts":    {"root_branch", "root_path", "initial_git_error", "workspaces"},
+		"WebReviewWorkspace":  {"session_ids", "worktree_path", "physical_cwd", "root", "branch", "is_main", "problem"},
+		"WebProjectWorktrees": {"unregistered_worktrees", "unregistered_error"},
+		"WebUnregisteredWorktree": {
+			"project_key", "path", "branch", "detached", "importable",
+			"active_chat_count", "running_count", "status",
+		},
+		"WebDiffFileSaveRequest":      {"worktree_path"},
+		"WebGitCheckoutTarget":        {"worktree_path"},
+		"WebProjectGitCheckoutTarget": {"worktree_path"},
+	} {
+		for _, field := range fields {
+			require.Contains(t, contract.Components.Schemas[model].Properties, field, model)
+		}
+	}
 	for _, op := range []*webOperation{
 		contract.Paths["/api/v1/web/tasks/{id}/file-decorations"].Post,
 		contract.Paths["/api/v1/web/projects/{projectKey}/file-decorations"].Post,

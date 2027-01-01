@@ -82,7 +82,7 @@ func TestReviewScope(t *testing.T) {
 	dirs := projectdir.New(files)
 	queries := inspection.New(state.Reader)
 	reviewFiles := projectdir.NewReview(files, "")
-	checkouts := checkout.New(workspacerepo.New(state, nil), dirs, gitInspector, queries, reviewFiles)
+	checkouts := checkout.New(workspacerepo.New(state, nil), dirs, gitInspector, queries, reviewFiles, nil)
 	browser := projectdir.NewBrowser(files, "")
 	viewer := webfile.New(files, files, browser, time.Now, "", mo.None[string](), nil, nil, nil, browser, checkouts)
 	svc := workbench.NewReviewer(
@@ -93,42 +93,47 @@ func TestReviewScope(t *testing.T) {
 		mo.None[string](),
 	)
 	task := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "orch-1",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "orch-1",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	shared := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "orch-1",
-		SessionID:  mo.Some("shared"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "orch-1",
+		SessionID:    mo.Some("shared"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	member := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "orch-1",
-		SessionID:  mo.Some("other"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "orch-1",
+		SessionID:    mo.Some("other"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 
 	// Act from the root and a nested member.
-	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string](), false)
+	changes, err := svc.Changes(ctx, task, mo.None[string](), mo.None[string]())
 	// Assert only this task's physical worktrees contribute to sharing.
 	require.NoError(t, err)
 	require.Equal(t, mainDir, changes.Root)
 	require.Equal(t, mo.Some("initial discovery failed"), changes.InitialGitError)
 	require.Equal(t, mo.Some("main"), changes.Branch)
-	require.Equal(t, mainDir, changes.RootPath)
-	require.Equal(t, mo.Some("main"), changes.RootBranch)
-	require.Len(t, changes.Workspaces, 2)
-	require.Equal(t, member.SessionID, changes.Workspaces[1].SessionID)
-	require.Equal(t, mo.Some("second"), changes.Workspaces[1].Branch)
-	require.Equal(t, 1, changes.Workspaces[1].SessionCount)
+	// Act on task navigation and assert the live member selector.
+	roster, err := svc.Checkouts(ctx, task.TaskID)
+	require.NoError(t, err)
+	require.Equal(t, mainDir, roster.RootPath)
+	require.Equal(t, mo.Some("main"), roster.RootBranch)
+	require.Len(t, roster.Workspaces, 2)
+	require.Equal(t, []string{member.SessionID.OrEmpty()}, roster.Workspaces[1].SessionIDs)
+	require.Equal(t, mo.Some("second"), roster.Workspaces[1].Branch)
 	// Act on a delegated checkout after Git recovered on the root.
-	child, err := svc.Changes(ctx, member, mo.None[string](), mo.None[string](), false)
+	child, err := svc.Changes(ctx, member, mo.None[string](), mo.None[string]())
 	// Assert the launch diagnostic belongs to the root, not every checkout in this task.
 	require.NoError(t, err)
 	require.True(t, child.InitialGitError.IsNone())
@@ -186,27 +191,30 @@ func TestReviewScope(t *testing.T) {
 	_, err = svc.Diff(ctx, member, mainDir, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, review.ErrStale)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "orch-1",
-		SessionID:  mo.Some("foreign"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "orch-1",
+		SessionID:    mo.Some("foreign"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "")
 	require.ErrorIs(t, err, review.ErrUnknownSession)
 	_, err = svc.Changes(ctx, web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "nested",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-	}, mo.None[string](), mo.None[string](), false)
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "nested",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+	}, mo.None[string](), mo.None[string]())
 	require.ErrorIs(t, err, review.ErrUnknownTask)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "orch-2",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "orch-2",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "")
 	require.ErrorIs(t, err, workspace.ErrNoWorkingDirectory)
 	// Act after a policy change without changing the status row.
@@ -226,6 +234,7 @@ func TestReviewScope(t *testing.T) {
 
 	// Act on a Git operation with an unavailable binding.
 	_, err = checkouts.AuthorizeCheckout(ctx, gituc.CheckoutAuthTarget{
+		WorktreePath: mo.None[string](),
 		TaskID:       mo.Some(member.TaskID),
 		SessionID:    member.SessionID,
 		ProjectKey:   mo.None[string](),

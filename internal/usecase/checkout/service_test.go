@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // TestResolveTaskDirectory checks policy before durable and live worktree checks.
@@ -294,6 +295,50 @@ func TestResolveProjectCheckout(t *testing.T) {
 	}
 }
 
+// TestTaskAnchor rejects redirected roots and preserves legitimate nested launch directories.
+func TestTaskAnchor(t *testing.T) {
+	t.Parallel()
+	// Arrange a task whose Git configuration redirects to an unrelated checkout.
+	ctx, m := t.Context(), mockCheckout(t)
+	p := projectFixture()
+	origin := workbench.ReviewOrigin{
+		PhysicalCWD:     p.RootPath + "/src",
+		GitCommonDir:    p.GitCommonDir,
+		SessionID:       mo.None[string](),
+		InitialGitError: mo.None[string](),
+	}
+	m.roots.EXPECT().Worktree(ctx, origin.PhysicalCWD).Return("/redirected", nil)
+	// Act on the live task.
+	_, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
+	// Assert another repository cannot supply inventory.
+	require.ErrorIs(t, err, review.ErrStale)
+	// Arrange a missing task and redirected surviving member.
+	member := origin
+	member.SessionID = mo.Some("member")
+	member.PhysicalCWD = "/linked"
+	m.roots.EXPECT().Worktree(ctx, origin.PhysicalCWD).Return("", review.ErrMissingDirectory)
+	m.repo.EXPECT().
+		GetProject(ctx, projectid.Key(p.GitCommonDir.OrEmpty(), origin.PhysicalCWD)).
+		Return(workspace.Project{}, workspace.ErrProjectNotFound)
+	m.roots.EXPECT().Worktree(ctx, member.PhysicalCWD).Return("/redirected", nil)
+	// Act on the fallback.
+	_, err = m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin, member})
+	// Assert the same containment rule applies.
+	require.ErrorIs(t, err, review.ErrStale)
+	// Arrange a legitimate subdirectory.
+	m.roots.EXPECT().Worktree(ctx, origin.PhysicalCWD).Return(p.RootPath, nil)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil)
+	// Act on the contained task.
+	anchor, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
+	// Assert main is the anchor, not an alternate.
+	require.NoError(t, err)
+	require.Equal(t, workbench.TaskRepoAnchor{
+		Root:         p.RootPath,
+		GitCommonDir: p.GitCommonDir.OrEmpty(),
+		AllowMain:    false,
+	}, anchor)
+}
+
 // TestProjectReviewRejectsRedirectedGitRoot rejects a moved top level even when the caller supplied its new path.
 func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 	t.Parallel()
@@ -306,6 +351,7 @@ func TestProjectReviewRejectsRedirectedGitRoot(t *testing.T) {
 	m.roots.EXPECT().Worktree(ctx, p.RootPath).Return("/redirected", nil)
 	// Act on the redirected root.
 	_, err := m.svc.AuthorizeCheckout(ctx, gitops.CheckoutAuthTarget{
+		WorktreePath: mo.None[string](),
 		TaskID:       mo.None[string](),
 		SessionID:    mo.None[string](),
 		ProjectKey:   mo.Some(p.Key),
@@ -413,7 +459,7 @@ func mockCheckout(t *testing.T) checkoutMocks {
 	roots := NewMockRootReader(ctrl)
 	return checkoutMocks{
 		roots: roots,
-		svc:   New(repo, dirs, git, nil, roots),
+		svc:   New(repo, dirs, git, nil, roots, []string{"/scratch/"}),
 		repo:  repo,
 		dirs:  dirs,
 		git:   git,

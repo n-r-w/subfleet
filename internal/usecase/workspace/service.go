@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -20,8 +19,6 @@ const defaultOperationTTL = 15 * time.Minute
 type Options struct {
 	// StorageRoot is the already canonical managed-worktree storage directory.
 	StorageRoot string
-	// AgentScratchPatterns excludes known temporary agent checkout locations from import.
-	AgentScratchPatterns []string
 	// Now optionally supplies provision timestamps.
 	Now func() time.Time
 	// OperationTTL optionally overrides terminal operation retention.
@@ -30,15 +27,16 @@ type Options struct {
 
 // Service coordinates the project registry, local checkout changes, and provisioning lifetime.
 type Service struct {
-	repo      Repository
-	git       GitAdapter
-	dirs      DirResolver
-	outputs   OperationOutputs
-	config    CatalogConfig
-	execution ExecutionReleaser
-	live      LiveNotifier
-	memory    MemoryProjectSync
-	terminals TerminalReleaser
+	liveWorktrees LiveWorktrees
+	repo          Repository
+	git           GitAdapter
+	dirs          DirResolver
+	outputs       OperationOutputs
+	config        CatalogConfig
+	execution     ExecutionReleaser
+	live          LiveNotifier
+	memory        MemoryProjectSync
+	terminals     TerminalReleaser
 	// options holds immutable paths and retention settings.
 	options Options
 	// fetches coalesces remote fetches, independently of other workspace activity.
@@ -75,8 +73,8 @@ func New(
 	live LiveNotifier,
 	memory MemoryProjectSync,
 	terminals TerminalReleaser,
+	liveWorktrees LiveWorktrees,
 ) *Service {
-	options.AgentScratchPatterns = slices.Clone(options.AgentScratchPatterns)
 	if options.Now == nil {
 		options.Now = time.Now
 	}
@@ -84,23 +82,24 @@ func New(
 		options.OperationTTL = defaultOperationTTL
 	}
 	return &Service{
-		repo:       repo,
-		git:        git,
-		dirs:       dirs,
-		outputs:    outputs,
-		config:     config,
-		execution:  execution,
-		live:       live,
-		memory:     memory,
-		terminals:  terminals,
-		options:    options,
-		fetches:    singleflight.Group{},
-		mu:         sync.Mutex{},
-		operations: make(map[string]*provision),
-		closing:    false,
-		wg:         sync.WaitGroup{},
-		stopping:   make(chan struct{}),
-		closed:     make(chan struct{}),
+		liveWorktrees: liveWorktrees,
+		repo:          repo,
+		git:           git,
+		dirs:          dirs,
+		outputs:       outputs,
+		config:        config,
+		execution:     execution,
+		live:          live,
+		memory:        memory,
+		terminals:     terminals,
+		options:       options,
+		fetches:       singleflight.Group{},
+		mu:            sync.Mutex{},
+		operations:    make(map[string]*provision),
+		closing:       false,
+		wg:            sync.WaitGroup{},
+		stopping:      make(chan struct{}),
+		closed:        make(chan struct{}),
 	}
 }
 

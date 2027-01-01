@@ -165,7 +165,7 @@ func stalePinnedBase(base mo.Option[string], err error) error {
 // reviewBase admits the checkout and reuses Changes base selection only for unpinned reads.
 func (s *Reviewer) reviewBase(ctx context.Context, selected ReviewRoot, requested mo.Option[string]) (string, error) {
 	base := selected.BaseRef
-	if selected.ProjectKey.IsNone() {
+	if selected.ProjectKey.IsNone() && selected.Checkout.IsNone() {
 		info, err := s.bindings.InspectReviewCheckout(ctx, selected.Path)
 		if err != nil {
 			return "", err

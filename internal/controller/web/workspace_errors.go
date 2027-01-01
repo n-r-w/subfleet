@@ -113,6 +113,9 @@ const (
 	workspaceCodeBranchAlreadyCheckedOut        = "branch_already_checked_out"
 	workspaceCodeBranchAlreadyExists            = "branch_already_exists"
 	workspaceCodeLocalBranchExists              = "local_branch_exists"
+	workspaceCodeProtectedPath                  = "protected_path"
+	workspaceCodeMissingDirectory               = "missing_directory"
+	workspaceCodeStaleCheckout                  = "stale_checkout"
 	workspaceCodeImportNotEligible              = "import_not_eligible"
 	workspaceCodeOperationNotFound              = "operation_not_found"
 	workspaceCodeDaemonShuttingDown             = "daemon_shutting_down"
@@ -159,6 +162,9 @@ func workspaceCode(err error) (code string, status int) {
 		{workspace.ErrDaemonShuttingDown, workspaceCodeDaemonShuttingDown, http.StatusServiceUnavailable},
 		{workspace.ErrOperationConflict, workspaceCodeOperationConflict, http.StatusConflict},
 		{workspace.ErrInvalidRequest, workspaceCodeInvalidRequest, http.StatusBadRequest},
+		{workspace.ErrWorkingDirectoryProtected, workspaceCodeProtectedPath, http.StatusForbidden},
+		{workspace.ErrMissingWorkingDirectory, workspaceCodeMissingDirectory, http.StatusUnprocessableEntity},
+		{workspace.ErrStaleCheckout, workspaceCodeStaleCheckout, http.StatusConflict},
 		{fs.ErrPermission, workspaceCodePermissionDenied, http.StatusForbidden},
 		{fs.ErrNotExist, workspaceCodeInvalidPath, http.StatusBadRequest},
 	} {

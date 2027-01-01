@@ -45,18 +45,33 @@ func (m *MockReviewUsecase) EXPECT() *MockReviewUsecaseMockRecorder {
 }
 
 // Changes mocks base method.
-func (m *MockReviewUsecase) Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string], selectedOnly bool) (Changes, error) {
+func (m *MockReviewUsecase) Changes(ctx context.Context, target ReviewTarget, base, commit mo.Option[string]) (Changes, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Changes", ctx, target, base, commit, selectedOnly)
+	ret := m.ctrl.Call(m, "Changes", ctx, target, base, commit)
 	ret0, _ := ret[0].(Changes)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Changes indicates an expected call of Changes.
-func (mr *MockReviewUsecaseMockRecorder) Changes(ctx, target, base, commit, selectedOnly any) *gomock.Call {
+func (mr *MockReviewUsecaseMockRecorder) Changes(ctx, target, base, commit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), ctx, target, base, commit, selectedOnly)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), ctx, target, base, commit)
+}
+
+// Checkouts mocks base method.
+func (m *MockReviewUsecase) Checkouts(arg0 context.Context, arg1 string) (TaskCheckouts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Checkouts", arg0, arg1)
+	ret0, _ := ret[0].(TaskCheckouts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Checkouts indicates an expected call of Checkouts.
+func (mr *MockReviewUsecaseMockRecorder) Checkouts(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Checkouts", reflect.TypeOf((*MockReviewUsecase)(nil).Checkouts), arg0, arg1)
 }
 
 // Diff mocks base method.

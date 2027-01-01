@@ -1,10 +1,12 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"slices"
 
 	"github.com/samber/mo"
 	"golang.org/x/sync/errgroup"
@@ -55,8 +57,12 @@ func (s *Service) ListAllWorktrees(ctx context.Context) ([]WorktreeView, error) 
 }
 
 // ListProjectWorktrees reads live checkout facts and optionally computes bounded Git previews.
-func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeStatus bool) (ProjectWorktrees, error) {
-	p, err := s.resolveProject(ctx, key)
+func (s *Service) ListProjectWorktrees(
+	ctx context.Context,
+	key string,
+	includeStatus, includeUnregistered bool,
+) (ProjectWorktrees, error) {
+	p, registered, err := s.resolveProjectRegistration(ctx, key)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
@@ -65,14 +71,41 @@ func (s *Service) ListProjectWorktrees(ctx context.Context, key string, includeS
 		return ProjectWorktrees{}, err
 	}
 	result := ProjectWorktrees{
-		Main:      main,
-		Worktrees: nil,
+		Unregistered:      nil,
+		UnregisteredError: mo.None[string](),
+		Main:              main,
+		Worktrees:         nil,
 	}
 	trees, err := s.repo.ListProjectWorktrees(ctx, key)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
-	result.Worktrees, err = s.linkedViews(ctx, p, trees, includeStatus)
+	var candidates []LiveWorktree
+	if includeUnregistered && registered && p.IsGit() {
+		candidates, err = s.unregisteredWorktrees(ctx, p.Key)
+		if ctx.Err() != nil {
+			return ProjectWorktrees{}, ctx.Err()
+		}
+		if err != nil {
+			result.UnregisteredError = mo.Some(err.Error())
+		} else {
+			result.Unregistered = make([]web.UnregisteredWorktreeView, len(candidates))
+			for i := range candidates {
+				c := &candidates[i]
+				result.Unregistered[i] = web.UnregisteredWorktreeView{
+					ProjectKey:      p.Key,
+					Path:            c.PhysicalPath,
+					Branch:          c.Info.Branch,
+					Detached:        c.Info.Detached,
+					Importable:      c.Entry.EligibleForImport(nil),
+					GitStatus:       mo.None[workspace.WorktreeGitStatus](),
+					RunningCount:    0,
+					ActiveChatCount: 0,
+				}
+			}
+		}
+	}
+	result.Worktrees, err = s.linkedViews(ctx, p, trees, includeStatus, candidates, result.Unregistered)
 	if err != nil {
 		return ProjectWorktrees{}, err
 	}
@@ -101,12 +134,38 @@ func mainCheckout(p workspace.Project) workspace.Worktree {
 	}
 }
 
+// unregisteredWorktrees excludes all active registry paths, including those owned by other projects.
+func (s *Service) unregisteredWorktrees(ctx context.Context, key string) ([]LiveWorktree, error) {
+	rows, err := s.liveWorktrees.ListProjectLiveWorktrees(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := s.repo.ListActiveWorktreePaths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows = slices.DeleteFunc(rows, func(row LiveWorktree) bool { return slices.Contains(paths, row.PhysicalPath) })
+	slices.SortFunc(rows, func(a, b LiveWorktree) int {
+		if a.Info.Detached != b.Info.Detached {
+			if a.Info.Detached {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(
+			cmp.Compare(a.Info.Branch.OrEmpty(), b.Info.Branch.OrEmpty()),
+			cmp.Compare(a.PhysicalPath, b.PhysicalPath),
+		)
+	})
+	return rows, nil
+}
+
 // linkedViews fills views in registry order while limiting expensive status calls.
 func (s *Service) linkedViews(
 	ctx context.Context,
 	p workspace.Project,
 	trees []workspace.Worktree,
-	withStatus bool,
+	withStatus bool, candidates []LiveWorktree, unregistered []web.UnregisteredWorktreeView,
 ) ([]WorktreeView, error) {
 	var active []workspace.Worktree
 	for i := range trees {
@@ -135,6 +194,13 @@ func (s *Service) linkedViews(
 			return err
 		})
 	}
+	for i := range candidates {
+		group.Go(func() error {
+			view, err := s.liveStatus(ctx, p, candidates[i])
+			unregistered[i].GitStatus = view.GitStatus
+			return err
+		})
+	}
 	return output, group.Wait()
 }
 
@@ -154,7 +220,7 @@ func (s *Service) worktreeView(
 	}
 	view := checkoutView(w, checkout)
 	if withStatus && !checkout.MissingOnDisk {
-		if statusErr := s.observeCheckoutStatus(ctx, p, &view); statusErr != nil {
+		if statusErr := s.observeCheckoutStatus(ctx, p, &view, mo.None[bool]()); statusErr != nil {
 			return WorktreeView{}, statusErr
 		}
 	}
@@ -162,10 +228,15 @@ func (s *Service) worktreeView(
 }
 
 // observeCheckoutStatus leaves a failed Git preview absent without hiding the checkout.
-func (s *Service) observeCheckoutStatus(ctx context.Context, p workspace.Project, view *WorktreeView) error {
+func (s *Service) observeCheckoutStatus(
+	ctx context.Context,
+	p workspace.Project,
+	view *WorktreeView,
+	locked mo.Option[bool],
+) error {
 	status, err := s.git.InspectWorktreeStatus(ctx, StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
+		DisplayOnly:  locked.IsSome(),
+		KnownLocked:  locked,
 		RepoRoot:     p.RootPath,
 		WorktreePath: view.Path,
 		BaseRef:      view.BaseRef,
@@ -205,6 +276,11 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 		views[view.ID] = view
 		trees = append(trees, view.Worktree)
 	}
+	unregistered := make(map[string]*web.UnregisteredWorktreeView)
+	for i := range result.Unregistered {
+		row := &result.Unregistered[i]
+		unregistered[row.Path] = row
+	}
 	index := workspace.NewCheckoutIndex(trees)
 	checked := make(map[string]workspace.CheckoutInfo)
 	for _, chat := range chats {
@@ -217,22 +293,44 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 			}
 		}
 		association := index.Associate(p, chat.PhysicalCWD, chat.WorktreeID, info)
+		if chat.WorktreeID.IsNone() && !association.Main && association.Tree.IsNone() {
+			countUnregisteredChat(unregistered[info.Root], chat)
+			continue
+		}
 		view := views[association.Tree.OrEmpty().ID]
 		if association.Main {
 			view = &result.Main
 		}
-		if view == nil || (chat.WorktreeID.IsNone() && !association.Main && view.Checkout.MissingOnDisk) {
-			continue
-		}
-		view.ChatCount++
-		if !chat.Archived {
-			view.ActiveChatCount++
-		}
-		if chat.Running {
-			view.RunningCount++
-		}
+		countRegisteredChat(view, chat, association.Main)
 	}
 	return nil
+}
+
+// countRegisteredChat excludes unbound observations of absent linked checkouts.
+func countRegisteredChat(view *WorktreeView, chat ProjectChat, main bool) {
+	if view == nil || chat.WorktreeID.IsNone() && !main && view.Checkout.MissingOnDisk {
+		return
+	}
+	view.ChatCount++
+	if !chat.Archived {
+		view.ActiveChatCount++
+	}
+	if chat.Running {
+		view.RunningCount++
+	}
+}
+
+// countUnregisteredChat counts only active and running roots without a durable association.
+func countUnregisteredChat(row *web.UnregisteredWorktreeView, chat ProjectChat) {
+	if row == nil {
+		return
+	}
+	if !chat.Archived {
+		row.ActiveChatCount++
+	}
+	if chat.Running {
+		row.RunningCount++
+	}
 }
 
 // chatCheckout deduplicates checkout observations for legacy and externally registered roots.

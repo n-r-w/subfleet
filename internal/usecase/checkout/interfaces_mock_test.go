@@ -196,6 +196,21 @@ func (mr *MockGitInspectorMockRecorder) InspectCheckout(ctx, cwd any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockGitInspector)(nil).InspectCheckout), ctx, cwd)
 }
 
+// ListLinkedWorktrees mocks base method.
+func (m *MockGitInspector) ListLinkedWorktrees(arg0 context.Context, arg1 string) ([]workspace.LinkedWorktreeEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListLinkedWorktrees", arg0, arg1)
+	ret0, _ := ret[0].([]workspace.LinkedWorktreeEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListLinkedWorktrees indicates an expected call of ListLinkedWorktrees.
+func (mr *MockGitInspectorMockRecorder) ListLinkedWorktrees(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListLinkedWorktrees", reflect.TypeOf((*MockGitInspector)(nil).ListLinkedWorktrees), arg0, arg1)
+}
+
 // MockReviewOrigins is a mock of ReviewOrigins interface.
 type MockReviewOrigins struct {
 	ctrl     *gomock.Controller

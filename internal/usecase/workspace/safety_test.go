@@ -87,53 +87,6 @@ func TestTeardownReconcilesMissingUnregisteredPath(t *testing.T) {
 	require.Equal(t, []string{"historical"}, affected)
 }
 
-// TestImportEligibilityRechecksLiveCheckout discards scratch and registered paths before live inspection.
-func TestImportEligibilityRechecksLiveCheckout(t *testing.T) {
-	t.Parallel()
-	// Arrange a possible external checkout and exclusions supplied by the app and registry.
-	ctx := t.Context()
-	m := mockWorkspace(t)
-	p := projectFixture()
-	e := workspace.LinkedWorktreeEntry{
-		Path:     "/agent-scratch/worktree",
-		Branch:   mo.Some("topic"),
-		HeadOID:  mo.None[string](),
-		Detached: false,
-		Bare:     false,
-		Prunable: false,
-		Locked:   false,
-		IsMain:   false,
-	}
-
-	// Act and assert app-configured scratch directories are rejected even if Git lists them.
-	eligible, err := m.svc.inspectImportCandidate(ctx, p, e, nil)
-	require.NoError(t, err)
-	require.True(t, eligible.IsNone())
-
-	// Act and assert registered paths are not eligible for duplicate import.
-	e.Path = "/already-registered"
-	eligible, err = m.svc.inspectImportCandidate(ctx, p, e, map[string]struct{}{e.Path: {}})
-	require.NoError(t, err)
-	require.True(t, eligible.IsNone())
-
-	// Arrange a live candidate whose branch switches between the listing and the import check.
-	e.Path = "/external"
-	m.git.EXPECT().InspectCheckout(ctx, e.Path).Return(workspace.CheckoutInfo{
-		Root:          e.Path,
-		GitCommonDir:  p.GitCommonDir,
-		Branch:        mo.Some("switched"),
-		HeadOID:       mo.None[string](),
-		IsLinked:      true,
-		Detached:      false,
-		Bare:          false,
-		MissingOnDisk: false,
-	}, nil)
-	// Act and assert stale listing evidence cannot authorize import.
-	eligible, err = m.svc.inspectImportCandidate(ctx, p, e, nil)
-	require.NoError(t, err)
-	require.True(t, eligible.IsNone())
-}
-
 // TestWorktreeRemovedForTask checks durable state before liveness and keeps filesystem errors visible.
 func TestWorktreeRemovedForTask(t *testing.T) {
 	t.Parallel()

@@ -20,6 +20,7 @@ import (
 
 // workspaceMocks groups generated ports used by unit tests without touching the host filesystem.
 type workspaceMocks struct {
+	trees     *MockLiveWorktrees
 	svc       *Service
 	repo      *MockRepository
 	git       *MockGitAdapter
@@ -37,14 +38,27 @@ func mockWorkspace(t *testing.T) workspaceMocks {
 	repo, git, dirs := NewMockRepository(ctrl), NewMockGitAdapter(ctrl), NewMockDirResolver(ctrl)
 	live, cfg, execution := NewMockLiveNotifier(ctrl), NewMockCatalogConfig(ctrl), NewMockExecutionReleaser(ctrl)
 	options := Options{
-		StorageRoot:          "/storage",
-		AgentScratchPatterns: []string{"/agent-scratch/"},
-		Now:                  func() time.Time { return time.UnixMilli(90) },
-		OperationTTL:         0,
+		StorageRoot:  "/storage",
+		Now:          func() time.Time { return time.UnixMilli(90) },
+		OperationTTL: 0,
 	}
 	terminals := NewMockTerminalReleaser(ctrl)
+	trees := NewMockLiveWorktrees(ctrl)
 	return workspaceMocks{
-		svc:       New(options, repo, git, dirs, NewMockOperationOutputs(ctrl), cfg, execution, live, nil, terminals),
+		trees: trees,
+		svc: New(
+			options,
+			repo,
+			git,
+			dirs,
+			NewMockOperationOutputs(ctrl),
+			cfg,
+			execution,
+			live,
+			nil,
+			terminals,
+			trees,
+		),
 		repo:      repo,
 		git:       git,
 		dirs:      dirs,

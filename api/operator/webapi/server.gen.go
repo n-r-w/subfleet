@@ -2933,13 +2933,10 @@ type WebChanges struct {
 	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
 
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted     bool                 `json:"restricted"`
-	Root           string               `json:"root"`
-	RootBranch     *string              `json:"root_branch,omitempty"`
-	RootPath       *string              `json:"root_path,omitempty"`
-	SelectedCommit *WebGitCommitDetail  `json:"selected_commit,omitempty"`
-	Unborn         bool                 `json:"unborn"`
-	Workspaces     []WebReviewWorkspace `json:"workspaces"`
+	Restricted     bool                `json:"restricted"`
+	Root           string              `json:"root"`
+	SelectedCommit *WebGitCommitDetail `json:"selected_commit,omitempty"`
+	Unborn         bool                `json:"unborn"`
 }
 
 // WebChat defines model for WebChat.
@@ -3286,7 +3283,8 @@ type WebDiffFileSaveRequest struct {
 	SessionId *string `json:"session_id,omitempty"`
 
 	// WorktreeId Optional registered worktree selector when saving inside a project checkout.
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebDiffFileSaveResponse Verification metadata returned after an atomic working-tree diff save.
@@ -3362,17 +3360,6 @@ type WebEditMessage struct {
 	OperationId string   `json:"operation_id"`
 	Revision    int64    `json:"revision"`
 	Text        string   `json:"text"`
-}
-
-// WebExternalWorktreeCandidate defines model for WebExternalWorktreeCandidate.
-type WebExternalWorktreeCandidate struct {
-	Branch string `json:"branch"`
-	Path   string `json:"path"`
-}
-
-// WebExternalWorktreeCandidates defines model for WebExternalWorktreeCandidates.
-type WebExternalWorktreeCandidates struct {
-	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
 // WebFileAvailability defines model for WebFileAvailability.
@@ -3598,10 +3585,11 @@ type WebGitActionResult = map[string]any
 
 // WebGitCheckoutRequest defines model for WebGitCheckoutRequest.
 type WebGitCheckoutRequest struct {
-	Branch    string  `json:"branch"`
-	Create    *bool   `json:"create,omitempty"`
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Branch       string  `json:"branch"`
+	Create       *bool   `json:"create,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCheckoutResult defines model for WebGitCheckoutResult.
@@ -3638,8 +3626,9 @@ type WebGitCheckoutState struct {
 
 // WebGitCheckoutTarget defines model for WebGitCheckoutTarget.
 type WebGitCheckoutTarget struct {
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCommitDetail defines model for WebGitCommitDetail.
@@ -3663,6 +3652,7 @@ type WebGitCommitRequest struct {
 	Root              string  `json:"root"`
 	SessionId         *string `json:"session_id,omitempty"`
 	SetUpstream       *bool   `json:"set_upstream,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCommitResult defines model for WebGitCommitResult.
@@ -3694,6 +3684,7 @@ type WebGitCreateReviewRequest struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	Title        string  `json:"title"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCreateReviewResult defines model for WebGitCreateReviewResult.
@@ -3703,9 +3694,10 @@ type WebGitCreateReviewResult struct {
 
 // WebGitDeleteUntrackedRequest defines model for WebGitDeleteUntrackedRequest.
 type WebGitDeleteUntrackedRequest struct {
-	Paths     []string `json:"paths"`
-	Root      string   `json:"root"`
-	SessionId *string  `json:"session_id,omitempty"`
+	Paths        []string `json:"paths"`
+	Root         string   `json:"root"`
+	SessionId    *string  `json:"session_id,omitempty"`
+	WorktreePath *string  `json:"worktree_path,omitempty"`
 }
 
 // WebGitDeleteUntrackedResult defines model for WebGitDeleteUntrackedResult.
@@ -3721,6 +3713,7 @@ type WebGitDraftCommitRequest struct {
 	ExpectedIndexHash string  `json:"expected_index_hash"`
 	Root              string  `json:"root"`
 	SessionId         *string `json:"session_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitDraftCommitResult defines model for WebGitDraftCommitResult.
@@ -3769,9 +3762,10 @@ type WebGitFetchErrorCode string
 
 // WebGitFetchRequest defines model for WebGitFetchRequest.
 type WebGitFetchRequest struct {
-	Remote    *string `json:"remote,omitempty"`
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitFetchResult defines model for WebGitFetchResult.
@@ -3793,10 +3787,11 @@ type WebGitHostedReviewState string
 
 // WebGitPathSelection defines model for WebGitPathSelection.
 type WebGitPathSelection struct {
-	All       *bool     `json:"all,omitempty"`
-	Paths     *[]string `json:"paths,omitempty"`
-	Root      string    `json:"root"`
-	SessionId *string   `json:"session_id,omitempty"`
+	All          *bool     `json:"all,omitempty"`
+	Paths        *[]string `json:"paths,omitempty"`
+	Root         string    `json:"root"`
+	SessionId    *string   `json:"session_id,omitempty"`
+	WorktreePath *string   `json:"worktree_path,omitempty"`
 }
 
 // WebGitPullResult defines model for WebGitPullResult.
@@ -3817,6 +3812,7 @@ type WebGitPushRequest struct {
 	Root                string  `json:"root"`
 	SessionId           *string `json:"session_id,omitempty"`
 	SetUpstream         *bool   `json:"set_upstream,omitempty"`
+	WorktreePath        *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitPushResult defines model for WebGitPushResult.
@@ -3851,6 +3847,7 @@ type WebGitReviewPair struct {
 	SessionId    *string `json:"session_id,omitempty"`
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitReviewProvider defines model for WebGitReviewProvider.
@@ -4299,16 +4296,18 @@ type WebProjectDetail struct {
 
 // WebProjectGitCheckoutRequest defines model for WebProjectGitCheckoutRequest.
 type WebProjectGitCheckoutRequest struct {
-	Branch     string  `json:"branch"`
-	Create     *bool   `json:"create,omitempty"`
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Branch       string  `json:"branch"`
+	Create       *bool   `json:"create,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
-// WebProjectGitCheckoutTarget Project Git commands use the registered checkout selector and the observed root as a precondition.
+// WebProjectGitCheckoutTarget Project Git commands use the checkout selector and the observed root as a precondition.
 type WebProjectGitCheckoutTarget struct {
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitCommitRequest defines model for WebProjectGitCommitRequest.
@@ -4322,6 +4321,7 @@ type WebProjectGitCommitRequest struct {
 	Root              string  `json:"root"`
 	SetUpstream       *bool   `json:"set_upstream,omitempty"`
 	WorktreeId        *string `json:"worktree_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitCreateReviewRequest defines model for WebProjectGitCreateReviewRequest.
@@ -4334,13 +4334,15 @@ type WebProjectGitCreateReviewRequest struct {
 	TargetBranch string  `json:"target_branch"`
 	Title        string  `json:"title"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitDeleteUntrackedRequest defines model for WebProjectGitDeleteUntrackedRequest.
 type WebProjectGitDeleteUntrackedRequest struct {
-	Paths      []string `json:"paths"`
-	Root       string   `json:"root"`
-	WorktreeId *string  `json:"worktree_id,omitempty"`
+	Paths        []string `json:"paths"`
+	Root         string   `json:"root"`
+	WorktreeId   *string  `json:"worktree_id,omitempty"`
+	WorktreePath *string  `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitDraftCommitRequest defines model for WebProjectGitDraftCommitRequest.
@@ -4348,21 +4350,24 @@ type WebProjectGitDraftCommitRequest struct {
 	ExpectedIndexHash string  `json:"expected_index_hash"`
 	Root              string  `json:"root"`
 	WorktreeId        *string `json:"worktree_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitFetchRequest defines model for WebProjectGitFetchRequest.
 type WebProjectGitFetchRequest struct {
-	Remote     *string `json:"remote,omitempty"`
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitPathSelection defines model for WebProjectGitPathSelection.
 type WebProjectGitPathSelection struct {
-	All        *bool     `json:"all,omitempty"`
-	Paths      *[]string `json:"paths,omitempty"`
-	Root       string    `json:"root"`
-	WorktreeId *string   `json:"worktree_id,omitempty"`
+	All          *bool     `json:"all,omitempty"`
+	Paths        *[]string `json:"paths,omitempty"`
+	Root         string    `json:"root"`
+	WorktreeId   *string   `json:"worktree_id,omitempty"`
+	WorktreePath *string   `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitPushRequest defines model for WebProjectGitPushRequest.
@@ -4374,6 +4379,7 @@ type WebProjectGitPushRequest struct {
 	Root                string  `json:"root"`
 	SetUpstream         *bool   `json:"set_upstream,omitempty"`
 	WorktreeId          *string `json:"worktree_id,omitempty"`
+	WorktreePath        *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitRefs defines model for WebProjectGitRefs.
@@ -4395,6 +4401,7 @@ type WebProjectGitReviewPair struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGroup Project group catalog entry and its assigned projects.
@@ -4513,8 +4520,10 @@ type WebProjectTreeResponse struct {
 
 // WebProjectWorktrees defines model for WebProjectWorktrees.
 type WebProjectWorktrees struct {
-	MainCheckout WebWorktree   `json:"main_checkout"`
-	Worktrees    []WebWorktree `json:"worktrees"`
+	MainCheckout          WebWorktree                `json:"main_checkout"`
+	UnregisteredError     *string                    `json:"unregistered_error,omitempty"`
+	UnregisteredWorktrees *[]WebUnregisteredWorktree `json:"unregistered_worktrees,omitempty"`
+	Worktrees             []WebWorktree              `json:"worktrees"`
 }
 
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
@@ -4736,11 +4745,6 @@ type WebReviewError struct {
 	Code            WebReviewErrorCode `json:"code"`
 	Error           string             `json:"error"`
 	InitialGitError *string            `json:"initial_git_error,omitempty"`
-	RootBranch      *string            `json:"root_branch,omitempty"`
-	RootPath        *string            `json:"root_path,omitempty"`
-
-	// Workspaces Keep other checkouts navigable if the selected checkout failed.
-	Workspaces *[]WebReviewWorkspace `json:"workspaces,omitempty"`
 }
 
 // WebReviewErrorCode defines model for WebReviewError.Code.
@@ -4758,12 +4762,12 @@ type WebReviewProblemCode string
 // WebReviewWorkspace defines model for WebReviewWorkspace.
 type WebReviewWorkspace struct {
 	Branch       *string           `json:"branch,omitempty"`
+	IsMain       *bool             `json:"is_main,omitempty"`
 	PhysicalCwd  string            `json:"physical_cwd"`
 	Problem      *WebReviewProblem `json:"problem,omitempty"`
 	Root         *string           `json:"root,omitempty"`
-	SessionCount *int32            `json:"session_count,omitempty"`
-	SessionId    *string           `json:"session_id,omitempty"`
-	Shared       bool              `json:"shared"`
+	SessionIds   *[]string         `json:"session_ids,omitempty"`
+	WorktreePath *string           `json:"worktree_path,omitempty"`
 }
 
 // WebSelection defines model for WebSelection.
@@ -5276,6 +5280,14 @@ type WebTaskCard struct {
 	Task WebTask `json:"task"`
 }
 
+// WebTaskCheckouts defines model for WebTaskCheckouts.
+type WebTaskCheckouts struct {
+	InitialGitError *string              `json:"initial_git_error,omitempty"`
+	RootBranch      *string              `json:"root_branch,omitempty"`
+	RootPath        *string              `json:"root_path,omitempty"`
+	Workspaces      []WebReviewWorkspace `json:"workspaces"`
+}
+
 // WebTaskDeleteResult Exact roots permanently deleted by the completed request.
 type WebTaskDeleteResult struct {
 	DeletedIds     []string `json:"deleted_ids"`
@@ -5513,6 +5525,18 @@ type WebTerminalStatus string
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
 	Title       string `json:"title"`
+}
+
+// WebUnregisteredWorktree defines model for WebUnregisteredWorktree.
+type WebUnregisteredWorktree struct {
+	ActiveChatCount int32                 `json:"active_chat_count"`
+	Branch          *string               `json:"branch,omitempty"`
+	Detached        bool                  `json:"detached"`
+	Importable      bool                  `json:"importable"`
+	Path            string                `json:"path"`
+	ProjectKey      string                `json:"project_key"`
+	RunningCount    int32                 `json:"running_count"`
+	Status          *WebWorktreeGitStatus `json:"status,omitempty"`
 }
 
 // WebUpdateProjectGeneral Atomic update for a project's display name, group memberships, or both.
@@ -6048,9 +6072,10 @@ type DeleteProject409JSONResponseBody struct {
 
 // GetProjectChangesParams defines parameters for GetProjectChanges.
 type GetProjectChangesParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Base       *string `form:"base,omitempty" json:"base,omitempty"`
-	Commit     *string `form:"commit,omitempty" json:"commit,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Base         *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6058,19 +6083,21 @@ type GetProjectChangesParams struct {
 
 // GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
 type GetCheckoutStatusParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic    *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffParams defines parameters for GetProjectDiff.
 type GetProjectDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root       string           `form:"root" json:"root"`
-	Path       string           `form:"path" json:"path"`
-	WorktreeId *string          `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Layer      *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
-	Base       *string          `form:"base,omitempty" json:"base,omitempty"`
-	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
+	Root         string           `form:"root" json:"root"`
+	Path         string           `form:"path" json:"path"`
+	WorktreeId   *string          `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string          `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Layer        *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base         *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string          `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6137,11 +6164,12 @@ type GetProjectFileTreeParams struct {
 
 // ProjectGitReviewStatusParams defines parameters for ProjectGitReviewStatus.
 type ProjectGitReviewStatusParams struct {
-	Root       string  `form:"root" json:"root"`
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Remote     *string `form:"remote,omitempty" json:"remote,omitempty"`
-	Source     *string `form:"source,omitempty" json:"source,omitempty"`
-	Target     *string `form:"target,omitempty" json:"target,omitempty"`
+	Root         string  `form:"root" json:"root"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Remote       *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source       *string `form:"source,omitempty" json:"source,omitempty"`
+	Target       *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
@@ -6156,7 +6184,8 @@ type ListWebProjectTerminalsParams struct {
 
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
-	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+	IncludeStatus       *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+	IncludeUnregistered *bool `form:"include_unregistered,omitempty" json:"include_unregistered,omitempty"`
 }
 
 // RemoveManagedWorktreeParams defines parameters for RemoveManagedWorktree.
@@ -6228,12 +6257,10 @@ type GetTaskParams struct {
 
 // GetChangesParams defines parameters for GetChanges.
 type GetChangesParams struct {
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Base      *string `form:"base,omitempty" json:"base,omitempty"`
-	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
-
-	// SelectedOnly Return only the selected workspace instead of probing other task checkouts.
-	SelectedOnly *bool `form:"selected_only,omitempty" json:"selected_only,omitempty"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Base         *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6253,12 +6280,13 @@ type CompactTask409JSONResponseBody struct {
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root      string           `form:"root" json:"root"`
-	Path      string           `form:"path" json:"path"`
-	SessionId *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
-	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
-	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+	Root         string           `form:"root" json:"root"`
+	Path         string           `form:"path" json:"path"`
+	SessionId    *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string          `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Layer        *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base         *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string          `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6320,11 +6348,12 @@ type GetTaskFileTreeParams struct {
 
 // GitReviewStatusParams defines parameters for GitReviewStatus.
 type GitReviewStatusParams struct {
-	Root      string  `form:"root" json:"root"`
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Remote    *string `form:"remote,omitempty" json:"remote,omitempty"`
-	Source    *string `form:"source,omitempty" json:"source,omitempty"`
-	Target    *string `form:"target,omitempty" json:"target,omitempty"`
+	Root         string  `form:"root" json:"root"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Remote       *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source       *string `form:"source,omitempty" json:"source,omitempty"`
+	Target       *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetMentionsParams defines parameters for GetMentions.
@@ -8824,9 +8853,6 @@ type ServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/worktrees)
 	GetProjectWorktrees(w http.ResponseWriter, r *http.Request, projectKey string, params GetProjectWorktreesParams)
 
-	// (GET /api/v1/web/projects/{projectKey}/worktrees/discover)
-	DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request, projectKey string)
-
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/import)
 	ImportExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string)
 
@@ -8883,6 +8909,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/checkout-observation)
 	GetCheckoutObservation(w http.ResponseWriter, r *http.Request, id string, params GetCheckoutObservationParams)
+
+	// (GET /api/v1/web/tasks/{id}/checkouts)
+	GetTaskCheckouts(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/compact)
 	CompactTask(w http.ResponseWriter, r *http.Request, id string)
@@ -10501,6 +10530,19 @@ func (siw *ServerInterfaceWrapper) GetProjectChanges(w http.ResponseWriter, r *h
 		return
 	}
 
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "base" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -10568,6 +10610,19 @@ func (siw *ServerInterfaceWrapper) GetCheckoutStatus(w http.ResponseWriter, r *h
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetCheckoutStatusParams
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "worktree_id" -------------
 
@@ -10659,6 +10714,19 @@ func (siw *ServerInterfaceWrapper) GetProjectDiff(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
 		}
 		return
 	}
@@ -11325,6 +11393,19 @@ func (siw *ServerInterfaceWrapper) ProjectGitReviewStatus(w http.ResponseWriter,
 		return
 	}
 
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "remote" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "remote", r.URL.Query(), &params.Remote, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -11768,34 +11849,21 @@ func (siw *ServerInterfaceWrapper) GetProjectWorktrees(w http.ResponseWriter, r 
 		return
 	}
 
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProjectWorktrees(w, r, projectKey, params)
-	}))
+	// ------------- Optional query parameter "include_unregistered" -------------
 
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DiscoverExternalWorktrees operation middleware
-func (siw *ServerInterfaceWrapper) DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "projectKey" -------------
-	var projectKey string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include_unregistered", r.URL.Query(), &params.IncludeUnregistered, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_unregistered"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_unregistered", Err: err})
+		}
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DiscoverExternalWorktrees(w, r, projectKey)
+		siw.Handler.GetProjectWorktrees(w, r, projectKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12534,6 +12602,19 @@ func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "base" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -12556,19 +12637,6 @@ func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "commit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commit", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "selected_only" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "selected_only", r.URL.Query(), &params.SelectedOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "selected_only"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "selected_only", Err: err})
 		}
 		return
 	}
@@ -12643,6 +12711,32 @@ func (siw *ServerInterfaceWrapper) GetCheckoutObservation(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCheckoutObservation(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskCheckouts operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskCheckouts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskCheckouts(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12731,6 +12825,19 @@ func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
 		}
 		return
 	}
@@ -13276,6 +13383,19 @@ func (siw *ServerInterfaceWrapper) GitReviewStatus(w http.ResponseWriter, r *htt
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
 		}
 		return
 	}
@@ -14663,7 +14783,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/terminals", wrapper.ListWebProjectTerminals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/terminals", wrapper.CreateWebProjectTerminal)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees", wrapper.GetProjectWorktrees)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/discover", wrapper.DiscoverExternalWorktrees)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/import", wrapper.ImportExternalWorktree)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}", wrapper.RemoveManagedWorktree)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/worktrees/{worktreeId}/forget", wrapper.ForgetExternalWorktree)
@@ -14683,6 +14802,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/checkout-observation", wrapper.GetCheckoutObservation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/checkouts", wrapper.GetTaskCheckouts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/compact", wrapper.CompactTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff/file", wrapper.SaveTaskDiffFile)
@@ -17755,6 +17875,20 @@ func (response GetCheckoutStatus400JSONResponse) VisitGetCheckoutStatusResponse(
 	return err
 }
 
+type GetCheckoutStatus403JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus403JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetCheckoutStatus404JSONResponse WebWorkspaceError
 
 func (response GetCheckoutStatus404JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
@@ -17779,6 +17913,20 @@ func (response GetCheckoutStatus409JSONResponse) VisitGetCheckoutStatusResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus422JSONResponse WebWorkspaceError
+
+func (response GetCheckoutStatus422JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21058,70 +21206,6 @@ func (response GetProjectWorktrees500JSONResponse) VisitGetProjectWorktreesRespo
 	return err
 }
 
-type DiscoverExternalWorktreesRequestObject struct {
-	ProjectKey string `json:"projectKey"`
-}
-
-type DiscoverExternalWorktreesResponseObject interface {
-	VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error
-}
-
-type DiscoverExternalWorktrees200JSONResponse WebExternalWorktreeCandidates
-
-func (response DiscoverExternalWorktrees200JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DiscoverExternalWorktrees404JSONResponse WebWorkspaceError
-
-func (response DiscoverExternalWorktrees404JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DiscoverExternalWorktrees422JSONResponse WebWorkspaceError
-
-func (response DiscoverExternalWorktrees422JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DiscoverExternalWorktrees500JSONResponse WebWorkspaceError
-
-func (response DiscoverExternalWorktrees500JSONResponse) VisitDiscoverExternalWorktreesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ImportExternalWorktreeRequestObject struct {
 	ProjectKey string `json:"projectKey"`
 	Body       *ImportExternalWorktreeJSONRequestBody
@@ -22165,6 +22249,20 @@ func (response GetChanges200JSONResponse) VisitGetChangesResponse(w http.Respons
 	return err
 }
 
+type GetChanges400JSONResponse ErrorDetail
+
+func (response GetChanges400JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetChanges403JSONResponse WebReviewError
 
 func (response GetChanges403JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
@@ -22345,6 +22443,112 @@ func (response GetCheckoutObservation500JSONResponse) VisitGetCheckoutObservatio
 type GetCheckoutObservation503JSONResponse WebReviewError
 
 func (response GetCheckoutObservation503JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckoutsRequestObject struct {
+	Id string `json:"id"`
+}
+
+type GetTaskCheckoutsResponseObject interface {
+	VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error
+}
+
+type GetTaskCheckouts200JSONResponse WebTaskCheckouts
+
+func (response GetTaskCheckouts200JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts403JSONResponse WebReviewError
+
+func (response GetTaskCheckouts403JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts404JSONResponse WebReviewError
+
+func (response GetTaskCheckouts404JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts409JSONResponse WebReviewError
+
+func (response GetTaskCheckouts409JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts422JSONResponse WebReviewError
+
+func (response GetTaskCheckouts422JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts500JSONResponse WebReviewError
+
+func (response GetTaskCheckouts500JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskCheckouts503JSONResponse WebReviewError
+
+func (response GetTaskCheckouts503JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -27323,9 +27527,6 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/projects/{projectKey}/worktrees)
 	GetProjectWorktrees(ctx context.Context, request GetProjectWorktreesRequestObject) (GetProjectWorktreesResponseObject, error)
 
-	// (GET /api/v1/web/projects/{projectKey}/worktrees/discover)
-	DiscoverExternalWorktrees(ctx context.Context, request DiscoverExternalWorktreesRequestObject) (DiscoverExternalWorktreesResponseObject, error)
-
 	// (POST /api/v1/web/projects/{projectKey}/worktrees/import)
 	ImportExternalWorktree(ctx context.Context, request ImportExternalWorktreeRequestObject) (ImportExternalWorktreeResponseObject, error)
 
@@ -27382,6 +27583,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/{id}/checkout-observation)
 	GetCheckoutObservation(ctx context.Context, request GetCheckoutObservationRequestObject) (GetCheckoutObservationResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/checkouts)
+	GetTaskCheckouts(ctx context.Context, request GetTaskCheckoutsRequestObject) (GetTaskCheckoutsResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/compact)
 	CompactTask(ctx context.Context, request CompactTaskRequestObject) (CompactTaskResponseObject, error)
@@ -29690,32 +29894,6 @@ func (sh *strictHandler) GetProjectWorktrees(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// DiscoverExternalWorktrees operation middleware
-func (sh *strictHandler) DiscoverExternalWorktrees(w http.ResponseWriter, r *http.Request, projectKey string) {
-	var request DiscoverExternalWorktreesRequestObject
-
-	request.ProjectKey = projectKey
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DiscoverExternalWorktrees(ctx, request.(DiscoverExternalWorktreesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DiscoverExternalWorktrees")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DiscoverExternalWorktreesResponseObject); ok {
-		if err := validResponse.VisitDiscoverExternalWorktreesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ImportExternalWorktree operation middleware
 func (sh *strictHandler) ImportExternalWorktree(w http.ResponseWriter, r *http.Request, projectKey string) {
 	var request ImportExternalWorktreeRequestObject
@@ -30245,6 +30423,32 @@ func (sh *strictHandler) GetCheckoutObservation(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCheckoutObservationResponseObject); ok {
 		if err := validResponse.VisitGetCheckoutObservationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskCheckouts operation middleware
+func (sh *strictHandler) GetTaskCheckouts(w http.ResponseWriter, r *http.Request, id string) {
+	var request GetTaskCheckoutsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskCheckouts(ctx, request.(GetTaskCheckoutsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskCheckouts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskCheckoutsResponseObject); ok {
+		if err := validResponse.VisitGetTaskCheckoutsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

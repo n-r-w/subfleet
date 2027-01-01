@@ -25,10 +25,9 @@ func TestStartupSweepProtectsNestedCheckout(t *testing.T) {
 	ctx := t.Context()
 	storage, output := canonicalTemp(t), canonicalTemp(t)
 	s, repo, _ := newWorkspaceWithOptions(t, ws.Options{
-		StorageRoot:          storage,
-		AgentScratchPatterns: nil,
-		Now:                  nil,
-		OperationTTL:         0,
+		StorageRoot:  storage,
+		Now:          nil,
+		OperationTTL: 0,
 	}, output)
 	root, other := fixtureRepository(t), fixtureRepository(t)
 	p, err := s.AddProject(ctx, root, "", nil)
@@ -92,10 +91,9 @@ func TestProvisionFetchFailureOutputExpires(t *testing.T) {
 	const ttl = time.Hour
 	storage, output := canonicalTemp(t), canonicalTemp(t)
 	s, repo, signals := newWorkspaceWithOptions(t, ws.Options{
-		StorageRoot:          storage,
-		AgentScratchPatterns: nil,
-		Now:                  func() time.Time { return time.Unix(0, clock.Load()) },
-		OperationTTL:         ttl,
+		StorageRoot:  storage,
+		Now:          func() time.Time { return time.Unix(0, clock.Load()) },
+		OperationTTL: ttl,
 	}, output)
 	root, remote := fixtureRepository(t), filepath.Join(canonicalTemp(t), "remote.git")
 	runGit(t, root, "clone", "--bare", root, remote)
@@ -169,10 +167,9 @@ func TestProvisionRejectsEscapingProjectParent(t *testing.T) {
 	ctx := t.Context()
 	storage, outside, output := canonicalTemp(t), canonicalTemp(t), canonicalTemp(t)
 	s, repo, _ := newWorkspaceWithOptions(t, ws.Options{
-		StorageRoot:          storage,
-		AgentScratchPatterns: nil,
-		Now:                  nil,
-		OperationTTL:         0,
+		StorageRoot:  storage,
+		Now:          nil,
+		OperationTTL: 0,
 	}, output)
 	root := filepath.Join(canonicalTemp(t), "repo")
 	require.NoError(t, os.Mkdir(root, 0o700))

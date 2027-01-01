@@ -20,7 +20,6 @@ import (
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	projectgroup "github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	settings "github.com/n-r-w/subfleet/internal/domain/settings"
-	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
 	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -331,33 +330,18 @@ func (mr *MockProjectUsecaseMockRecorder) CancelOperation(arg0, arg1 any) *gomoc
 }
 
 // CheckoutStatus mocks base method.
-func (m *MockProjectUsecase) CheckoutStatus(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (WorktreeView, error) {
+func (m *MockProjectUsecase) CheckoutStatus(arg0 context.Context, arg1 string, arg2, arg3 mo.Option[string]) (WorktreeView, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CheckoutStatus", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "CheckoutStatus", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(WorktreeView)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CheckoutStatus indicates an expected call of CheckoutStatus.
-func (mr *MockProjectUsecaseMockRecorder) CheckoutStatus(arg0, arg1, arg2 any) *gomock.Call {
+func (mr *MockProjectUsecaseMockRecorder) CheckoutStatus(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckoutStatus", reflect.TypeOf((*MockProjectUsecase)(nil).CheckoutStatus), arg0, arg1, arg2)
-}
-
-// DiscoverExternalWorktrees mocks base method.
-func (m *MockProjectUsecase) DiscoverExternalWorktrees(arg0 context.Context, arg1 string) ([]workspace.LinkedWorktreeEntry, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DiscoverExternalWorktrees", arg0, arg1)
-	ret0, _ := ret[0].([]workspace.LinkedWorktreeEntry)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// DiscoverExternalWorktrees indicates an expected call of DiscoverExternalWorktrees.
-func (mr *MockProjectUsecaseMockRecorder) DiscoverExternalWorktrees(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DiscoverExternalWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).DiscoverExternalWorktrees), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckoutStatus", reflect.TypeOf((*MockProjectUsecase)(nil).CheckoutStatus), arg0, arg1, arg2, arg3)
 }
 
 // FetchPathRefs mocks base method.
@@ -480,18 +464,18 @@ func (mr *MockProjectUsecaseMockRecorder) ListAllWorktrees(arg0 any) *gomock.Cal
 }
 
 // ListProjectWorktrees mocks base method.
-func (m *MockProjectUsecase) ListProjectWorktrees(arg0 context.Context, arg1 string, arg2 bool) (ProjectWorktrees, error) {
+func (m *MockProjectUsecase) ListProjectWorktrees(arg0 context.Context, arg1 string, arg2, arg3 bool) (ProjectWorktrees, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProjectWorktrees", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "ListProjectWorktrees", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(ProjectWorktrees)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListProjectWorktrees indicates an expected call of ListProjectWorktrees.
-func (mr *MockProjectUsecaseMockRecorder) ListProjectWorktrees(arg0, arg1, arg2 any) *gomock.Call {
+func (mr *MockProjectUsecaseMockRecorder) ListProjectWorktrees(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).ListProjectWorktrees), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectWorktrees", reflect.TypeOf((*MockProjectUsecase)(nil).ListProjectWorktrees), arg0, arg1, arg2, arg3)
 }
 
 // ListProjects mocks base method.

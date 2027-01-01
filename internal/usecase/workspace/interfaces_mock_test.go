@@ -502,3 +502,72 @@ func (mr *MockLiveNotifierMockRecorder) NotifyWorkspaceChanged() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyWorkspaceChanged", reflect.TypeOf((*MockLiveNotifier)(nil).NotifyWorkspaceChanged))
 }
+
+// MockLiveWorktrees is a mock of LiveWorktrees interface.
+type MockLiveWorktrees struct {
+	ctrl     *gomock.Controller
+	recorder *MockLiveWorktreesMockRecorder
+	isgomock struct{}
+}
+
+// MockLiveWorktreesMockRecorder is the mock recorder for MockLiveWorktrees.
+type MockLiveWorktreesMockRecorder struct {
+	mock *MockLiveWorktrees
+}
+
+// NewMockLiveWorktrees creates a new mock instance.
+func NewMockLiveWorktrees(ctrl *gomock.Controller) *MockLiveWorktrees {
+	mock := &MockLiveWorktrees{ctrl: ctrl}
+	mock.recorder = &MockLiveWorktreesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockLiveWorktrees) EXPECT() *MockLiveWorktreesMockRecorder {
+	return m.recorder
+}
+
+// ListProjectLiveWorktrees mocks base method.
+func (m *MockLiveWorktrees) ListProjectLiveWorktrees(arg0 context.Context, arg1 string) ([]LiveWorktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListProjectLiveWorktrees", arg0, arg1)
+	ret0, _ := ret[0].([]LiveWorktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListProjectLiveWorktrees indicates an expected call of ListProjectLiveWorktrees.
+func (mr *MockLiveWorktreesMockRecorder) ListProjectLiveWorktrees(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProjectLiveWorktrees", reflect.TypeOf((*MockLiveWorktrees)(nil).ListProjectLiveWorktrees), arg0, arg1)
+}
+
+// VerifyImportCandidate mocks base method.
+func (m *MockLiveWorktrees) VerifyImportCandidate(arg0 context.Context, arg1, arg2, arg3 string) (LiveWorktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyImportCandidate", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(LiveWorktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyImportCandidate indicates an expected call of VerifyImportCandidate.
+func (mr *MockLiveWorktreesMockRecorder) VerifyImportCandidate(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyImportCandidate", reflect.TypeOf((*MockLiveWorktrees)(nil).VerifyImportCandidate), arg0, arg1, arg2, arg3)
+}
+
+// VerifyProjectWorktreePath mocks base method.
+func (m *MockLiveWorktrees) VerifyProjectWorktreePath(arg0 context.Context, arg1, arg2 string) (LiveWorktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyProjectWorktreePath", arg0, arg1, arg2)
+	ret0, _ := ret[0].(LiveWorktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyProjectWorktreePath indicates an expected call of VerifyProjectWorktreePath.
+func (mr *MockLiveWorktreesMockRecorder) VerifyProjectWorktreePath(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyProjectWorktreePath", reflect.TypeOf((*MockLiveWorktrees)(nil).VerifyProjectWorktreePath), arg0, arg1, arg2)
+}

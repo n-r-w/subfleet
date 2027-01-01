@@ -71,11 +71,12 @@ func checkoutBinding() AuthorizedCheckout {
 func taskCheckout(task string, session mo.Option[string], expectedRoot string) web.GitCheckoutTarget {
 	return web.GitCheckoutTarget{
 		Review: web.ReviewTarget{
-			Kind:       web.TargetKindTask,
-			TaskID:     task,
-			SessionID:  session,
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.None[string](),
+			Kind:         web.TargetKindTask,
+			TaskID:       task,
+			SessionID:    session,
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
 		},
 		Root: expectedRoot,
 	}
@@ -84,6 +85,7 @@ func taskCheckout(task string, session mo.Option[string], expectedRoot string) w
 // taskAuthorization builds the corresponding expectation at the authorization port.
 func taskAuthorization(task string, session mo.Option[string], expectedRoot string) CheckoutAuthTarget {
 	return CheckoutAuthTarget{
+		WorktreePath: mo.None[string](),
 		TaskID:       mo.Some(task),
 		SessionID:    session,
 		ProjectKey:   mo.None[string](),

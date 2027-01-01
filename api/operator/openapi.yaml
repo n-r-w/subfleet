@@ -2268,6 +2268,12 @@ paths:
           schema:
             type: string
           explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: base
           in: query
           required: false
@@ -2342,13 +2348,19 @@ paths:
   /api/v1/web/projects/{projectKey}/checkout-status:
     get:
       operationId: GetCheckoutStatus
-      description: Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+      description: Read one checkout's current availability and Git status, without rebuilding the checkout roster.
       parameters:
         - name: projectKey
           in: path
           required: true
           schema:
             type: string
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: worktree_id
           in: query
           required: false
@@ -2375,6 +2387,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebWorkspaceError'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -2383,6 +2401,12 @@ paths:
                 $ref: '#/components/schemas/WebWorkspaceError'
         '409':
           description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebWorkspaceError'
+        '422':
+          description: Client error
           content:
             application/json:
               schema:
@@ -2418,6 +2442,12 @@ paths:
             type: string
           explode: false
         - name: worktree_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
           in: query
           required: false
           schema:
@@ -3708,6 +3738,12 @@ paths:
           schema:
             type: string
           explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: remote
           in: query
           required: false
@@ -4328,6 +4364,13 @@ paths:
           schema:
             type: boolean
           explode: false
+        - name: include_unregistered
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -4343,42 +4386,6 @@ paths:
                 $ref: '#/components/schemas/WebWorkspaceError'
         '409':
           description: The request conflicts with the current state of the server.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '500':
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-      tags:
-        - web
-  /api/v1/web/projects/{projectKey}/worktrees/discover:
-    get:
-      operationId: DiscoverExternalWorktrees
-      parameters:
-        - name: projectKey
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: The request has succeeded.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebExternalWorktreeCandidates'
-        '404':
-          description: The server cannot find the requested resource.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebWorkspaceError'
-        '422':
-          description: Client error
           content:
             application/json:
               schema:
@@ -5253,6 +5260,12 @@ paths:
           schema:
             type: string
           explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: base
           in: query
           required: false
@@ -5264,14 +5277,6 @@ paths:
           required: false
           schema:
             type: string
-          explode: false
-        - name: selected_only
-          in: query
-          required: false
-          description: Return only the selected workspace instead of probing other task checkouts.
-          schema:
-            type: boolean
-            default: false
           explode: false
         - name: automatic
           in: query
@@ -5288,6 +5293,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebChanges'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
         '403':
           description: Access is forbidden.
           content:
@@ -5394,6 +5405,60 @@ paths:
                 $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/checkouts:
+    get:
+      operationId: GetTaskCheckouts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskCheckouts'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/compact:
     post:
       operationId: CompactTask
@@ -5461,6 +5526,12 @@ paths:
             type: string
           explode: false
         - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
           in: query
           required: false
           schema:
@@ -6584,6 +6655,12 @@ paths:
             type: string
           explode: false
         - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
           in: query
           required: false
           schema:
@@ -9991,16 +10068,11 @@ components:
         - unborn
         - restricted
         - files
-        - workspaces
       properties:
         host_user:
           type: string
           description: OS username of the daemon, when known.
         root:
-          type: string
-        root_branch:
-          type: string
-        root_path:
           type: string
         branch:
           type: string
@@ -10013,10 +10085,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebChange'
-        workspaces:
-          type: array
-          items:
-            $ref: '#/components/schemas/WebReviewWorkspace'
         initial_git_error:
           type: string
         project_key:
@@ -10689,6 +10757,8 @@ components:
         - content
         - expected_hash
       properties:
+        worktree_path:
+          type: string
         root:
           type: string
           description: Expected checkout root from Changes, verified against the live checkout.
@@ -10841,25 +10911,6 @@ components:
           format: int64
       allOf:
         - $ref: '#/components/schemas/WebQueuedMessage'
-    WebExternalWorktreeCandidate:
-      type: object
-      required:
-        - path
-        - branch
-      properties:
-        path:
-          type: string
-        branch:
-          type: string
-    WebExternalWorktreeCandidates:
-      type: object
-      required:
-        - candidates
-      properties:
-        candidates:
-          type: array
-          items:
-            $ref: '#/components/schemas/WebExternalWorktreeCandidate'
     WebFileAvailability:
       type: object
       required:
@@ -11435,6 +11486,8 @@ components:
       required:
         - root
       properties:
+        worktree_path:
+          type: string
         session_id:
           type: string
         root:
@@ -12712,11 +12765,13 @@ components:
       required:
         - root
       properties:
+        worktree_path:
+          type: string
         worktree_id:
           type: string
         root:
           type: string
-      description: Project Git commands use the registered checkout selector and the observed root as a precondition.
+      description: Project Git commands use the checkout selector and the observed root as a precondition.
     WebProjectGitCommitRequest:
       type: object
       required:
@@ -13058,6 +13113,12 @@ components:
         - main_checkout
         - worktrees
       properties:
+        unregistered_worktrees:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebUnregisteredWorktree'
+        unregistered_error:
+          type: string
         main_checkout:
           $ref: '#/components/schemas/WebWorktree'
         worktrees:
@@ -13422,15 +13483,6 @@ components:
     WebReviewError:
       type: object
       properties:
-        root_branch:
-          type: string
-        root_path:
-          type: string
-        workspaces:
-          type: array
-          items:
-            $ref: '#/components/schemas/WebReviewWorkspace'
-          description: Keep other checkouts navigable if the selected checkout failed.
         initial_git_error:
           type: string
       allOf:
@@ -13461,9 +13513,12 @@ components:
       type: object
       required:
         - physical_cwd
-        - shared
       properties:
-        session_id:
+        session_ids:
+          type: array
+          items:
+            type: string
+        worktree_path:
           type: string
         physical_cwd:
           type: string
@@ -13471,10 +13526,7 @@ components:
           type: string
         branch:
           type: string
-        session_count:
-          type: integer
-          format: int32
-        shared:
+        is_main:
           type: boolean
         problem:
           $ref: '#/components/schemas/WebReviewProblem'
@@ -14413,6 +14465,21 @@ components:
           description: Canonical project key, assigned before pagination.
         task:
           $ref: '#/components/schemas/WebTask'
+    WebTaskCheckouts:
+      type: object
+      required:
+        - workspaces
+      properties:
+        root_branch:
+          type: string
+        root_path:
+          type: string
+        initial_git_error:
+          type: string
+        workspaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebReviewWorkspace'
     WebTaskDeleteResult:
       type: object
       required:
@@ -14870,6 +14937,34 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebUnregisteredWorktree:
+      type: object
+      required:
+        - project_key
+        - path
+        - detached
+        - importable
+        - active_chat_count
+        - running_count
+      properties:
+        project_key:
+          type: string
+        path:
+          type: string
+        branch:
+          type: string
+        detached:
+          type: boolean
+        importable:
+          type: boolean
+        active_chat_count:
+          type: integer
+          format: int32
+        running_count:
+          type: integer
+          format: int32
+        status:
+          $ref: '#/components/schemas/WebWorktreeGitStatus'
     WebUpdateProjectGeneral:
       type: object
       properties:

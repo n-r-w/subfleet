@@ -53,11 +53,12 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 
 	// Act on the task-only target.
 	root, err := reviewer.Mentions(ctx, web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "doc")
 	// Assert the registered base and the suggestion's drill-in metadata survive conversion.
 	require.NoError(t, err)
@@ -78,11 +79,12 @@ func TestMentionsSelectVerifiedBase(t *testing.T) {
 	)
 	// Act on an explicitly selected member session.
 	member, err := reviewer.Mentions(ctx, web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "")
 	// Assert completion uses the member's checked origin, not the registered task base.
 	require.NoError(t, err)
@@ -269,11 +271,12 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 	svc := NewReviewer(files, git, origins, nil, mo.None[string]())
 	const root, path = "/checkout", "app.go"
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 
 	none := mo.None[string]()
@@ -318,14 +321,16 @@ func TestDiffLayerSelectionAndEditability(t *testing.T) {
 	}
 
 	owner := ReviewSelection{
-		TaskID:     target.TaskID,
-		SessionID:  target.SessionID,
-		ProjectKey: none,
-		WorktreeID: none,
+		WorktreePath: mo.None[string](),
+		TaskID:       target.TaskID,
+		SessionID:    target.SessionID,
+		ProjectKey:   none,
+		WorktreeID:   none,
 	}
 	origins.EXPECT().
 		ResolveReviewRoot(ctx, owner, mo.Some(root)).
 		Return(ReviewRoot{
+			Checkout:   mo.None[workspace.CheckoutInfo](),
 			Path:       root,
 			ProjectKey: none,
 			BaseRef:    none,
@@ -404,17 +409,19 @@ func TestSaveDiffFileAuthorizesCheckoutAndSaves(t *testing.T) {
 	svc := NewReviewer(files, nil, bindings, saver, mo.None[string]())
 
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindProject,
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: "proj",
-		WorktreeID: mo.Some("wt-1"),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindProject,
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "proj",
+		WorktreeID:   mo.Some("wt-1"),
 	}
 	owner := ReviewSelection{
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: mo.Some("proj"),
-		WorktreeID: target.WorktreeID,
+		WorktreePath: mo.None[string](),
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   mo.Some("proj"),
+		WorktreeID:   target.WorktreeID,
 	}
 	bindings.EXPECT().VerifyDiffRoot(ctx, owner, "/repo-wt1").Return(nil)
 	bindings.EXPECT().VerifyDiffRoot(ctx, owner, "/wrong-root").Return(review.ErrStale)
@@ -470,11 +477,12 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	git, bindings := NewMockGitInspector(ctrl), NewMockWorkspaceCheckouts(ctrl)
 	reviewer := NewReviewer(files, git, bindings, nil, hostUser)
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	origin := ReviewOrigin{
 		GitCommonDir:    mo.None[string](),
@@ -557,7 +565,7 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	git.EXPECT().CommitDetail(gomock.Any(), info.Root, "commit").Return(detail, nil)
 
 	// Act by requesting all Changes views.
-	result, err := reviewer.Changes(t.Context(), target, base, commit, false)
+	result, err := reviewer.Changes(t.Context(), target, base, commit)
 
 	// Assert successful projections remain available alongside the exact history diagnostic.
 	require.NoError(t, err)
@@ -572,14 +580,16 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 	// Arrange a pinned base that disappeared after the list was read.
 	missing := mo.Some("refs/heads/gone")
 	owner := ReviewSelection{
-		TaskID:     target.TaskID,
-		SessionID:  target.SessionID,
-		ProjectKey: mo.None[string](),
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		TaskID:       target.TaskID,
+		SessionID:    target.SessionID,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
 	}
 	bindings.EXPECT().
 		ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
 		Return(ReviewRoot{
+			Checkout:   mo.None[workspace.CheckoutInfo](),
 			Path:       info.Root,
 			ProjectKey: mo.None[string](),
 			BaseRef:    mo.None[string](),
@@ -608,6 +618,7 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		bindings.EXPECT().
 			ResolveReviewRoot(gomock.Any(), owner, mo.Some(info.Root)).
 			Return(ReviewRoot{
+				Checkout:   mo.None[workspace.CheckoutInfo](),
 				Path:       info.Root,
 				ProjectKey: mo.None[string](),
 				BaseRef:    mo.None[string](),
@@ -649,4 +660,131 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 		require.Equal(t, mo.Some(tc.ref), diff.Sections[0].Section.NewContent)
 		require.False(t, diff.Sections[0].Editable)
 	}
+}
+
+// TestCheckoutRoster groups live and removed members before sorted unclaimed siblings.
+func TestCheckoutRoster(t *testing.T) {
+	t.Parallel()
+	// Arrange one ordered snapshot with duplicate member roots and a guarded checkout.
+	ctx := t.Context()
+	bindings := NewMockWorkspaceCheckouts(gomock.NewController(t))
+	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
+	common := mo.Some("/main/.git")
+	origins := []ReviewOrigin{}
+	for i, path := range []string{"/root", "/member", "/member", "/gone", "/guard"} {
+		origins = append(origins, ReviewOrigin{
+			PhysicalCWD:     path,
+			GitCommonDir:    common,
+			SessionID:       mo.TupleToOption(string(rune('a'+i)), i > 0),
+			InitialGitError: mo.None[string](),
+		})
+	}
+	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
+	anchor := TaskRepoAnchor{
+		Root:         "/root",
+		GitCommonDir: common.OrEmpty(),
+		AllowMain:    true,
+	}
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(anchor, nil)
+	info := workspace.UnavailableCheckout()
+	info.MissingOnDisk = false
+	info.IsLinked = true
+	info.GitCommonDir = common
+	for _, path := range []string{"/root", "/member", "/guard"} {
+		info.Root = path
+		bindings.EXPECT().ReviewWorktree(gomock.Any(), path).Return(path, nil)
+		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), path).Return(info, nil)
+	}
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), "/gone").Return("", review.ErrMissingDirectory)
+	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/member").Return(false, nil).AnyTimes()
+	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/guard").Return(true, nil)
+	var siblings []LiveWorktree
+	for _, path := range []string{"/detached", "/member", "/z", "/main"} {
+		info.Root = path
+		info.IsLinked = path != "/main"
+		info.Detached = path == "/detached"
+		info.Branch = mo.TupleToOption(path[1:], !info.Detached)
+		siblings = append(siblings, LiveWorktree{
+			PhysicalPath: path,
+			Info:         info,
+		})
+	}
+	bindings.EXPECT().ListTaskLiveWorktrees(gomock.Any(), anchor).Return(siblings, nil)
+	// Act on navigation only.
+	roster, err := reviewer.Checkouts(ctx, "task")
+	// Assert stable member grouping and named-before-detached order.
+	require.NoError(t, err)
+	require.Len(t, roster.Workspaces, 6)
+	require.Equal(t, []string{"b", "c"}, roster.Workspaces[1].SessionIDs)
+	require.True(t, roster.Workspaces[2].Removed)
+	require.Equal(t, mo.Some(true), roster.Workspaces[3].IsMain)
+	require.Equal(t, mo.Some("/z"), roster.Workspaces[4].WorktreePath)
+	require.Equal(t, mo.Some("/detached"), roster.Workspaces[5].WorktreePath)
+}
+
+// TestChangesLivePath uses the admitted checkout's base without probing other origins.
+func TestChangesLivePath(t *testing.T) {
+	t.Parallel()
+	// Arrange a verified path without a project binding.
+	ctrl := gomock.NewController(t)
+	files, bindings, git := NewMockReviewFiles(ctrl), NewMockWorkspaceCheckouts(ctrl), NewMockGitInspector(ctrl)
+	reviewer := NewReviewer(files, git, bindings, nil, mo.None[string]())
+	none := mo.None[string]()
+	target := web.ReviewTarget{
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    none,
+		ProjectKey:   "",
+		WorktreeID:   none,
+		WorktreePath: mo.Some("/tree"),
+	}
+	selected := ReviewRoot{
+		Path:       "/tree",
+		BaseRef:    mo.Some("base"),
+		ProjectKey: none,
+		Checkout:   mo.Some(workspace.CheckoutInfo{}),
+	}
+	bindings.EXPECT().ResolveReviewRoot(gomock.Any(), newReviewSelection(target), none).Return(selected, nil)
+	files.EXPECT().Status(gomock.Any(), selected.Path).Return(review.Status{}, nil)
+	git.EXPECT().
+		InspectState(gomock.Any(), selected.Path, none, selected.BaseRef).
+		Return(gitops.CheckoutState{}, review.ErrNotRepository)
+	// Act on the selected comparison.
+	_, err := reviewer.Changes(t.Context(), target, none, none)
+	// Assert local status remains available.
+	require.NoError(t, err)
+}
+
+// TestRemovedCheckoutRoster retains launch-time evidence when no checkout survives.
+func TestRemovedCheckoutRoster(t *testing.T) {
+	t.Parallel()
+	// Arrange two missing members, only one from the chat's repository.
+	bindings := NewMockWorkspaceCheckouts(gomock.NewController(t))
+	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
+	root := ReviewOrigin{
+		PhysicalCWD:     "/gone",
+		GitCommonDir:    mo.Some("/main/.git"),
+		SessionID:       mo.None[string](),
+		InitialGitError: mo.Some("launch"),
+	}
+	member, foreign := root, root
+	member.PhysicalCWD, member.SessionID = "/other", mo.Some("child")
+	foreign.PhysicalCWD, foreign.SessionID, foreign.GitCommonDir = "/foreign", mo.Some(
+		"foreign",
+	), mo.Some(
+		"/elsewhere/.git",
+	)
+	origins := []ReviewOrigin{root, member, foreign}
+	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, review.ErrMissingDirectory)
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), gomock.Any()).Return("", review.ErrMissingDirectory).Times(3)
+	// Act without a live anchor.
+	roster, err := reviewer.Checkouts(t.Context(), "task")
+	// Assert no main/linked role is inferred and unrelated launch evidence is excluded.
+	require.NoError(t, err)
+	require.Len(t, roster.Workspaces, 2)
+	require.True(t, roster.Workspaces[0].IsMain.IsNone())
+	require.Equal(t, root.InitialGitError, roster.InitialGitError)
+	require.Equal(t, []string{"child"}, roster.Workspaces[1].SessionIDs)
+	require.ErrorIs(t, roster.Workspaces[1].Err, review.ErrMissingDirectory)
 }

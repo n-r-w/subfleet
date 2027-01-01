@@ -2,7 +2,10 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
+
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -13,7 +16,7 @@ import (
 // CheckoutStatusUsecase reads one verified project checkout independently of its roster.
 type CheckoutStatusUsecase interface {
 	// CheckoutStatus reads the current state of the main or selected linked checkout.
-	CheckoutStatus(context.Context, string, mo.Option[string]) (WorktreeView, error)
+	CheckoutStatus(context.Context, string, mo.Option[string], mo.Option[string]) (WorktreeView, error)
 }
 
 // CheckoutObservationUsecase reads only the association selected by the task or member.
@@ -69,26 +72,29 @@ func mapFileDecorations(v FileDecorations) webapi.WebFileDecorations {
 // maxDecorationPaths is the maximum visible-path batch accepted by a decoration read.
 const maxDecorationPaths = 512
 
-// GetCheckoutStatus reads a registered checkout without loading sibling statuses or counts.
+// GetCheckoutStatus reads one verified checkout without loading sibling statuses or counts.
 func (s *Service) GetCheckoutStatus(ctx context.Context, req webapi.GetCheckoutStatusRequestObject) (
 	webapi.GetCheckoutStatusResponseObject, error,
 ) {
-	target := automaticTarget(ReviewTarget{
-		Kind:       TargetKindProject,
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: req.ProjectKey,
-		WorktreeID: mo.PointerToOption(req.Params.WorktreeId),
-	}, MonitorRow)
+	selection, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath)
+	if err != nil {
+		detail, _ := workspaceProblem(errors.Join(workspace.ErrInvalidRequest, err))
+		return webapi.GetCheckoutStatus400JSONResponse(detail), nil
+	}
+	target := automaticTarget(selection, MonitorRow)
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), target,
 		automaticCheckoutStatus, req, func(job context.Context) (WorktreeView, error) {
-			return s.projects.CheckoutStatus(job, req.ProjectKey, mo.PointerToOption(req.Params.WorktreeId))
+			return s.projects.CheckoutStatus(job, req.ProjectKey, selection.WorktreeID, selection.WorktreePath)
 		})
 	if err == nil {
 		return webapi.GetCheckoutStatus200JSONResponse(mapWorktree(v)), nil
 	}
 	detail, status := workspaceProblem(err)
 	switch status {
+	case http.StatusForbidden:
+		return webapi.GetCheckoutStatus403JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetCheckoutStatus422JSONResponse(detail), nil
 	case http.StatusBadRequest:
 		return webapi.GetCheckoutStatus400JSONResponse(detail), nil
 	case http.StatusNotFound:

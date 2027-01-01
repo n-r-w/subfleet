@@ -144,9 +144,35 @@ func mapGitFetchFailure(f *GitFetchError) webapi.WebGitFetchError {
 
 // mapProjectWorktrees keeps main and linked checkout views distinct.
 func mapProjectWorktrees(value ProjectWorktrees) webapi.WebProjectWorktrees {
+	var rows *[]webapi.WebUnregisteredWorktree
+	if value.Unregistered != nil {
+		out := make([]webapi.WebUnregisteredWorktree, len(value.Unregistered))
+		for i := range value.Unregistered {
+			v := &value.Unregistered[i]
+			out[i] = webapi.WebUnregisteredWorktree{
+				ProjectKey:      v.ProjectKey,
+				Path:            v.Path,
+				Branch:          v.Branch.ToPointer(),
+				Detached:        v.Detached,
+				Importable:      v.Importable,
+				ActiveChatCount: apiCount(v.ActiveChatCount),
+				RunningCount:    apiCount(v.RunningCount),
+				Status:          nil,
+			}
+			if status, ok := v.GitStatus.Get(); ok {
+				out[i].Status = new(mapWorktreeStatus(status))
+			}
+		}
+		rows = &out
+	}
 	return webapi.WebProjectWorktrees{
-		MainCheckout: mapWorktree(value.Main),
-		Worktrees:    lo.Map(value.Worktrees, func(v WorktreeView, _ int) webapi.WebWorktree { return mapWorktree(v) }),
+		UnregisteredWorktrees: rows,
+		UnregisteredError:     value.UnregisteredError.ToPointer(),
+		MainCheckout:          mapWorktree(value.Main),
+		Worktrees: lo.Map(
+			value.Worktrees,
+			func(v WorktreeView, _ int) webapi.WebWorktree { return mapWorktree(v) },
+		),
 	}
 }
 
@@ -262,18 +288,6 @@ func provisionRequest(p *webapi.CreateWorktreeJSONRequestBody) ProvisionRequest 
 		CheckoutDirectly:  lo.FromPtr(p.CheckoutDirectly),
 		RunSetupScript:    mo.PointerToOption(p.RunSetupScript),
 		FetchBeforeCreate: lo.FromPtr(p.FetchBeforeCreate),
-	}
-}
-
-// mapCandidates exposes only branch-bearing candidates already admitted by the use case.
-func mapCandidates(rows []workspace.LinkedWorktreeEntry) webapi.WebExternalWorktreeCandidates {
-	return webapi.WebExternalWorktreeCandidates{
-		Candidates: lo.Map(rows, func(row workspace.LinkedWorktreeEntry, _ int) webapi.WebExternalWorktreeCandidate {
-			return webapi.WebExternalWorktreeCandidate{
-				Path:   row.Path,
-				Branch: row.Branch.OrEmpty(),
-			}
-		}),
 	}
 }
 

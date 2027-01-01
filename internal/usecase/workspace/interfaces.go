@@ -201,3 +201,20 @@ type TaskCheckout struct {
 	// Removed is the durable removal marker, independent of path reuse.
 	Removed bool
 }
+
+// LiveWorktree combines inventory metadata with a verified checkout.
+type LiveWorktree struct {
+	PhysicalPath string                        // Canonical working tree.
+	Entry        workspace.LinkedWorktreeEntry // Inventory including lock state.
+	Info         workspace.CheckoutInfo        // Live repository identity.
+}
+
+// LiveWorktrees admits live checkout selections independently of registry membership.
+type LiveWorktrees interface {
+	// ListProjectLiveWorktrees reads eligible linked checkouts of a registered project.
+	ListProjectLiveWorktrees(context.Context, string) ([]LiveWorktree, error)
+	// VerifyProjectWorktreePath checks a direct path and effective top level.
+	VerifyProjectWorktreePath(context.Context, string, string) (LiveWorktree, error)
+	// VerifyImportCandidate admits a named branch from the resolved repository.
+	VerifyImportCandidate(context.Context, string, string, string) (LiveWorktree, error)
+}

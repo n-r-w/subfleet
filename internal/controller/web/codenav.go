@@ -94,9 +94,9 @@ func navigationTarget(body *webapi.WebCodeNavigationRequest) (ReviewTarget, erro
 	}
 	switch {
 	case body.TaskId != nil && body.ProjectKey == nil && body.WorktreeId == nil:
-		return taskReviewTarget(*body.TaskId, body.SessionId)
+		return taskReviewTarget(*body.TaskId, body.SessionId, nil)
 	case body.ProjectKey != nil && body.TaskId == nil && body.SessionId == nil:
-		return projectReviewTarget(*body.ProjectKey, body.WorktreeId)
+		return projectReviewTarget(*body.ProjectKey, body.WorktreeId, nil)
 	default:
 		return ReviewTarget{}, errors.New("select one task or project with its matching checkout selector")
 	}

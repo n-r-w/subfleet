@@ -131,7 +131,7 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			http.MethodGet, prefix + "projects/p/worktrees", "",
 			[]failure{notFound, conflict, internal},
 			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().ListProjectWorktrees(gomock.Any(), "p", false).Return(ProjectWorktrees{}, err)
+				m.EXPECT().ListProjectWorktrees(gomock.Any(), "p", false, false).Return(ProjectWorktrees{}, err)
 			},
 		},
 		{
@@ -153,13 +153,6 @@ func TestWorkspaceRouteFailures(t *testing.T) {
 			[]failure{notFound, internal},
 			func(m *MockProjectUsecase, err error) {
 				m.EXPECT().CancelOperation(gomock.Any(), "op").Return(ProvisionOperation{}, err)
-			},
-		},
-		{
-			http.MethodGet, prefix + "projects/p/worktrees/discover", "",
-			[]failure{notFound, unprocessable, internal},
-			func(m *MockProjectUsecase, err error) {
-				m.EXPECT().DiscoverExternalWorktrees(gomock.Any(), "p").Return([]workspace.LinkedWorktreeEntry(nil), err)
 			},
 		},
 		{

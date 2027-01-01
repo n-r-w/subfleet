@@ -26,11 +26,12 @@ func TestTerminalReplayAndExit(t *testing.T) {
 	// Arrange a verified scope, a running tab, and an attached subscriber.
 	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	expectTerminalDirectory(dirs, target.TaskID, "/cwd", 1)
 	proc, p := newTerminalPTY(ctrl)
@@ -118,11 +119,12 @@ func TestTerminalAttachmentReplacement(t *testing.T) {
 	proc.EXPECT().Write(gomock.Any(), []byte("new input")).Return(len("new input"), nil)
 	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}))
 	require.NoError(t, err)
 	first, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
@@ -162,11 +164,12 @@ func TestTerminalOverflow(t *testing.T) {
 	proc, p := newTerminalPTY(ctrl)
 	expectTerminalStart(runner, "/cwd", proc)
 	tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}))
 	require.NoError(t, err)
 	a, err := svc.AttachTerminal(t.Context(), tab.ID, mo.None[web.TerminalSize]())
@@ -197,11 +200,12 @@ func TestTerminalUnavailableScope(t *testing.T) {
 	// Arrange a selected member sharing a root path while retaining its own recorded Git identity.
 	svc, dirs, origins, runner, ctrl := newTerminalTestService(t)
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	git := mo.Some("/repo/.git")
 	dirs.EXPECT().TaskTerminalScope(gomock.Any(), target.TaskID).Return("/cwd", nil).Times(3)
@@ -263,11 +267,12 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 	// Act by filling each scope, with an extra request before global capacity is reached.
 	for i := range maxTerminals / maxScopeTerminals {
 		target := web.ReviewTarget{
-			Kind:       web.TargetKindTask,
-			TaskID:     strconv.Itoa(i),
-			SessionID:  mo.None[string](),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.None[string](),
+			Kind:         web.TargetKindTask,
+			TaskID:       strconv.Itoa(i),
+			SessionID:    mo.None[string](),
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
 		}
 		for n := range maxScopeTerminals {
 			tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
@@ -285,21 +290,23 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 
 	// Assert the daemon cap rejects even before attempting directory lookup.
 	_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "another",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "another",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}))
 	require.ErrorIs(t, err, web.ErrTerminalLimit)
 	// Act and assert that deleting one scope makes its former capacity available again.
 	svc.CloseDirectories(t.Context(), []string{"/cwd/0"})
 	list, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "0",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "0",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.Empty(t, list.Sessions)
@@ -307,11 +314,12 @@ func TestTerminalAdmissionCaps(t *testing.T) {
 	proc, _ := newTerminalPTY(ctrl)
 	expectTerminalStart(runner, "/elsewhere", proc)
 	_, err = svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "another",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "another",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}))
 	require.NoError(t, err)
 }
@@ -345,11 +353,12 @@ func TestTerminalDeleteBeforeLookup(t *testing.T) {
 			created := make(chan error, 1)
 			go func() {
 				_, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-					Kind:       web.TargetKindTask,
-					TaskID:     "task",
-					SessionID:  mo.None[string](),
-					ProjectKey: "",
-					WorktreeID: mo.None[string](),
+					WorktreePath: mo.None[string](),
+					Kind:         web.TargetKindTask,
+					TaskID:       "task",
+					SessionID:    mo.None[string](),
+					ProjectKey:   "",
+					WorktreeID:   mo.None[string](),
 				}))
 				created <- err
 			}()
@@ -395,11 +404,12 @@ func TestTerminalDirectoryTeardownReapsRacingStart(t *testing.T) {
 				},
 			)
 			target := web.ReviewTarget{
-				Kind:       web.TargetKindTask,
-				TaskID:     "task",
-				SessionID:  mo.None[string](),
-				ProjectKey: "",
-				WorktreeID: mo.None[string](),
+				WorktreePath: mo.None[string](),
+				Kind:         web.TargetKindTask,
+				TaskID:       "task",
+				SessionID:    mo.None[string](),
+				ProjectKey:   "",
+				WorktreeID:   mo.None[string](),
 			}
 			created := make(chan error, 1)
 			go func() { _, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target)); created <- err }()
@@ -447,11 +457,12 @@ func TestTerminalDirectorySelection(t *testing.T) {
 		proc, _ := newTerminalPTY(ctrl)
 		expectTerminalStart(runner, path, proc)
 		tab, err := svc.CreateTerminal(t.Context(), defaultTerminalRequest(web.ReviewTarget{
-			Kind:       web.TargetKindTask,
-			TaskID:     path,
-			SessionID:  mo.None[string](),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.None[string](),
+			Kind:         web.TargetKindTask,
+			TaskID:       path,
+			SessionID:    mo.None[string](),
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
 		}))
 		require.NoError(t, err)
 		return tab
@@ -482,11 +493,12 @@ func TestTerminalLaunchGuard(t *testing.T) {
 	// Arrange a registered project checkout with the writer guard held.
 	svc, dirs, _, _, _ := newTerminalTestService(t)
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindProject,
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: "project",
-		WorktreeID: mo.Some("worktree"),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindProject,
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "project",
+		WorktreeID:   mo.Some("worktree"),
 	}
 	dirs.EXPECT().ProjectCheckoutScope(gomock.Any(), target.ProjectKey, target.WorktreeID).Return("/cwd", nil).Times(2)
 	dirs.EXPECT().CheckLaunchGuarded(gomock.Any(), "/cwd").Return(true, nil).Times(2)
@@ -508,11 +520,12 @@ func TestTerminalMemberDetachedBeforeVerify(t *testing.T) {
 	// Arrange a task member whose directory is distinct from the root and whose membership changes.
 	svc, dirs, origins, _, _ := newTerminalTestService(t)
 	target := web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	gomock.InOrder(
 		dirs.EXPECT().TaskTerminalScope(gomock.Any(), "task").Return("/root", nil),
@@ -547,11 +560,12 @@ func TestTerminalShutdownReapsRacingStart(t *testing.T) {
 	)
 	created := make(chan error, 1)
 	req := defaultTerminalRequest(web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	go func() { _, err := svc.CreateTerminal(t.Context(), req); created <- err }()
 	terminalReceive(t, spawning)
@@ -590,56 +604,62 @@ func TestTerminalUnknownAndMissingScope(t *testing.T) {
 
 	// Act and assert the two scopes distinguish unknown targets and missing directories.
 	_, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "missing",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "missing",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 	list, err := svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "no-cwd",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "no-cwd",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.True(t, list.CWD.IsNone())
 	require.ErrorIs(t, list.LaunchError, workspace.ErrNoWorkingDirectory)
 	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "no-cwd",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "no-cwd",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownSession)
 
 	// Act and assert that lookup classifies an absent root and preserves other outcomes.
 	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "no-cwd",
-		SessionID:  mo.Some("root-removed"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "no-cwd",
+		SessionID:    mo.Some("root-removed"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 	list, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "no-cwd",
-		SessionID:  mo.Some("no-recorded-origin"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "no-cwd",
+		SessionID:    mo.Some("no-recorded-origin"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.NoError(t, err)
 	require.ErrorIs(t, list.LaunchError, workspace.ErrNoWorkingDirectory)
 	_, err = svc.ListTerminals(t.Context(), web.ReviewTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "no-cwd",
-		SessionID:  mo.Some("lookup-failed"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "no-cwd",
+		SessionID:    mo.Some("lookup-failed"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	})
 	require.ErrorIs(t, err, lookupFailure)
 }

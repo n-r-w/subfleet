@@ -20,6 +20,15 @@ func reviewCheckoutError(err error) error {
 	if errors.Is(err, workspace.ErrWorkingDirectoryProtected) {
 		return errors.Join(review.ErrProtected, err)
 	}
+	if errors.Is(err, workspace.ErrStaleCheckout) {
+		return errors.Join(review.ErrStale, err)
+	}
+	if errors.Is(err, workspace.ErrMissingWorkingDirectory) {
+		return errors.Join(review.ErrMissingDirectory, err)
+	}
+	if errors.Is(err, workspace.ErrNotGitProject) {
+		return errors.Join(review.ErrNotRepository, err)
+	}
 	return err
 }
 
@@ -81,6 +90,7 @@ func (s *Service) InspectReviewCheckout(ctx context.Context, root string) (works
 
 // selection identifies the requested owner independently of the caller's projection.
 type selection struct {
+	path    mo.Option[string] // Canonical repository sibling.
 	task    string            // Visible task ID.
 	session mo.Option[string] // Exact member, if requested.
 	project mo.Option[string] // Registered project key.
@@ -94,19 +104,53 @@ func reviewOwner(target workbench.ReviewSelection) selection {
 		session: target.SessionID,
 		project: target.ProjectKey,
 		tree:    target.WorktreeID,
+		path:    target.WorktreePath,
 	}
 }
 
 // liveRoot carries facts from discovery, before any optional binding lookup.
 type liveRoot struct {
-	path    string            // Git top level.
-	cwd     string            // Physical origin for watch containment.
-	project mo.Option[string] // Required project registration, absent for task origins.
-	base    mo.Option[string] // Recorded project worktree base.
+	info    mo.Option[workspace.CheckoutInfo] // Identity already verified during path admission.
+	path    string                            // Git top level.
+	cwd     string                            // Physical origin for watch containment.
+	project mo.Option[string]                 // Required project registration, absent for task origins.
+	base    mo.Option[string]                 // Recorded project worktree base.
+}
+
+// pathRoot authorizes a live selection against the owning task or registered project.
+func (s *Service) pathRoot(ctx context.Context, target selection, path string) (liveRoot, error) {
+	var anchor workbench.TaskRepoAnchor
+	var err error
+	if key, project := target.project.Get(); project {
+		anchor, err = s.resolveProjectAnchor(ctx, key)
+	} else {
+		origins, _, readErr := s.SelectReviewOrigins(ctx, target.task, mo.None[string]())
+		if readErr != nil {
+			return liveRoot{}, readErr
+		}
+		anchor, err = s.ResolveTaskAnchor(ctx, origins)
+	}
+	if err != nil {
+		return liveRoot{}, reviewCheckoutError(err)
+	}
+	row, err := s.verifyWorktreePath(ctx, anchor, path, false)
+	if err != nil {
+		return liveRoot{}, reviewCheckoutError(err)
+	}
+	return liveRoot{
+		path:    path,
+		cwd:     path,
+		info:    mo.Some(row.Info),
+		project: mo.None[string](),
+		base:    mo.None[string](),
+	}, nil
 }
 
 // discoverRoot accepts subdirectories for task origins but requires exact project roots.
 func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot, error) {
+	if path, ok := target.path.Get(); ok {
+		return s.pathRoot(ctx, target, path)
+	}
 	if key, ok := target.project.Get(); ok {
 		p, err := s.resolveProjectCheckout(ctx, key, target.tree)
 		if err != nil {
@@ -123,6 +167,7 @@ func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot,
 			return liveRoot{}, review.ErrStale
 		}
 		return liveRoot{
+			info:    mo.None[workspace.CheckoutInfo](),
 			path:    root,
 			cwd:     p.PhysicalCWD,
 			project: mo.Some(p.ProjectKey),
@@ -139,6 +184,7 @@ func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot,
 		return liveRoot{}, err
 	}
 	return liveRoot{
+		info:    mo.None[workspace.CheckoutInfo](),
 		path:    root,
 		cwd:     cwd,
 		project: mo.None[string](),
@@ -166,6 +212,9 @@ func (s *Service) verifyRoot(
 	if err != nil || root.project.IsSome() {
 		return root, workspace.CheckoutInfo{}, err
 	}
+	if info, ok := root.info.Get(); ok {
+		return root, info, nil
+	}
 	info, err := s.InspectReviewCheckout(ctx, root.path)
 	return root, info, err
 }
@@ -178,7 +227,14 @@ func (s *Service) ResolveReviewRoot(
 	if err != nil {
 		return workbench.ReviewRoot{}, err
 	}
+	if info, ok := root.info.Get(); ok {
+		root.project, root.base, err = s.ResolveCheckoutBinding(ctx, info)
+		if err != nil {
+			return workbench.ReviewRoot{}, err
+		}
+	}
 	return workbench.ReviewRoot{
+		Checkout:   root.info,
 		Path:       root.path,
 		ProjectKey: root.project,
 		BaseRef:    root.base,
@@ -198,6 +254,7 @@ func (s *Service) VerifyFileRoot(ctx context.Context, target webfile.FileCheckou
 		session: target.SessionID,
 		project: target.ProjectKey,
 		tree:    target.WorktreeID,
+		path:    mo.None[string](),
 	}, target.ExpectedRoot)
 	return err
 }
@@ -211,6 +268,7 @@ func (s *Service) AuthorizeCheckout(
 		session: target.SessionID,
 		project: target.ProjectKey,
 		tree:    target.WorktreeID,
+		path:    target.WorktreePath,
 	}, target.ExpectedRoot)
 	if err != nil {
 		return gitops.AuthorizedCheckout{}, err
@@ -236,6 +294,7 @@ func (s *Service) ResolveReviewWatch(ctx context.Context, owner liveworkspace.Re
 		session: owner.SessionID,
 		project: owner.ProjectKey,
 		tree:    owner.WorktreeID,
+		path:    mo.None[string](),
 	})
 	if err != nil || root.project.IsSome() {
 		return root.path, err

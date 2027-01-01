@@ -14,12 +14,13 @@ import (
 type ReviewUsecase interface {
 	// Mentions finds paths relative to a verified directory.
 	Mentions(context.Context, ReviewTarget, string) (Mentions, error)
+	// Checkouts lists navigation rows independently of comparison reads.
+	Checkouts(context.Context, string) (TaskCheckouts, error)
 	// Changes combines local status and optional Git history for the selected checkout.
 	Changes(
 		ctx context.Context,
 		target ReviewTarget,
 		base, commit mo.Option[string],
-		selectedOnly bool,
 	) (Changes, error)
 	// Diff reads layer-exact bounded sections without treating the expected root as authority.
 	Diff(

@@ -60,7 +60,7 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 
 	// Act on the keyed refs and inventory reads.
 	refs, refsErr := svc.ProjectRefs(t.Context(), p.Key)
-	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, true)
+	views, viewsErr := svc.ListProjectWorktrees(t.Context(), p.Key, true, false)
 
 	// Assert neither read represents the replacement repository as the registered main checkout.
 	require.ErrorIs(t, refsErr, workspace.ErrProjectNotFound)
@@ -72,7 +72,7 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 
 	// Arrange the checkout verifier against the same registry and real host paths.
 	files := hostfile.New()
-	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0), nil, nil)
+	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0), nil, nil, nil)
 	// Act on both recorded discovery and live verification for the replaced path.
 	scope, scopeErr := checkouts.ProjectCheckoutScope(t.Context(), p.Key, mo.None[string]())
 	_, verificationErr := checkouts.ResolveProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())
@@ -99,8 +99,8 @@ func TestRegisteredSeparateGitDirLaunch(t *testing.T) {
 	require.NoError(t, os.WriteFile(tracked, []byte("edited\n"), 0o600))
 
 	// Act by requesting the light inventory and the inventory with Git status.
-	light, lightErr := svc.ListProjectWorktrees(t.Context(), p.Key, false)
-	detailed, detailedErr := svc.ListProjectWorktrees(t.Context(), p.Key, true)
+	light, lightErr := svc.ListProjectWorktrees(t.Context(), p.Key, false, false)
+	detailed, detailedErr := svc.ListProjectWorktrees(t.Context(), p.Key, true, false)
 
 	// Assert the tracked edit is counted only in the detailed inventory.
 	require.NoError(t, lightErr)

@@ -259,11 +259,18 @@ func (s *Service) resolveProjectWithGroups(
 
 // resolveProject reads a saved registration or canonicalizes a currently visible navigation origin.
 func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Project, error) {
+	p, _, err := s.resolveProjectRegistration(ctx, key)
+	return p, err
+}
+
+// resolveProjectRegistration distinguishes stored projects from navigation-only origins.
+func (s *Service) resolveProjectRegistration(ctx context.Context, key string) (workspace.Project, bool, error) {
 	p, err := s.repo.GetProject(ctx, key)
 	if !errors.Is(err, workspace.ErrProjectNotFound) {
-		return p, err
+		return p, err == nil, err
 	}
-	return s.resolveObservedProject(ctx, key)
+	p, err = s.resolveObservedProject(ctx, key)
+	return p, false, err
 }
 
 // resolveObservedProject canonicalizes a visible navigation origin matching key.

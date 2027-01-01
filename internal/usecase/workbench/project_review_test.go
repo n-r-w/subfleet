@@ -5,6 +5,8 @@ package workbench
 import (
 	"testing"
 
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -32,22 +34,25 @@ func TestProjectChangesHostUser(t *testing.T) {
 			reviewer := NewReviewer(files, git, bindings, nil, tc.user)
 			none := mo.None[string]()
 			target := web.ReviewTarget{
-				Kind:       web.TargetKindProject,
-				TaskID:     "",
-				SessionID:  none,
-				ProjectKey: "project",
-				WorktreeID: none,
+				WorktreePath: mo.None[string](),
+				Kind:         web.TargetKindProject,
+				TaskID:       "",
+				SessionID:    none,
+				ProjectKey:   "project",
+				WorktreeID:   none,
 			}
 			selected := ReviewRoot{
+				Checkout:   mo.None[workspace.CheckoutInfo](),
 				ProjectKey: mo.Some(target.ProjectKey),
 				Path:       "/registered",
 				BaseRef:    none,
 			}
 			owner := ReviewSelection{
-				TaskID:     "",
-				SessionID:  none,
-				ProjectKey: mo.Some(target.ProjectKey),
-				WorktreeID: none,
+				WorktreePath: mo.None[string](),
+				TaskID:       "",
+				SessionID:    none,
+				ProjectKey:   mo.Some(target.ProjectKey),
+				WorktreeID:   none,
 			}
 			bindings.EXPECT().ResolveReviewRoot(gomock.Any(), owner, none).Return(selected, nil)
 			files.EXPECT().Status(gomock.Any(), selected.Path).Return(review.Status{}, nil)
@@ -55,7 +60,7 @@ func TestProjectChangesHostUser(t *testing.T) {
 				Return(gitops.CheckoutState{}, review.ErrNotRepository)
 
 			// Act through the shared review entry point with a project target.
-			got, err := reviewer.Changes(t.Context(), target, none, none, false)
+			got, err := reviewer.Changes(t.Context(), target, none, none)
 
 			// Assert the optional username survives the project projection.
 			require.NoError(t, err)

@@ -22,12 +22,11 @@ func TestOperationOutputTimerEvictsWithoutPolling(t *testing.T) {
 		const ttl = time.Minute
 		output := NewMockOperationOutputs(gomock.NewController(t))
 		s := New(Options{
-			StorageRoot:          "",
-			AgentScratchPatterns: nil,
-			Now:                  time.Now,
-			OperationTTL:         ttl,
+			StorageRoot:  "",
+			Now:          time.Now,
+			OperationTTL: ttl,
 		},
-			nil, nil, nil, output, nil, nil, nil, nil, nil)
+			nil, nil, nil, output, nil, nil, nil, nil, nil, nil)
 		const id = "terminal"
 		removed := make(chan struct{})
 		output.EXPECT().Remove(id).DoAndReturn(func(string) error {

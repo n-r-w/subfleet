@@ -2924,13 +2924,10 @@ type WebChanges struct {
 	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
 
 	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted     bool                 `json:"restricted"`
-	Root           string               `json:"root"`
-	RootBranch     *string              `json:"root_branch,omitempty"`
-	RootPath       *string              `json:"root_path,omitempty"`
-	SelectedCommit *WebGitCommitDetail  `json:"selected_commit,omitempty"`
-	Unborn         bool                 `json:"unborn"`
-	Workspaces     []WebReviewWorkspace `json:"workspaces"`
+	Restricted     bool                `json:"restricted"`
+	Root           string              `json:"root"`
+	SelectedCommit *WebGitCommitDetail `json:"selected_commit,omitempty"`
+	Unborn         bool                `json:"unborn"`
 }
 
 // WebChat defines model for WebChat.
@@ -3277,7 +3274,8 @@ type WebDiffFileSaveRequest struct {
 	SessionId *string `json:"session_id,omitempty"`
 
 	// WorktreeId Optional registered worktree selector when saving inside a project checkout.
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebDiffFileSaveResponse Verification metadata returned after an atomic working-tree diff save.
@@ -3353,17 +3351,6 @@ type WebEditMessage struct {
 	OperationId string   `json:"operation_id"`
 	Revision    int64    `json:"revision"`
 	Text        string   `json:"text"`
-}
-
-// WebExternalWorktreeCandidate defines model for WebExternalWorktreeCandidate.
-type WebExternalWorktreeCandidate struct {
-	Branch string `json:"branch"`
-	Path   string `json:"path"`
-}
-
-// WebExternalWorktreeCandidates defines model for WebExternalWorktreeCandidates.
-type WebExternalWorktreeCandidates struct {
-	Candidates []WebExternalWorktreeCandidate `json:"candidates"`
 }
 
 // WebFileAvailability defines model for WebFileAvailability.
@@ -3589,10 +3576,11 @@ type WebGitActionResult = map[string]any
 
 // WebGitCheckoutRequest defines model for WebGitCheckoutRequest.
 type WebGitCheckoutRequest struct {
-	Branch    string  `json:"branch"`
-	Create    *bool   `json:"create,omitempty"`
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Branch       string  `json:"branch"`
+	Create       *bool   `json:"create,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCheckoutResult defines model for WebGitCheckoutResult.
@@ -3629,8 +3617,9 @@ type WebGitCheckoutState struct {
 
 // WebGitCheckoutTarget defines model for WebGitCheckoutTarget.
 type WebGitCheckoutTarget struct {
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCommitDetail defines model for WebGitCommitDetail.
@@ -3654,6 +3643,7 @@ type WebGitCommitRequest struct {
 	Root              string  `json:"root"`
 	SessionId         *string `json:"session_id,omitempty"`
 	SetUpstream       *bool   `json:"set_upstream,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCommitResult defines model for WebGitCommitResult.
@@ -3685,6 +3675,7 @@ type WebGitCreateReviewRequest struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	Title        string  `json:"title"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitCreateReviewResult defines model for WebGitCreateReviewResult.
@@ -3694,9 +3685,10 @@ type WebGitCreateReviewResult struct {
 
 // WebGitDeleteUntrackedRequest defines model for WebGitDeleteUntrackedRequest.
 type WebGitDeleteUntrackedRequest struct {
-	Paths     []string `json:"paths"`
-	Root      string   `json:"root"`
-	SessionId *string  `json:"session_id,omitempty"`
+	Paths        []string `json:"paths"`
+	Root         string   `json:"root"`
+	SessionId    *string  `json:"session_id,omitempty"`
+	WorktreePath *string  `json:"worktree_path,omitempty"`
 }
 
 // WebGitDeleteUntrackedResult defines model for WebGitDeleteUntrackedResult.
@@ -3712,6 +3704,7 @@ type WebGitDraftCommitRequest struct {
 	ExpectedIndexHash string  `json:"expected_index_hash"`
 	Root              string  `json:"root"`
 	SessionId         *string `json:"session_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitDraftCommitResult defines model for WebGitDraftCommitResult.
@@ -3760,9 +3753,10 @@ type WebGitFetchErrorCode string
 
 // WebGitFetchRequest defines model for WebGitFetchRequest.
 type WebGitFetchRequest struct {
-	Remote    *string `json:"remote,omitempty"`
-	Root      string  `json:"root"`
-	SessionId *string `json:"session_id,omitempty"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitFetchResult defines model for WebGitFetchResult.
@@ -3784,10 +3778,11 @@ type WebGitHostedReviewState string
 
 // WebGitPathSelection defines model for WebGitPathSelection.
 type WebGitPathSelection struct {
-	All       *bool     `json:"all,omitempty"`
-	Paths     *[]string `json:"paths,omitempty"`
-	Root      string    `json:"root"`
-	SessionId *string   `json:"session_id,omitempty"`
+	All          *bool     `json:"all,omitempty"`
+	Paths        *[]string `json:"paths,omitempty"`
+	Root         string    `json:"root"`
+	SessionId    *string   `json:"session_id,omitempty"`
+	WorktreePath *string   `json:"worktree_path,omitempty"`
 }
 
 // WebGitPullResult defines model for WebGitPullResult.
@@ -3808,6 +3803,7 @@ type WebGitPushRequest struct {
 	Root                string  `json:"root"`
 	SessionId           *string `json:"session_id,omitempty"`
 	SetUpstream         *bool   `json:"set_upstream,omitempty"`
+	WorktreePath        *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitPushResult defines model for WebGitPushResult.
@@ -3842,6 +3838,7 @@ type WebGitReviewPair struct {
 	SessionId    *string `json:"session_id,omitempty"`
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebGitReviewProvider defines model for WebGitReviewProvider.
@@ -4290,16 +4287,18 @@ type WebProjectDetail struct {
 
 // WebProjectGitCheckoutRequest defines model for WebProjectGitCheckoutRequest.
 type WebProjectGitCheckoutRequest struct {
-	Branch     string  `json:"branch"`
-	Create     *bool   `json:"create,omitempty"`
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Branch       string  `json:"branch"`
+	Create       *bool   `json:"create,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
-// WebProjectGitCheckoutTarget Project Git commands use the registered checkout selector and the observed root as a precondition.
+// WebProjectGitCheckoutTarget Project Git commands use the checkout selector and the observed root as a precondition.
 type WebProjectGitCheckoutTarget struct {
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitCommitRequest defines model for WebProjectGitCommitRequest.
@@ -4313,6 +4312,7 @@ type WebProjectGitCommitRequest struct {
 	Root              string  `json:"root"`
 	SetUpstream       *bool   `json:"set_upstream,omitempty"`
 	WorktreeId        *string `json:"worktree_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitCreateReviewRequest defines model for WebProjectGitCreateReviewRequest.
@@ -4325,13 +4325,15 @@ type WebProjectGitCreateReviewRequest struct {
 	TargetBranch string  `json:"target_branch"`
 	Title        string  `json:"title"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitDeleteUntrackedRequest defines model for WebProjectGitDeleteUntrackedRequest.
 type WebProjectGitDeleteUntrackedRequest struct {
-	Paths      []string `json:"paths"`
-	Root       string   `json:"root"`
-	WorktreeId *string  `json:"worktree_id,omitempty"`
+	Paths        []string `json:"paths"`
+	Root         string   `json:"root"`
+	WorktreeId   *string  `json:"worktree_id,omitempty"`
+	WorktreePath *string  `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitDraftCommitRequest defines model for WebProjectGitDraftCommitRequest.
@@ -4339,21 +4341,24 @@ type WebProjectGitDraftCommitRequest struct {
 	ExpectedIndexHash string  `json:"expected_index_hash"`
 	Root              string  `json:"root"`
 	WorktreeId        *string `json:"worktree_id,omitempty"`
+	WorktreePath      *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitFetchRequest defines model for WebProjectGitFetchRequest.
 type WebProjectGitFetchRequest struct {
-	Remote     *string `json:"remote,omitempty"`
-	Root       string  `json:"root"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Remote       *string `json:"remote,omitempty"`
+	Root         string  `json:"root"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitPathSelection defines model for WebProjectGitPathSelection.
 type WebProjectGitPathSelection struct {
-	All        *bool     `json:"all,omitempty"`
-	Paths      *[]string `json:"paths,omitempty"`
-	Root       string    `json:"root"`
-	WorktreeId *string   `json:"worktree_id,omitempty"`
+	All          *bool     `json:"all,omitempty"`
+	Paths        *[]string `json:"paths,omitempty"`
+	Root         string    `json:"root"`
+	WorktreeId   *string   `json:"worktree_id,omitempty"`
+	WorktreePath *string   `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitPushRequest defines model for WebProjectGitPushRequest.
@@ -4365,6 +4370,7 @@ type WebProjectGitPushRequest struct {
 	Root                string  `json:"root"`
 	SetUpstream         *bool   `json:"set_upstream,omitempty"`
 	WorktreeId          *string `json:"worktree_id,omitempty"`
+	WorktreePath        *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGitRefs defines model for WebProjectGitRefs.
@@ -4386,6 +4392,7 @@ type WebProjectGitReviewPair struct {
 	SourceBranch string  `json:"source_branch"`
 	TargetBranch string  `json:"target_branch"`
 	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectGroup Project group catalog entry and its assigned projects.
@@ -4504,8 +4511,10 @@ type WebProjectTreeResponse struct {
 
 // WebProjectWorktrees defines model for WebProjectWorktrees.
 type WebProjectWorktrees struct {
-	MainCheckout WebWorktree   `json:"main_checkout"`
-	Worktrees    []WebWorktree `json:"worktrees"`
+	MainCheckout          WebWorktree                `json:"main_checkout"`
+	UnregisteredError     *string                    `json:"unregistered_error,omitempty"`
+	UnregisteredWorktrees *[]WebUnregisteredWorktree `json:"unregistered_worktrees,omitempty"`
+	Worktrees             []WebWorktree              `json:"worktrees"`
 }
 
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
@@ -4727,11 +4736,6 @@ type WebReviewError struct {
 	Code            WebReviewErrorCode `json:"code"`
 	Error           string             `json:"error"`
 	InitialGitError *string            `json:"initial_git_error,omitempty"`
-	RootBranch      *string            `json:"root_branch,omitempty"`
-	RootPath        *string            `json:"root_path,omitempty"`
-
-	// Workspaces Keep other checkouts navigable if the selected checkout failed.
-	Workspaces *[]WebReviewWorkspace `json:"workspaces,omitempty"`
 }
 
 // WebReviewErrorCode defines model for WebReviewError.Code.
@@ -4749,12 +4753,12 @@ type WebReviewProblemCode string
 // WebReviewWorkspace defines model for WebReviewWorkspace.
 type WebReviewWorkspace struct {
 	Branch       *string           `json:"branch,omitempty"`
+	IsMain       *bool             `json:"is_main,omitempty"`
 	PhysicalCwd  string            `json:"physical_cwd"`
 	Problem      *WebReviewProblem `json:"problem,omitempty"`
 	Root         *string           `json:"root,omitempty"`
-	SessionCount *int32            `json:"session_count,omitempty"`
-	SessionId    *string           `json:"session_id,omitempty"`
-	Shared       bool              `json:"shared"`
+	SessionIds   *[]string         `json:"session_ids,omitempty"`
+	WorktreePath *string           `json:"worktree_path,omitempty"`
 }
 
 // WebSelection defines model for WebSelection.
@@ -5267,6 +5271,14 @@ type WebTaskCard struct {
 	Task WebTask `json:"task"`
 }
 
+// WebTaskCheckouts defines model for WebTaskCheckouts.
+type WebTaskCheckouts struct {
+	InitialGitError *string              `json:"initial_git_error,omitempty"`
+	RootBranch      *string              `json:"root_branch,omitempty"`
+	RootPath        *string              `json:"root_path,omitempty"`
+	Workspaces      []WebReviewWorkspace `json:"workspaces"`
+}
+
 // WebTaskDeleteResult Exact roots permanently deleted by the completed request.
 type WebTaskDeleteResult struct {
 	DeletedIds     []string `json:"deleted_ids"`
@@ -5504,6 +5516,18 @@ type WebTerminalStatus string
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
 	Title       string `json:"title"`
+}
+
+// WebUnregisteredWorktree defines model for WebUnregisteredWorktree.
+type WebUnregisteredWorktree struct {
+	ActiveChatCount int32                 `json:"active_chat_count"`
+	Branch          *string               `json:"branch,omitempty"`
+	Detached        bool                  `json:"detached"`
+	Importable      bool                  `json:"importable"`
+	Path            string                `json:"path"`
+	ProjectKey      string                `json:"project_key"`
+	RunningCount    int32                 `json:"running_count"`
+	Status          *WebWorktreeGitStatus `json:"status,omitempty"`
 }
 
 // WebUpdateProjectGeneral Atomic update for a project's display name, group memberships, or both.
@@ -6066,9 +6090,10 @@ type DeleteProject409JSONResponseBody struct {
 
 // GetProjectChangesParams defines parameters for GetProjectChanges.
 type GetProjectChangesParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Base       *string `form:"base,omitempty" json:"base,omitempty"`
-	Commit     *string `form:"commit,omitempty" json:"commit,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Base         *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6076,19 +6101,21 @@ type GetProjectChangesParams struct {
 
 // GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
 type GetCheckoutStatusParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic    *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // GetProjectDiffParams defines parameters for GetProjectDiff.
 type GetProjectDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root       string           `form:"root" json:"root"`
-	Path       string           `form:"path" json:"path"`
-	WorktreeId *string          `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Layer      *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
-	Base       *string          `form:"base,omitempty" json:"base,omitempty"`
-	Commit     *string          `form:"commit,omitempty" json:"commit,omitempty"`
+	Root         string           `form:"root" json:"root"`
+	Path         string           `form:"path" json:"path"`
+	WorktreeId   *string          `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string          `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Layer        *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base         *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string          `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6155,11 +6182,12 @@ type GetProjectFileTreeParams struct {
 
 // ProjectGitReviewStatusParams defines parameters for ProjectGitReviewStatus.
 type ProjectGitReviewStatusParams struct {
-	Root       string  `form:"root" json:"root"`
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Remote     *string `form:"remote,omitempty" json:"remote,omitempty"`
-	Source     *string `form:"source,omitempty" json:"source,omitempty"`
-	Target     *string `form:"target,omitempty" json:"target,omitempty"`
+	Root         string  `form:"root" json:"root"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Remote       *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source       *string `form:"source,omitempty" json:"source,omitempty"`
+	Target       *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetWebProjectSettingsParams defines parameters for GetWebProjectSettings.
@@ -6174,7 +6202,8 @@ type ListWebProjectTerminalsParams struct {
 
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
 type GetProjectWorktreesParams struct {
-	IncludeStatus *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+	IncludeStatus       *bool `form:"include_status,omitempty" json:"include_status,omitempty"`
+	IncludeUnregistered *bool `form:"include_unregistered,omitempty" json:"include_unregistered,omitempty"`
 }
 
 // RemoveManagedWorktreeParams defines parameters for RemoveManagedWorktree.
@@ -6269,12 +6298,10 @@ type GetTaskParams struct {
 
 // GetChangesParams defines parameters for GetChanges.
 type GetChangesParams struct {
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Base      *string `form:"base,omitempty" json:"base,omitempty"`
-	Commit    *string `form:"commit,omitempty" json:"commit,omitempty"`
-
-	// SelectedOnly Return only the selected workspace instead of probing other task checkouts.
-	SelectedOnly *bool `form:"selected_only,omitempty" json:"selected_only,omitempty"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Base         *string `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6294,12 +6321,13 @@ type CompactTask409JSONResponseBody struct {
 // GetDiffParams defines parameters for GetDiff.
 type GetDiffParams struct {
 	// Root Expected root from Changes, not authority to select a checkout.
-	Root      string           `form:"root" json:"root"`
-	Path      string           `form:"path" json:"path"`
-	SessionId *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Layer     *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
-	Base      *string          `form:"base,omitempty" json:"base,omitempty"`
-	Commit    *string          `form:"commit,omitempty" json:"commit,omitempty"`
+	Root         string           `form:"root" json:"root"`
+	Path         string           `form:"path" json:"path"`
+	SessionId    *string          `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string          `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Layer        *WebGitDiffLayer `form:"layer,omitempty" json:"layer,omitempty"`
+	Base         *string          `form:"base,omitempty" json:"base,omitempty"`
+	Commit       *string          `form:"commit,omitempty" json:"commit,omitempty"`
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
@@ -6361,11 +6389,12 @@ type GetTaskFileTreeParams struct {
 
 // GitReviewStatusParams defines parameters for GitReviewStatus.
 type GitReviewStatusParams struct {
-	Root      string  `form:"root" json:"root"`
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	Remote    *string `form:"remote,omitempty" json:"remote,omitempty"`
-	Source    *string `form:"source,omitempty" json:"source,omitempty"`
-	Target    *string `form:"target,omitempty" json:"target,omitempty"`
+	Root         string  `form:"root" json:"root"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Remote       *string `form:"remote,omitempty" json:"remote,omitempty"`
+	Source       *string `form:"source,omitempty" json:"source,omitempty"`
+	Target       *string `form:"target,omitempty" json:"target,omitempty"`
 }
 
 // GetMentionsParams defines parameters for GetMentions.

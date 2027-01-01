@@ -9,8 +9,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 )
 
-// projectChanges reads one registered checkout without discovering task workspaces.
-func (s *Reviewer) projectChanges(
+// resolvedChanges reads one verified checkout without discovering task workspaces.
+func (s *Reviewer) resolvedChanges(
 	ctx context.Context,
 	target web.ReviewTarget,
 	base, commit mo.Option[string],
@@ -31,9 +31,6 @@ func (s *Reviewer) projectChanges(
 		Committed:       mo.None[gitops.CommittedChanges](),
 		RecentCommits:   mo.None[[]gitops.CommitSummary](),
 		SelectedCommit:  mo.None[gitops.CommitDetail](),
-		Workspaces:      []web.ReviewWorkspace{},
-		RootBranch:      status.Branch,
-		RootPath:        selected.Path,
 		InitialGitError: mo.None[string](),
 	}
 	s.readHistory(ctx, &result, selected.Path, selected.BaseRef, base, commit, nil)

@@ -130,11 +130,12 @@ func TestSaveDiffFileRoutesAndErrors(t *testing.T) {
 	// Act on task diff save and assert 200 returns content_hash and size.
 	reviewer.EXPECT().SaveDiffFile(gomock.Any(), SaveDiffFileCommand{
 		Target: ReviewTarget{
-			Kind:       TargetKindTask,
-			TaskID:     "orch-1",
-			SessionID:  mo.Some("sess-1"),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.None[string](),
+			Kind:         TargetKindTask,
+			TaskID:       "orch-1",
+			SessionID:    mo.Some("sess-1"),
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
 		},
 		ExpectedRoot: "/repo",
 		Path:         "a.go",
@@ -154,11 +155,12 @@ func TestSaveDiffFileRoutesAndErrors(t *testing.T) {
 	// Act on project diff save with worktree_id and assert 200 returns content_hash and size.
 	reviewer.EXPECT().SaveDiffFile(gomock.Any(), SaveDiffFileCommand{
 		Target: ReviewTarget{
-			Kind:       TargetKindProject,
-			TaskID:     "",
-			SessionID:  mo.None[string](),
-			ProjectKey: "proj-1",
-			WorktreeID: mo.Some("wt-1"),
+			WorktreePath: mo.None[string](),
+			Kind:         TargetKindProject,
+			TaskID:       "",
+			SessionID:    mo.None[string](),
+			ProjectKey:   "proj-1",
+			WorktreeID:   mo.Some("wt-1"),
 		},
 		ExpectedRoot: "/repo-wt",
 		Path:         "b.go",
@@ -400,11 +402,12 @@ func TestSaveBodyStrictValidation(t *testing.T) {
 	// Act and assert intentional empty save succeeds through HTTP on a diff route.
 	reviewer.EXPECT().SaveDiffFile(gomock.Any(), SaveDiffFileCommand{
 		Target: ReviewTarget{
-			Kind:       TargetKindTask,
-			TaskID:     "orch-1",
-			SessionID:  mo.None[string](),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
+			WorktreePath: mo.None[string](),
+			Kind:         TargetKindTask,
+			TaskID:       "orch-1",
+			SessionID:    mo.None[string](),
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
 		},
 		ExpectedRoot: "/repo",
 		Path:         "a.txt",

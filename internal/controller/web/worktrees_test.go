@@ -77,22 +77,24 @@ func TestWorktreeRoutes(t *testing.T) {
 	w := worktreeExample()
 	const base = "/api/v1/web/projects/p_demo/worktrees"
 	mock.EXPECT().ListAllWorktrees(ctx).Return([]WorktreeView{w}, nil)
-	mock.EXPECT().ListProjectWorktrees(ctx, "p_demo", true).Return(ProjectWorktrees{
-		Main:      WorktreeView{},
-		Worktrees: []WorktreeView{w},
+	mock.EXPECT().ListProjectWorktrees(ctx, "p_demo", true, true).Return(ProjectWorktrees{
+		Unregistered: []UnregisteredWorktreeView{
+			{
+				ProjectKey:      "p_demo",
+				Path:            "/external",
+				Branch:          mo.Some("fix"),
+				Importable:      true,
+				Detached:        false,
+				ActiveChatCount: 0,
+				RunningCount:    0,
+				GitStatus:       mo.None[workspace.WorktreeGitStatus](),
+			},
+		},
+		UnregisteredError: mo.None[string](),
+		Main:              WorktreeView{},
+		Worktrees:         []WorktreeView{w},
 	}, nil)
-	candidate := workspace.LinkedWorktreeEntry{
-		Path:     "/external",
-		Branch:   mo.Some("fix"),
-		HeadOID:  mo.None[string](),
-		Locked:   false,
-		Prunable: false,
-		Detached: false,
-		Bare:     false,
-		IsMain:   false,
-	}
-	mock.EXPECT().DiscoverExternalWorktrees(ctx, "p_demo").Return([]workspace.LinkedWorktreeEntry{candidate}, nil)
-	mock.EXPECT().ImportExternalWorktree(ctx, "p_demo", candidate.Path).Return(w, nil)
+	mock.EXPECT().ImportExternalWorktree(ctx, "p_demo", "/external").Return(w, nil)
 	mock.EXPECT().ForgetExternalWorktree(ctx, "p_demo", w.ID).Return(nil)
 	mock.EXPECT().RemoveManagedWorktree(ctx, RemoveRequest{
 		ProjectKey:              "p_demo",
@@ -116,12 +118,12 @@ func TestWorktreeRoutes(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/web/worktrees", "", 200, []string{`"branch":"after-rename"`, `"ownership":"managed"`}},
 		{
-			http.MethodGet, base + "?include_status=true", "", 200,
+			http.MethodGet, base + "?include_status=true&include_unregistered=true", "", 200,
 			[]string{
+				`"unregistered_worktrees":[`, `"path":"/external"`, `"importable":true`,
 				`"chat_count":3`, `"active_chat_count":2`, `"running_count":1`, `"ignored_present":true`, `"unpushed_count":0`,
 			},
 		},
-		{http.MethodGet, base + "/discover", "", 200, []string{`"path":"/external"`, `"branch":"fix"`}},
 		{http.MethodPost, base + "/import", `{"path":"/external"}`, 201, []string{`"id":"wt_demo"`, `"chat_count":3`}},
 		{http.MethodPost, base + "/wt_demo/forget", "", 200, []string{`"forgotten":true`}},
 		{
@@ -210,4 +212,34 @@ func TestWorktreeOperationRoutes(t *testing.T) {
 	got = workspaceHTTP(t, svc, http.MethodGet, "/api/v1/web/worktree-operations/expired/output", "")
 	require.Equal(t, 404, got.Code)
 	require.Contains(t, got.Body.String(), `"code":"operation_not_found"`)
+}
+
+// TestLiveCheckoutStatus classifies project selector errors and verified path failures on the wire.
+func TestLiveCheckoutStatus(t *testing.T) {
+	t.Parallel()
+	// Arrange a project status route with no registered ID.
+	projects := NewMockProjectUsecase(gomock.NewController(t))
+	svc := New(nil, nil, nil, nil, nil, nil, projects, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	const url = "/api/v1/web/projects/p_demo/checkout-status?worktree_path=/tree"
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{workspace.ErrWorkingDirectoryProtected, 403, "protected_path"},
+		{workspace.ErrMissingWorkingDirectory, 422, "missing_directory"},
+		{workspace.ErrStaleCheckout, 409, "stale_checkout"},
+	} {
+		projects.EXPECT().
+			CheckoutStatus(gomock.Any(), "p_demo", mo.None[string](), mo.Some("/tree")).
+			Return(WorktreeView{}, tc.err)
+		// Act and assert errors retain the path-specific recovery code.
+		response := workspaceHTTP(t, svc, http.MethodGet, url, "")
+		require.Equal(t, tc.status, response.Code)
+		require.Contains(t, response.Body.String(), tc.code)
+	}
+	// Act and assert a conflicting selector is rejected before use-case dispatch.
+	response := workspaceHTTP(t, svc, http.MethodGet, url+"&worktree_id=id", "")
+	require.Equal(t, 400, response.Code)
+	require.Contains(t, response.Body.String(), "invalid_request")
 }

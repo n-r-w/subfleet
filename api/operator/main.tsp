@@ -760,6 +760,8 @@ model WebWorktreeChoice {
 }
 
 model WebProjectWorktrees {
+  unregistered_worktrees?: WebUnregisteredWorktree[];
+  unregistered_error?: string;
   main_checkout: WebWorktree;
   worktrees: WebWorktree[];
 }
@@ -799,9 +801,15 @@ model WebWorktreeProvisionOperation {
   output_preview?: string;
 }
 
-model WebExternalWorktreeCandidate {
+model WebUnregisteredWorktree {
+  project_key: string;
   path: string;
-  branch: string;
+  branch?: string;
+  detached: boolean;
+  importable: boolean;
+  active_chat_count: int32;
+  running_count: int32;
+  status?: WebWorktreeGitStatus;
 }
 
 model WebWorktreeForgetResult {
@@ -850,7 +858,6 @@ model WebProjectSetupScript {
 }
 model WebGitFetch { remote?: string; }
 model WebGitFetchByPath extends WebProjectPath { remote?: string; }
-model WebExternalWorktreeCandidates { candidates: WebExternalWorktreeCandidate[]; }
 
 alias WebWorkspaceBadRequest = { @statusCode status: 400; @body detail: WebWorkspaceError; };
 alias WebWorkspaceForbidden = { @statusCode status: 403; @body detail: WebWorkspaceError; };
@@ -970,7 +977,11 @@ op listAllWorktrees(): WebWorktreeChoice[]
 @route("/api/v1/web/projects/{projectKey}/worktrees")
 @operationId("GetProjectWorktrees")
 @tag("web")
-op getProjectWorktrees(@path projectKey: string, @query include_status?: boolean): WebProjectWorktrees
+op getProjectWorktrees(
+  @path projectKey: string,
+  @query include_status?: boolean,
+  @query include_unregistered?: boolean = false,
+): WebProjectWorktrees
   | WebWorkspaceNotFound
   | WebWorkspaceConflict
   | WebWorkspaceInternal;
@@ -979,12 +990,19 @@ op getProjectWorktrees(@path projectKey: string, @query include_status?: boolean
 @route("/api/v1/web/projects/{projectKey}/checkout-status")
 @operationId("GetCheckoutStatus")
 @tag("web")
-@doc("Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.")
+@doc("Read one checkout's current availability and Git status, without rebuilding the checkout roster.")
 op getCheckoutStatus(
   @path projectKey: string,
+  @query worktree_path?: string,
   @query worktree_id?: string,
   @query automatic?: boolean = false,
-): WebWorktree | WebWorkspaceBadRequest | WebWorkspaceNotFound | WebWorkspaceConflict | WebWorkspaceInternal;
+): WebWorktree
+  | WebWorkspaceBadRequest
+  | WebWorkspaceForbidden
+  | WebWorkspaceNotFound
+  | WebWorkspaceConflict
+  | WebWorkspaceUnprocessable
+  | WebWorkspaceInternal;
 
 @post
 @route("/api/v1/web/worktrees")
@@ -1026,15 +1044,6 @@ op getWorktreeOperationOutput(@path operationId: string): {
 @tag("web")
 op cancelWorktreeOperation(@path operationId: string): WebWorktreeProvisionOperation
   | WebWorkspaceNotFound
-  | WebWorkspaceInternal;
-
-@get
-@route("/api/v1/web/projects/{projectKey}/worktrees/discover")
-@operationId("DiscoverExternalWorktrees")
-@tag("web")
-op discoverExternalWorktrees(@path projectKey: string): WebExternalWorktreeCandidates
-  | WebWorkspaceNotFound
-  | WebWorkspaceUnprocessable
   | WebWorkspaceInternal;
 
 @post
@@ -2890,20 +2899,23 @@ model WebReviewProblem {
 }
 
 model WebReviewWorkspace {
-  session_id?: string;
+  session_ids?: string[];
+  worktree_path?: string;
   physical_cwd: string;
   root?: string;
   branch?: string;
-  session_count?: int32;
-  shared: boolean;
+  is_main?: boolean;
   problem?: WebReviewProblem;
 }
 
-model WebReviewError extends WebReviewProblem {
+model WebTaskCheckouts {
   root_branch?: string;
   root_path?: string;
-  /** Keep other checkouts navigable if the selected checkout failed. */
-  workspaces?: WebReviewWorkspace[];
+  initial_git_error?: string;
+  workspaces: WebReviewWorkspace[];
+}
+
+model WebReviewError extends WebReviewProblem {
   initial_git_error?: string;
 }
 
@@ -2930,14 +2942,11 @@ model WebChanges {
   /** OS username of the daemon, when known. */
   host_user?: string;
   root: string;
-  root_branch?: string;
-  root_path?: string;
   branch?: string;
   unborn: boolean;
   /** Some changes were excluded by host policy. Empty files need not mean clean. */
   restricted: boolean;
   files: WebChange[];
-  workspaces: WebReviewWorkspace[];
   initial_git_error?: string;
   project_key?: string;
   git_state?: WebGitCheckoutState;
@@ -3005,6 +3014,7 @@ model WebDiff {
 
 /** Request body for conditional atomic working-tree file save from DiffView. */
 model WebDiffFileSaveRequest {
+  worktree_path?: string;
   /** Expected checkout root from Changes, verified against the live checkout. */
   root: string;
   /** Checkout-relative slash path of an existing regular file to replace. */
@@ -3070,19 +3080,24 @@ op requestPromptSuggestion(@path id: string): WebPromptSuggestionResponse;
 op getMentions(@path id: string, @query session_id?: string, @query q?: string): WebMentions | WebReviewFailure;
 
 @get
+@route("/api/v1/web/tasks/{id}/checkouts")
+@operationId("GetTaskCheckouts")
+@tag("web")
+op getTaskCheckouts(@path id: string): WebTaskCheckouts | WebReviewFailure;
+
+@get
 @route("/api/v1/web/tasks/{id}/changes")
 @operationId("GetChanges")
 @tag("web")
 op getChanges(
   @path id: string,
   @query session_id?: string,
+  @query worktree_path?: string,
   @query base?: string,
   @query commit?: string,
-  /** Return only the selected workspace instead of probing other task checkouts. */
-  @query selected_only?: boolean = false,
   /** Apply the background Git read budget. */
   @query automatic?: boolean = false,
-): WebChanges | WebReviewFailure;
+): WebChanges | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
 
 @get
 @route("/api/v1/web/projects/{projectKey}/changes")
@@ -3091,6 +3106,7 @@ op getChanges(
 op getProjectChanges(
   @path projectKey: string,
   @query worktree_id?: string,
+  @query worktree_path?: string,
   @query base?: string,
   @query commit?: string,
   /** Apply the background Git read budget. */
@@ -3107,6 +3123,7 @@ op getDiff(
   @query root: string,
   @query path: string,
   @query session_id?: string,
+  @query worktree_path?: string,
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
@@ -3134,6 +3151,7 @@ op getProjectDiff(
   @query root: string,
   @query path: string,
   @query worktree_id?: string,
+  @query worktree_path?: string,
   @query layer?: WebGitDiffLayer,
   @query base?: string,
   @query commit?: string,
@@ -3260,12 +3278,14 @@ alias WebGitFailure =
   { @statusCode status: 503; @body detail: WebGitError; };
 
 model WebGitCheckoutTarget {
+  worktree_path?: string;
   session_id?: string;
   root: string;
 }
 
-/** Project Git commands use the registered checkout selector and the observed root as a precondition. */
+/** Project Git commands use the checkout selector and the observed root as a precondition. */
 model WebProjectGitCheckoutTarget {
+  worktree_path?: string;
   worktree_id?: string;
   root: string;
 }
@@ -3677,6 +3697,7 @@ op gitReviewStatus(
   @path id: string,
   @query root: string,
   @query session_id?: string,
+  @query worktree_path?: string,
   @query remote?: string,
   @query source?: string,
   @query target?: string,
@@ -3690,6 +3711,7 @@ op projectGitReviewStatus(
   @path projectKey: string,
   @query root: string,
   @query worktree_id?: string,
+  @query worktree_path?: string,
   @query remote?: string,
   @query source?: string,
   @query target?: string,

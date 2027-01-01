@@ -73,10 +73,9 @@ func fixtureRepository(t *testing.T) string {
 func newWorkspace(t *testing.T) (*ws.Service, *store.Service, *live.Service) {
 	t.Helper()
 	return newWorkspaceWithOptions(t, ws.Options{
-		StorageRoot:          canonicalTemp(t),
-		AgentScratchPatterns: []string{"/agent-scratch/"},
-		Now:                  nil,
-		OperationTTL:         0,
+		StorageRoot:  canonicalTemp(t),
+		Now:          nil,
+		OperationTTL: 0,
 	}, canonicalTemp(t))
 }
 
@@ -93,7 +92,8 @@ func newWorkspaceWithOptions(
 	signals := live.New()
 	files := hostfile.New()
 	git, dirs := gitworktree.New(files, 0), projectdir.New(files)
-	terminals := terminal.New(checkout.New(repo, dirs, git, nil, nil), inspection.New(db.Reader), ptyterm.New())
+	checkouts := checkout.New(repo, dirs, git, nil, projectdir.NewReview(files, ""), []string{"/agent-scratch/"})
+	terminals := terminal.New(checkouts, inspection.New(db.Reader), ptyterm.New())
 	svc := ws.New(
 		options,
 		repo,
@@ -102,7 +102,7 @@ func newWorkspaceWithOptions(
 		operationoutput.New(output),
 		&catalog.Service{},
 		nil,
-		signals, nil, terminals,
+		signals, nil, terminals, checkouts,
 	)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
@@ -205,9 +205,9 @@ func TestProvisionAndRemove(t *testing.T) {
 	// Act on the lightweight and full status views before checkout teardown.
 	projects, err := s.ListProjects(ctx)
 	require.NoError(t, err)
-	full, err := s.ListProjectWorktrees(ctx, p.Key, true)
+	full, err := s.ListProjectWorktrees(ctx, p.Key, true, false)
 	require.NoError(t, err)
-	light, err := s.ListProjectWorktrees(ctx, p.Key, false)
+	light, err := s.ListProjectWorktrees(ctx, p.Key, false, false)
 	// Assert both report the same checkout, with Git status only in the full view.
 	require.NoError(t, err)
 	require.True(t, full.Main.GitStatus.IsSome())
@@ -296,12 +296,43 @@ func TestForgetAndReimport(t *testing.T) {
 	path := filepath.Join(canonicalTemp(t), "external")
 	runGit(t, root, "worktree", "add", "-qb", "external", path)
 
-	// Act by discovering, importing and forgetting it.
-	choices, err := s.DiscoverExternalWorktrees(ctx, p.Key)
+	detached := filepath.Join(canonicalTemp(t), "detached")
+	runGit(t, root, "worktree", "add", "--detach", detached)
+	runGit(t, root, "worktree", "lock", detached)
+	scratch := filepath.Join(canonicalTemp(t), "agent-scratch", "hidden")
+	runGit(t, root, "worktree", "add", "-qb", "hidden", scratch)
+	// Act on inspection-only and foreign paths; none can be imported.
+	for _, candidate := range []string{root, scratch, detached, fixtureRepository(t)} {
+		_, importErr := s.ImportExternalWorktree(ctx, p.Key, candidate)
+		require.ErrorIs(t, importErr, workspace.ErrImportNotEligible)
+	}
+	// Act on the named and detached inventory.
+	choices, err := s.ListProjectWorktrees(ctx, p.Key, true, true)
 	require.NoError(t, err)
-	require.Len(t, choices, 1)
-	tree, err := s.ImportExternalWorktree(ctx, p.Key, path)
+	require.Len(t, choices.Unregistered, 2)
+	require.Equal(t, detached, choices.Unregistered[1].Path)
+	require.False(t, choices.Unregistered[1].Importable)
+	require.True(t, choices.Unregistered[1].GitStatus.MustGet().Locked)
+	require.True(t, choices.Unregistered[0].Importable)
+	require.True(t, choices.Unregistered[0].GitStatus.IsSome())
+	// Act on the unregistered status and assert the live checkout identity.
+	status, err := s.CheckoutStatus(ctx, p.Key, mo.None[string](), mo.Some(path))
 	require.NoError(t, err)
+	require.Equal(t, path, status.Path)
+	require.True(t, status.GitStatus.IsSome())
+	// Act on the import and forget cycle.
+	alias := filepath.Join(canonicalTemp(t), "alias")
+	require.NoError(t, os.Symlink(path, alias))
+	_, err = s.CheckoutStatus(ctx, p.Key, mo.None[string](), mo.Some(alias))
+	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
+	tree, err := s.ImportExternalWorktree(ctx, p.Key, alias)
+	require.NoError(t, err)
+	require.Equal(t, path, tree.Path)
+	// Assert registered paths move out of unregistered navigation.
+	registered, err := s.ListProjectWorktrees(ctx, p.Key, false, true)
+	require.NoError(t, err)
+	require.Len(t, registered.Unregistered, 1)
+	require.Equal(t, detached, registered.Unregistered[0].Path)
 	require.NoError(t, s.ForgetExternalWorktree(ctx, p.Key, tree.ID))
 	// Assert no disk or Git mutation occurred, and the old registry identity is gone.
 	require.FileExists(t, filepath.Join(path, ".git"))

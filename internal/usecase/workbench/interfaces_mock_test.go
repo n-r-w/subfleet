@@ -607,6 +607,21 @@ func (m *MockWorkspaceCheckouts) EXPECT() *MockWorkspaceCheckoutsMockRecorder {
 	return m.recorder
 }
 
+// CheckoutGuarded mocks base method.
+func (m *MockWorkspaceCheckouts) CheckoutGuarded(arg0 context.Context, arg1 string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckoutGuarded", arg0, arg1)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CheckoutGuarded indicates an expected call of CheckoutGuarded.
+func (mr *MockWorkspaceCheckoutsMockRecorder) CheckoutGuarded(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckoutGuarded", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).CheckoutGuarded), arg0, arg1)
+}
+
 // InspectReviewCheckout mocks base method.
 func (m *MockWorkspaceCheckouts) InspectReviewCheckout(ctx context.Context, root string) (workspace.CheckoutInfo, error) {
 	m.ctrl.T.Helper()
@@ -620,6 +635,21 @@ func (m *MockWorkspaceCheckouts) InspectReviewCheckout(ctx context.Context, root
 func (mr *MockWorkspaceCheckoutsMockRecorder) InspectReviewCheckout(ctx, root any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectReviewCheckout", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).InspectReviewCheckout), ctx, root)
+}
+
+// ListTaskLiveWorktrees mocks base method.
+func (m *MockWorkspaceCheckouts) ListTaskLiveWorktrees(arg0 context.Context, arg1 TaskRepoAnchor) ([]LiveWorktree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTaskLiveWorktrees", arg0, arg1)
+	ret0, _ := ret[0].([]LiveWorktree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTaskLiveWorktrees indicates an expected call of ListTaskLiveWorktrees.
+func (mr *MockWorkspaceCheckoutsMockRecorder) ListTaskLiveWorktrees(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskLiveWorktrees", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ListTaskLiveWorktrees), arg0, arg1)
 }
 
 // ResolveCheckoutBinding mocks base method.
@@ -651,6 +681,21 @@ func (m *MockWorkspaceCheckouts) ResolveReviewRoot(ctx context.Context, selectio
 func (mr *MockWorkspaceCheckoutsMockRecorder) ResolveReviewRoot(ctx, selection, expected any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveReviewRoot", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ResolveReviewRoot), ctx, selection, expected)
+}
+
+// ResolveTaskAnchor mocks base method.
+func (m *MockWorkspaceCheckouts) ResolveTaskAnchor(arg0 context.Context, arg1 []ReviewOrigin) (TaskRepoAnchor, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveTaskAnchor", arg0, arg1)
+	ret0, _ := ret[0].(TaskRepoAnchor)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveTaskAnchor indicates an expected call of ResolveTaskAnchor.
+func (mr *MockWorkspaceCheckoutsMockRecorder) ResolveTaskAnchor(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskAnchor", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ResolveTaskAnchor), arg0, arg1)
 }
 
 // ReviewWorktree mocks base method.

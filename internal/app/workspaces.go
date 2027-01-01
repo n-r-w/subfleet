@@ -47,8 +47,8 @@ func workspaceOutputDir(stateDir string) string {
 	return filepath.Join(stateDir, tempDirectory, operationDirectory)
 }
 
-// workspaceOptions binds managed checkout storage and the known external-agent scratch exclusions.
-func workspaceOptions(storageRoot string) workspaceuc.Options {
+// agentScratchPatterns identifies temporary agent checkouts.
+func agentScratchPatterns() []string {
 	const (
 		claudeScratch   = "/.claude/worktrees/"
 		codexScratch    = "/.codex/worktrees/"
@@ -56,10 +56,14 @@ func workspaceOptions(storageRoot string) workspaceuc.Options {
 		opencodeScratch = "/.opencode/worktrees/"
 		geminiScratch   = "/.gemini/worktrees/"
 	)
+	return []string{claudeScratch, codexScratch, cursorScratch, opencodeScratch, geminiScratch}
+}
+
+// workspaceOptions binds managed checkout storage.
+func workspaceOptions(storageRoot string) workspaceuc.Options {
 	return workspaceuc.Options{
-		StorageRoot:          storageRoot,
-		AgentScratchPatterns: []string{claudeScratch, codexScratch, cursorScratch, opencodeScratch, geminiScratch},
-		Now:                  nil,
-		OperationTTL:         0,
+		StorageRoot:  storageRoot,
+		Now:          nil,
+		OperationTTL: 0,
 	}
 }

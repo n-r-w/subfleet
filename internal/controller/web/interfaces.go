@@ -106,13 +106,12 @@ type ProjectUsecase interface {
 	FetchProjectRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
 	FetchPathRefs(context.Context, string, mo.Option[string]) (ProjectRefs, error)
 	ListAllWorktrees(context.Context) ([]WorktreeView, error)
-	ListProjectWorktrees(context.Context, string, bool) (ProjectWorktrees, error)
+	ListProjectWorktrees(context.Context, string, bool, bool) (ProjectWorktrees, error)
 	StartProject(context.Context, CreateProjectRequest) (ProvisionOperation, error)
 	StartProvision(context.Context, ProvisionRequest) (ProvisionOperation, error)
 	GetOperation(context.Context, string) (ProvisionOperation, error)
 	OpenOperationOutput(string) (io.ReadCloser, error)
 	CancelOperation(context.Context, string) (ProvisionOperation, error)
-	DiscoverExternalWorktrees(context.Context, string) ([]workspace.LinkedWorktreeEntry, error)
 	ImportExternalWorktree(context.Context, string, string) (WorktreeView, error)
 	ForgetExternalWorktree(context.Context, string, string) error
 	RemoveManagedWorktree(context.Context, RemoveRequest) (RemoveResult, error)
@@ -252,8 +251,22 @@ type WorktreeView struct {
 	RunningCount int
 }
 
+// UnregisteredWorktreeView describes a live checkout without a registry row.
+type UnregisteredWorktreeView struct {
+	ProjectKey      string                                 // Registered repository.
+	Path            string                                 // Canonical live path.
+	Branch          mo.Option[string]                      // Absent when detached.
+	Detached        bool                                   // HEAD is not on a local branch.
+	Importable      bool                                   // Eligible for explicit registration.
+	ActiveChatCount int                                    // Unarchived root chats.
+	RunningCount    int                                    // Active work among those chats.
+	GitStatus       mo.Option[workspace.WorktreeGitStatus] // Optional display-only status.
+}
+
 // ProjectWorktrees returns the pinned main checkout and registered linked checkouts.
 type ProjectWorktrees struct {
+	Unregistered      []UnregisteredWorktreeView // Live siblings outside the registry.
+	UnregisteredError mo.Option[string]          // Discovery failure independent of registry reads.
 	// Main is the project's canonical main checkout.
 	Main WorktreeView
 	// Worktrees lists live and cleanup-failed registry rows.

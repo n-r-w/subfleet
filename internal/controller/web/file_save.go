@@ -33,7 +33,6 @@ const (
 	errInvalidDiffFileSaveBody  = "root, path, and expected_hash must not be empty"
 	errUnexpectedWorktreeParam  = "worktree_id is not allowed for task diff saves"
 	errUnexpectedSessionParam   = "session_id is not allowed for project diff saves"
-	errBlankSessionParam        = "session_id must not be blank"
 	fileConflictErrorCodeString = "conflict"
 )
 
@@ -202,11 +201,12 @@ func parseTaskDiffSaveRequest(taskID string, body *webapi.WebDiffFileSaveRequest
 	if body.WorktreeId != nil {
 		return SaveDiffFileCommand{}, errors.New(errUnexpectedWorktreeParam)
 	}
-	if body.SessionId != nil && strings.TrimSpace(*body.SessionId) == "" {
-		return SaveDiffFileCommand{}, errors.New(errBlankSessionParam)
+	target, err := taskReviewTarget(taskID, body.SessionId, body.WorktreePath)
+	if err != nil {
+		return SaveDiffFileCommand{}, err
 	}
 	return SaveDiffFileCommand{
-		Target:       reviewTarget(taskID, body.SessionId),
+		Target:       target,
 		ExpectedRoot: body.Root,
 		Path:         body.Path,
 		Content:      body.Content,
@@ -222,7 +222,7 @@ func parseProjectDiffSaveRequest(projectKey string, body *webapi.WebDiffFileSave
 	if body.SessionId != nil {
 		return SaveDiffFileCommand{}, errors.New(errUnexpectedSessionParam)
 	}
-	target, err := projectReviewTarget(projectKey, body.WorktreeId)
+	target, err := projectReviewTarget(projectKey, body.WorktreeId, body.WorktreePath)
 	if err != nil {
 		return SaveDiffFileCommand{}, err
 	}

@@ -13,7 +13,7 @@ import (
 func (s *Service) ListWebProjectTerminals(
 	ctx context.Context, req webapi.ListWebProjectTerminalsRequestObject,
 ) (webapi.ListWebProjectTerminalsResponseObject, error) {
-	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId)
+	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, nil)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.ListWebProjectTerminals400JSONResponse{Error: err.Error()}, nil
@@ -37,7 +37,7 @@ func (s *Service) CreateWebProjectTerminal(
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebProjectTerminal422JSONResponse(detail), nil
 	}
-	target, err := projectReviewTarget(req.ProjectKey, req.Body.WorktreeId)
+	target, err := projectReviewTarget(req.ProjectKey, req.Body.WorktreeId, nil)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.CreateWebProjectTerminal400JSONResponse{Error: err.Error()}, nil

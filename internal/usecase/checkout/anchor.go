@@ -1,0 +1,92 @@
+package checkout
+
+import (
+	"context"
+	"errors"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+// resolveProjectAnchor pins inventory to the registered main checkout and its effective Git root.
+func (s *Service) resolveProjectAnchor(ctx context.Context, key string) (workbench.TaskRepoAnchor, error) {
+	p, err := s.resolveProjectCheckout(ctx, key, mo.None[string]())
+	if err != nil {
+		return workbench.TaskRepoAnchor{}, err
+	}
+	if p.GitCommonDir.IsNone() {
+		return workbench.TaskRepoAnchor{}, workspace.ErrNotGitProject
+	}
+	if topErr := s.checkTopLevel(ctx, p.PhysicalCWD); topErr != nil {
+		return workbench.TaskRepoAnchor{}, topErr
+	}
+	return workbench.TaskRepoAnchor{
+		Root:         p.PhysicalCWD,
+		GitCommonDir: p.GitCommonDir.OrEmpty(),
+		AllowMain:    false,
+	}, nil
+}
+
+// originAnchor admits nested launch directories but never follows a redirect to another tree.
+func (s *Service) originAnchor(ctx context.Context, cwd string) (workbench.TaskRepoAnchor, error) {
+	root, err := s.roots.Worktree(ctx, cwd)
+	if err != nil {
+		return workbench.TaskRepoAnchor{}, err
+	}
+	if !workspace.ContainsPath(root, cwd) {
+		return workbench.TaskRepoAnchor{}, review.ErrStale
+	}
+	info, err := s.InspectReviewCheckout(ctx, root)
+	if err != nil {
+		return workbench.TaskRepoAnchor{}, err
+	}
+	return workbench.TaskRepoAnchor{
+		Root:         root,
+		GitCommonDir: info.GitCommonDir.OrEmpty(),
+		AllowMain:    info.IsLinked,
+	}, nil
+}
+
+// ResolveTaskAnchor selects a repository from one ordered task snapshot.
+func (s *Service) ResolveTaskAnchor(
+	ctx context.Context,
+	origins []workbench.ReviewOrigin,
+) (workbench.TaskRepoAnchor, error) {
+	if len(origins) == 0 {
+		return workbench.TaskRepoAnchor{}, review.ErrUnknownTask
+	}
+	launch := origins[0]
+	anchor, err := s.originAnchor(ctx, launch.PhysicalCWD)
+	if !errors.Is(err, review.ErrMissingDirectory) || launch.GitCommonDir.IsNone() {
+		return anchor, err
+	}
+
+	// Only a missing launch directory permits fallback to the recorded repository.
+	common := launch.GitCommonDir.OrEmpty()
+	project, projectErr := s.resolveProjectAnchor(ctx, projectid.Key(common, launch.PhysicalCWD))
+	if projectErr == nil && project.GitCommonDir == common {
+		project.AllowMain = project.Root != launch.PhysicalCWD
+		return project, nil
+	}
+	if ctx.Err() != nil {
+		return workbench.TaskRepoAnchor{}, ctx.Err()
+	}
+	for _, member := range origins[1:] {
+		candidate, memberErr := s.originAnchor(ctx, member.PhysicalCWD)
+		if errors.Is(memberErr, review.ErrStale) {
+			return workbench.TaskRepoAnchor{}, memberErr
+		}
+		if ctx.Err() != nil {
+			return workbench.TaskRepoAnchor{}, ctx.Err()
+		}
+		if memberErr == nil && candidate.GitCommonDir == common {
+			candidate.AllowMain = candidate.AllowMain || candidate.Root != launch.PhysicalCWD
+			return candidate, nil
+		}
+	}
+	return workbench.TaskRepoAnchor{}, err
+}

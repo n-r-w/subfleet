@@ -15,17 +15,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.
-func reviewTarget(id string, session *string) ReviewTarget {
-	return ReviewTarget{
-		Kind:       TargetKindTask,
-		TaskID:     id,
-		SessionID:  mo.PointerToOption(session),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-	}
-}
-
 // GetMentions returns structured path suggestions and their reference base.
 func (s *Service) GetMentions(
 	ctx context.Context,
@@ -65,34 +54,78 @@ func (s *Service) GetMentions(
 	}
 }
 
-// GetChanges keeps other workspaces available when the selected checkout fails.
+// GetTaskCheckouts returns task navigation independently of comparison reads.
+func (s *Service) GetTaskCheckouts(
+	ctx context.Context,
+	req webapi.GetTaskCheckoutsRequestObject,
+) (webapi.GetTaskCheckoutsResponseObject, error) {
+	v, err := s.reviewer.Checkouts(ctx, req.Id)
+	if err == nil {
+		return webapi.GetTaskCheckouts200JSONResponse{
+			RootPath:        optionalStringPtr(v.RootPath),
+			RootBranch:      v.RootBranch.ToPointer(),
+			InitialGitError: v.InitialGitError.ToPointer(),
+			Workspaces:      mapReviewWorkspaces(v.Workspaces),
+		}, nil
+	}
+	detail, status := reviewError(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.GetTaskCheckouts404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.GetTaskCheckouts403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetTaskCheckouts409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetTaskCheckouts422JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.GetTaskCheckouts503JSONResponse(detail), nil
+	default:
+		return webapi.GetTaskCheckouts500JSONResponse(detail), nil
+	}
+}
+
+// GetChanges reads one selected checkout.
 func (s *Service) GetChanges(
 	ctx context.Context,
 	req webapi.GetChangesRequestObject,
 ) (webapi.GetChangesResponseObject, error) {
-	target := reviewTarget(req.Id, req.Params.SessionId)
-	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), automaticTarget(target, MonitorGit),
-		automaticTaskChanges, req, func(job context.Context) (Changes, error) {
-			return s.reviewer.Changes(job, target, mo.PointerToOption(req.Params.Base),
-				mo.PointerToOption(req.Params.Commit), lo.FromPtr(req.Params.SelectedOnly))
-		})
+	target, err := taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetChanges400JSONResponse{Error: err.Error()}, nil
+	}
+	v, err := s.readChanges(
+		ctx,
+		target,
+		req.Params.Automatic,
+		req.Params.Base,
+		req.Params.Commit,
+		automaticTaskChanges,
+		req,
+	)
 	if err == nil {
 		return webapi.GetChanges200JSONResponse(mapChanges(v)), nil
 	}
+	return taskChangesFailure(v, err), nil
+}
+
+// taskChangesFailure maps comparison errors to the generated task response variants.
+func taskChangesFailure(v Changes, err error) webapi.GetChangesResponseObject {
 	detail, status := changesError(v, err)
 	switch status {
 	case http.StatusNotFound:
-		return webapi.GetChanges404JSONResponse(detail), nil
+		return webapi.GetChanges404JSONResponse(detail)
 	case http.StatusForbidden:
-		return webapi.GetChanges403JSONResponse(detail), nil
+		return webapi.GetChanges403JSONResponse(detail)
 	case http.StatusConflict:
-		return webapi.GetChanges409JSONResponse(detail), nil
+		return webapi.GetChanges409JSONResponse(detail)
 	case http.StatusUnprocessableEntity:
-		return webapi.GetChanges422JSONResponse(detail), nil
+		return webapi.GetChanges422JSONResponse(detail)
 	case http.StatusServiceUnavailable:
-		return webapi.GetChanges503JSONResponse(detail), nil
+		return webapi.GetChanges503JSONResponse(detail)
 	default:
-		return webapi.GetChanges500JSONResponse(detail), nil
+		return webapi.GetChanges500JSONResponse(detail)
 	}
 }
 
@@ -110,12 +143,12 @@ func mapReviewWorkspaces(input []ReviewWorkspace) []webapi.WebReviewWorkspace {
 			}
 		}
 		workspaces[i] = webapi.WebReviewWorkspace{
-			SessionId:    w.SessionID.ToPointer(),
+			SessionIds:   mo.TupleToOption(w.SessionIDs, len(w.SessionIDs) > 0).ToPointer(),
+			WorktreePath: w.WorktreePath.ToPointer(),
+			IsMain:       w.IsMain.ToPointer(),
 			PhysicalCwd:  w.PhysicalCWD,
 			Root:         w.Root.ToPointer(),
 			Branch:       w.Branch.ToPointer(),
-			SessionCount: mo.TupleToOption(apiCount(w.SessionCount), w.SessionCount > 0).ToPointer(),
-			Shared:       w.Shared,
 			Problem:      problem,
 		}
 	}
@@ -143,13 +176,10 @@ func mapChanges(v Changes) webapi.WebChanges {
 	return webapi.WebChanges{
 		HostUser:        v.HostUser.ToPointer(),
 		Root:            v.Root,
-		RootBranch:      v.RootBranch.ToPointer(),
-		RootPath:        optionalStringPtr(v.RootPath),
 		Branch:          v.Branch.ToPointer(),
 		Unborn:          v.Unborn,
 		Restricted:      v.Restricted,
 		Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
-		Workspaces:      mapReviewWorkspaces(v.Workspaces),
 		InitialGitError: v.InitialGitError.ToPointer(),
 		ProjectKey:      v.ProjectKey.ToPointer(),
 		GitState:        state,
@@ -159,21 +189,23 @@ func mapChanges(v Changes) webapi.WebChanges {
 	}
 }
 
-// changesError retains any checkout navigation or root diagnostics from a partial response.
+// changesError retains root diagnostics from a partial response.
 func changesError(v Changes, err error) (detail webapi.WebReviewError, status int) {
 	detail, status = reviewError(err)
-	if len(v.Workspaces) != 0 {
-		detail.Workspaces = new(mapReviewWorkspaces(v.Workspaces))
-	}
+
 	detail.InitialGitError = v.InitialGitError.ToPointer()
-	detail.RootBranch, detail.RootPath = v.RootBranch.ToPointer(), optionalStringPtr(v.RootPath)
+
 	return detail, status
 }
 
 // GetDiff rechecks membership and the checkout before serving either patch.
 func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) (webapi.GetDiffResponseObject, error) {
 	p := req.Params
-	target := reviewTarget(req.Id, p.SessionId)
+	target, err := taskReviewTarget(req.Id, p.SessionId, p.WorktreePath)
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetDiff400JSONResponse{Error: err.Error()}, nil
+	}
 	diff, err := readGitProjection(ctx, s, lo.FromPtr(p.Automatic), automaticTarget(target, MonitorGit),
 		automaticTaskDiff, req, func(job context.Context) (ReviewDiff, error) {
 			return s.reviewer.Diff(job, target, p.Root, p.Path, gitops.DiffLayer(lo.FromPtr(p.Layer)),
@@ -273,10 +305,7 @@ func reviewError(err error) (detail webapi.WebReviewError, status int) {
 	return webapi.WebReviewError{
 		Code:            code,
 		Error:           checkoutDiagnostic(err),
-		Workspaces:      nil,
 		InitialGitError: nil,
-		RootBranch:      nil,
-		RootPath:        nil,
 	}, status
 }
 
@@ -306,4 +335,26 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 	default:
 		return webapi.WebReviewErrorCodeReadError, http.StatusInternalServerError
 	}
+}
+
+// readChanges applies the automatic read budget to a single selected comparison.
+func (s *Service) readChanges(
+	ctx context.Context,
+	target ReviewTarget,
+	automatic *bool,
+	base, commit *string,
+	operation string,
+	request any,
+) (Changes, error) {
+	return readGitProjection(
+		ctx,
+		s,
+		lo.FromPtr(automatic),
+		automaticTarget(target, MonitorGit),
+		operation,
+		request,
+		func(job context.Context) (Changes, error) {
+			return s.reviewer.Changes(job, target, mo.PointerToOption(base), mo.PointerToOption(commit))
+		},
+	)
 }

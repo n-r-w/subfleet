@@ -365,7 +365,7 @@ type ClientInterface interface {
 
 	// GetCheckoutStatus performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
 	//
-	// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+	// Read one checkout's current availability and Git status, without rebuilding the checkout roster.
 	GetCheckoutStatus(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProjectDiff performs a GET /api/v1/web/projects/{projectKey}/diff (the `GetProjectDiff` operationId) request.
@@ -574,9 +574,6 @@ type ClientInterface interface {
 	// GetProjectWorktrees performs a GET /api/v1/web/projects/{projectKey}/worktrees (the `GetProjectWorktrees` operationId) request.
 	GetProjectWorktrees(ctx context.Context, projectKey string, params *GetProjectWorktreesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DiscoverExternalWorktrees performs a GET /api/v1/web/projects/{projectKey}/worktrees/discover (the `DiscoverExternalWorktrees` operationId) request.
-	DiscoverExternalWorktrees(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ImportExternalWorktreeWithBody performs a POST /api/v1/web/projects/{projectKey}/worktrees/import (the `ImportExternalWorktree` operationId) request,
 	// with any type of body and a specified content type.
 	ImportExternalWorktreeWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -672,6 +669,9 @@ type ClientInterface interface {
 	//
 	// Read the selected task or member's checkout availability and branch.
 	GetCheckoutObservation(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskCheckouts performs a GET /api/v1/web/tasks/{id}/checkouts (the `GetTaskCheckouts` operationId) request.
+	GetTaskCheckouts(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CompactTaskWithBody performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 	// with any type of body and a specified content type.
@@ -1932,7 +1932,7 @@ func (c *Client) GetProjectChanges(ctx context.Context, projectKey string, param
 
 // GetCheckoutStatus performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
 //
-// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+// Read one checkout's current availability and Git status, without rebuilding the checkout roster.
 func (c *Client) GetCheckoutStatus(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCheckoutStatusRequest(c.Server, projectKey, params)
 	if err != nil {
@@ -2671,19 +2671,6 @@ func (c *Client) GetProjectWorktrees(ctx context.Context, projectKey string, par
 	return c.Client.Do(req)
 }
 
-// DiscoverExternalWorktrees performs a GET /api/v1/web/projects/{projectKey}/worktrees/discover (the `DiscoverExternalWorktrees` operationId) request.
-func (c *Client) DiscoverExternalWorktrees(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDiscoverExternalWorktreesRequest(c.Server, projectKey)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // ImportExternalWorktreeWithBody performs a POST /api/v1/web/projects/{projectKey}/worktrees/import (the `ImportExternalWorktree` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) ImportExternalWorktreeWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3030,6 +3017,19 @@ func (c *Client) GetChanges(ctx context.Context, id string, params *GetChangesPa
 // Read the selected task or member's checkout availability and branch.
 func (c *Client) GetCheckoutObservation(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCheckoutObservationRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTaskCheckouts performs a GET /api/v1/web/tasks/{id}/checkouts (the `GetTaskCheckouts` operationId) request.
+func (c *Client) GetTaskCheckouts(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskCheckoutsRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -6803,6 +6803,18 @@ func NewGetProjectChangesRequest(server string, projectKey string, params *GetPr
 
 		}
 
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Base != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -6887,6 +6899,18 @@ func NewGetCheckoutStatusRequest(server string, projectKey string, params *GetCh
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.WorktreeId != nil {
 
@@ -6980,6 +7004,18 @@ func NewGetProjectDiffRequest(server string, projectKey string, params *GetProje
 		if params.WorktreeId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -7984,6 +8020,18 @@ func NewProjectGitReviewStatusRequest(server string, projectKey string, params *
 
 		}
 
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Remote != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "remote", *params.Remote, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -8661,44 +8709,22 @@ func NewGetProjectWorktreesRequest(server string, projectKey string, params *Get
 
 		}
 
+		if params.IncludeUnregistered != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include_unregistered", *params.IncludeUnregistered, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDiscoverExternalWorktreesRequest constructs an http.Request for the DiscoverExternalWorktrees method
-func NewDiscoverExternalWorktreesRequest(server string, projectKey string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/api/v1/web/projects/" + pathParam0 + "/worktrees/discover"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -9891,6 +9917,18 @@ func NewGetChangesRequest(server string, id string, params *GetChangesParams) (*
 
 		}
 
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Base != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "base", *params.Base, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -9906,18 +9944,6 @@ func NewGetChangesRequest(server string, id string, params *GetChangesParams) (*
 		if params.Commit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "commit", *params.Commit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.SelectedOnly != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "selected_only", *params.SelectedOnly, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -10016,6 +10042,40 @@ func NewGetCheckoutObservationRequest(server string, id string, params *GetCheck
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetTaskCheckoutsRequest constructs an http.Request for the GetTaskCheckouts method
+func NewGetTaskCheckoutsRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/checkouts"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -10127,6 +10187,18 @@ func NewGetDiffRequest(server string, id string, params *GetDiffParams) (*http.R
 		if params.SessionId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -10958,6 +11030,18 @@ func NewGitReviewStatusRequest(server string, id string, params *GitReviewStatus
 		if params.SessionId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -13484,7 +13568,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetCheckoutStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
 	//
-	// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+	// Read one checkout's current availability and Git status, without rebuilding the checkout roster.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetCheckoutStatusWithResponse(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*GetCheckoutStatusResponse, error)
@@ -13757,11 +13841,6 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetProjectWorktreesWithResponse(ctx context.Context, projectKey string, params *GetProjectWorktreesParams, reqEditors ...RequestEditorFn) (*GetProjectWorktreesResponse, error)
 
-	// DiscoverExternalWorktreesWithResponse performs a GET /api/v1/web/projects/{projectKey}/worktrees/discover (the `DiscoverExternalWorktrees` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	DiscoverExternalWorktreesWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*DiscoverExternalWorktreesResponse, error)
-
 	// ImportExternalWorktreeWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/worktrees/import (the `ImportExternalWorktree` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -13897,6 +13976,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetCheckoutObservationWithResponse(ctx context.Context, id string, params *GetCheckoutObservationParams, reqEditors ...RequestEditorFn) (*GetCheckoutObservationResponse, error)
+
+	// GetTaskCheckoutsWithResponse performs a GET /api/v1/web/tasks/{id}/checkouts (the `GetTaskCheckouts` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTaskCheckoutsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTaskCheckoutsResponse, error)
 
 	// CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
 	// with any type of body and a specified content type.
@@ -17508,10 +17592,14 @@ type GetCheckoutStatusResponse struct {
 	JSON200 *WebWorktree
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebWorkspaceError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebWorkspaceError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebWorkspaceError
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *WebWorkspaceError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebWorkspaceError
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *WebWorkspaceError
 }
@@ -17526,6 +17614,11 @@ func (r GetCheckoutStatusResponse) GetJSON400() *WebWorkspaceError {
 	return r.JSON400
 }
 
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON403() *WebWorkspaceError {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetCheckoutStatusResponse) GetJSON404() *WebWorkspaceError {
 	return r.JSON404
@@ -17534,6 +17627,11 @@ func (r GetCheckoutStatusResponse) GetJSON404() *WebWorkspaceError {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r GetCheckoutStatusResponse) GetJSON409() *WebWorkspaceError {
 	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetCheckoutStatusResponse) GetJSON422() *WebWorkspaceError {
+	return r.JSON422
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -20115,68 +20213,6 @@ func (r GetProjectWorktreesResponse) ContentType() string {
 	return ""
 }
 
-type DiscoverExternalWorktreesResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WebExternalWorktreeCandidates
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *WebWorkspaceError
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *WebWorkspaceError
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *WebWorkspaceError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r DiscoverExternalWorktreesResponse) GetJSON200() *WebExternalWorktreeCandidates {
-	return r.JSON200
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r DiscoverExternalWorktreesResponse) GetJSON404() *WebWorkspaceError {
-	return r.JSON404
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r DiscoverExternalWorktreesResponse) GetJSON422() *WebWorkspaceError {
-	return r.JSON422
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r DiscoverExternalWorktreesResponse) GetJSON500() *WebWorkspaceError {
-	return r.JSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r DiscoverExternalWorktreesResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DiscoverExternalWorktreesResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DiscoverExternalWorktreesResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DiscoverExternalWorktreesResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ImportExternalWorktreeResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21249,6 +21285,8 @@ type GetChangesResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WebChanges
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -21266,6 +21304,11 @@ type GetChangesResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetChangesResponse) GetJSON200() *WebChanges {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetChangesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -21404,6 +21447,89 @@ func (r GetCheckoutObservationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetCheckoutObservationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetTaskCheckoutsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskCheckouts
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebReviewError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebReviewError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebReviewError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebReviewError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebReviewError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON200() *WebTaskCheckouts {
+	return r.JSON200
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON403() *WebReviewError {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON404() *WebReviewError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON409() *WebReviewError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON422() *WebReviewError {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON500() *WebReviewError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetTaskCheckoutsResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskCheckoutsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskCheckoutsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskCheckoutsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskCheckoutsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -26398,7 +26524,7 @@ func (c *ClientWithResponses) GetProjectChangesWithResponse(ctx context.Context,
 
 // GetCheckoutStatusWithResponse performs a GET /api/v1/web/projects/{projectKey}/checkout-status (the `GetCheckoutStatus` operationId) request.
 //
-// Read one registered checkout's current availability and Git status, without rebuilding the checkout roster.
+// Read one checkout's current availability and Git status, without rebuilding the checkout roster.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetCheckoutStatusWithResponse(ctx context.Context, projectKey string, params *GetCheckoutStatusParams, reqEditors ...RequestEditorFn) (*GetCheckoutStatusResponse, error) {
@@ -26989,17 +27115,6 @@ func (c *ClientWithResponses) GetProjectWorktreesWithResponse(ctx context.Contex
 	return ParseGetProjectWorktreesResponse(rsp)
 }
 
-// DiscoverExternalWorktreesWithResponse performs a GET /api/v1/web/projects/{projectKey}/worktrees/discover (the `DiscoverExternalWorktrees` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) DiscoverExternalWorktreesWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*DiscoverExternalWorktreesResponse, error) {
-	rsp, err := c.DiscoverExternalWorktrees(ctx, projectKey, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDiscoverExternalWorktreesResponse(rsp)
-}
-
 // ImportExternalWorktreeWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/worktrees/import (the `ImportExternalWorktree` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -27290,6 +27405,17 @@ func (c *ClientWithResponses) GetCheckoutObservationWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetCheckoutObservationResponse(rsp)
+}
+
+// GetTaskCheckoutsWithResponse performs a GET /api/v1/web/tasks/{id}/checkouts (the `GetTaskCheckouts` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTaskCheckoutsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTaskCheckoutsResponse, error) {
+	rsp, err := c.GetTaskCheckouts(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskCheckoutsResponse(rsp)
 }
 
 // CompactTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/compact (the `CompactTask` operationId) request,
@@ -30760,6 +30886,13 @@ func ParseGetCheckoutStatusResponse(rsp *http.Response) (*GetCheckoutStatusRespo
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebWorkspaceError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -30773,6 +30906,13 @@ func ParseGetCheckoutStatusResponse(rsp *http.Response) (*GetCheckoutStatusRespo
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebWorkspaceError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebWorkspaceError
@@ -32866,53 +33006,6 @@ func ParseGetProjectWorktreesResponse(rsp *http.Response) (*GetProjectWorktreesR
 	return response, nil
 }
 
-// ParseDiscoverExternalWorktreesResponse parses an HTTP response from a DiscoverExternalWorktreesWithResponse call
-func ParseDiscoverExternalWorktreesResponse(rsp *http.Response) (*DiscoverExternalWorktreesResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DiscoverExternalWorktreesResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WebExternalWorktreeCandidates
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest WebWorkspaceError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseImportExternalWorktreeResponse parses an HTTP response from a ImportExternalWorktreeWithResponse call
 func ParseImportExternalWorktreeResponse(rsp *http.Response) (*ImportExternalWorktreeResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -33734,6 +33827,13 @@ func ParseGetChangesResponse(rsp *http.Response) (*GetChangesResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -33797,6 +33897,74 @@ func ParseGetCheckoutObservationResponse(rsp *http.Response) (*GetCheckoutObserv
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest WebTaskWorktree
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTaskCheckoutsResponse parses an HTTP response from a GetTaskCheckoutsWithResponse call
+func ParseGetTaskCheckoutsResponse(rsp *http.Response) (*GetTaskCheckoutsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskCheckoutsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskCheckouts
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

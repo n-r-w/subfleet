@@ -97,7 +97,7 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 	}, nil)
 
 	// Act and assert checkout counts respect durable binding without unnecessary Git status probes.
-	results, err := m.svc.ListProjectWorktrees(ctx, p.Key, false)
+	results, err := m.svc.ListProjectWorktrees(ctx, p.Key, false, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, results.Main.ChatCount)
 	require.Len(t, results.Worktrees, 1)
@@ -149,7 +149,7 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 	}
 
 	// Act by requesting worktree status previews.
-	views, err := m.svc.ListProjectWorktrees(ctx, p.Key, true)
+	views, err := m.svc.ListProjectWorktrees(ctx, p.Key, true, false)
 
 	// Assert the broken checkout is unavailable, the unreadable preview is omitted, and the healthy preview remains.
 	require.NoError(t, err)
@@ -251,8 +251,8 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 
 	// Arrange the plain project now known by an explicit registration.
 	m.repo.EXPECT().GetProject(gomock.Any(), key).Return(p.Project, nil).Times(4)
-	// Act and assert Git-only discovery, refs, and provisioning cannot treat a plain folder as a checkout.
-	_, err = m.svc.DiscoverExternalWorktrees(ctx, key)
+	// Act and assert Git-only import, refs, and provisioning cannot treat a plain folder as a checkout.
+	_, err = m.svc.ImportExternalWorktree(ctx, key, root)
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
 	_, err = m.svc.ProjectRefs(ctx, key)
 	require.ErrorIs(t, err, workspace.ErrNotGitProject)
@@ -264,8 +264,83 @@ func TestActivePlainProjectCanBeReadButNotSetUp(t *testing.T) {
 	m.repo.EXPECT().ListProjectWorktrees(ctx, key).Return(nil, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, key).Return(nil, nil)
 	// Act on the full inventory.
-	views, err := m.svc.ListProjectWorktrees(ctx, key, true)
+	views, err := m.svc.ListProjectWorktrees(ctx, key, true, true)
 	// Assert the non-Git project does not yield Git status.
 	require.NoError(t, err)
 	require.True(t, views.Main.GitStatus.IsNone())
+}
+
+// TestUnregisteredRoster isolates discovery failures and counts unbound active chats by live root.
+func TestUnregisteredRoster(t *testing.T) {
+	t.Parallel()
+	// Arrange a registered main checkout with an unbound chat in a linked subdirectory.
+	m, ctx, p := mockWorkspace(t), t.Context(), projectFixture()
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil).Times(2)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil).Times(2)
+	info := checkoutFixture(p, "/other", true, false)
+	m.repo.EXPECT().
+		ListProjectChats(ctx, p.Key).
+		Return([]ProjectChat{{
+			ID: "chat", PhysicalCWD: "/other/sub", ProjectKey: p.Key,
+			WorktreeID: mo.None[string](), Running: true, Archived: false,
+		}}, nil).
+		Times(2)
+	m.git.EXPECT().InspectCheckout(ctx, "/other/sub").Return(info, nil).Times(2)
+	m.trees.EXPECT().ListProjectLiveWorktrees(ctx, p.Key).Return(nil, errors.New("inventory unavailable"))
+	m.trees.EXPECT().
+		ListProjectLiveWorktrees(ctx, p.Key).
+		Return([]LiveWorktree{{PhysicalPath: info.Root, Info: info, Entry: workspace.LinkedWorktreeEntry{
+			Path:     info.Root,
+			Branch:   info.Branch,
+			HeadOID:  mo.None[string](),
+			Detached: false,
+			Locked:   false,
+			IsMain:   false,
+			Bare:     false,
+			Prunable: false,
+		}}}, nil)
+	m.repo.EXPECT().ListActiveWorktreePaths(ctx).Return(nil, nil)
+	// Act and assert main survives the failed probe.
+	rows, err := m.svc.ListProjectWorktrees(ctx, p.Key, false, true)
+	require.NoError(t, err)
+	require.Equal(t, p.RootPath, rows.Main.Path)
+	require.Equal(t, mo.Some("inventory unavailable"), rows.UnregisteredError)
+	// Act and assert a successful probe attributes the active chat.
+	rows, err = m.svc.ListProjectWorktrees(ctx, p.Key, false, true)
+	require.NoError(t, err)
+	require.Len(t, rows.Unregistered, 1)
+	require.Equal(t, 1, rows.Unregistered[0].ActiveChatCount)
+	require.Equal(t, 1, rows.Unregistered[0].RunningCount)
+}
+
+// TestObservedGitInventory reads main without offering registry-only sibling discovery.
+func TestObservedGitInventory(t *testing.T) {
+	t.Parallel()
+	// Arrange a visible Git project with no stored registration.
+	ctx, m, p := t.Context(), mockWorkspace(t), projectFixture()
+	m.repo.EXPECT().GetProject(ctx, p.Key).Return(workspace.Project{}, workspace.ErrProjectNotFound)
+	m.repo.EXPECT().FindProjectOrigin(ctx, p.Key).Return(NavigationOrigin{
+		GitCommonDir:    p.GitCommonDir.OrEmpty(),
+		PhysicalCWD:     p.RootPath,
+		Managed:         false,
+		InitializedAtMs: 1,
+	}, nil)
+	m.dirs.EXPECT().ResolveWorkingDirectory(p.RootPath).Return(p.RootPath, nil)
+	m.dirs.EXPECT().ResolveGitCommonDir(ctx, p.RootPath).Return(p.GitCommonDir, nil)
+	m.git.EXPECT().ResolveMainCheckout(ctx, p.RootPath).Return(MainCheckoutInfo{
+		RootPath:     p.RootPath,
+		GitCommonDir: p.GitCommonDir.OrEmpty(),
+		Name:         p.Name,
+	}, nil)
+	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil)
+	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return(nil, nil)
+	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
+	// Act with discovery requested.
+	rows, err := m.svc.ListProjectWorktrees(ctx, p.Key, false, true)
+	// Assert the observed checkout remains available without a failed discovery warning.
+	require.NoError(t, err)
+	require.Equal(t, p.RootPath, rows.Main.Path)
+	require.True(t, rows.UnregisteredError.IsNone())
+	require.Nil(t, rows.Unregistered)
 }

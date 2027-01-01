@@ -22,6 +22,7 @@ type AuthorizedCheckout struct {
 
 // CheckoutAuthTarget identifies the selected owner and expected root for authorization.
 type CheckoutAuthTarget struct {
+	WorktreePath mo.Option[string] // Canonical live checkout selector.
 	TaskID       mo.Option[string] // Owning task for chat operations.
 	SessionID    mo.Option[string] // Selected task member, if any.
 	ProjectKey   mo.Option[string] // Registered owner for project operations.

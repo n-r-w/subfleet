@@ -15,17 +15,20 @@ type GitCheckoutTarget struct {
 	Root   string       // Expected physical Git root, never used to discover a checkout.
 }
 
-// taskGitCheckoutTarget carries the existing task route's checkout precondition.
-func taskGitCheckoutTarget(id string, session *string, root string) GitCheckoutTarget {
-	return GitCheckoutTarget{
-		Review: reviewTarget(id, session),
-		Root:   root,
-	}
+// taskGitCheckoutTarget validates the task selector and Git precondition.
+func taskGitCheckoutTarget(id string, session, path *string, root string) (GitCheckoutTarget, error) {
+	target, err := taskReviewTarget(id, session, path)
+	return gitCheckoutTarget(target, root, err)
 }
 
-// projectGitCheckoutTarget validates declared project selectors using the Git error contract.
-func projectGitCheckoutTarget(key string, worktree *string, root string) (GitCheckoutTarget, error) {
-	target, err := projectReviewTarget(key, worktree)
+// projectGitCheckoutTarget validates the project selector and Git precondition.
+func projectGitCheckoutTarget(key string, worktree, path *string, root string) (GitCheckoutTarget, error) {
+	target, err := projectReviewTarget(key, worktree, path)
+	return gitCheckoutTarget(target, root, err)
+}
+
+// gitCheckoutTarget classifies malformed requests before Git dispatch.
+func gitCheckoutTarget(target ReviewTarget, root string, err error) (GitCheckoutTarget, error) {
 	if err != nil {
 		return GitCheckoutTarget{}, fmt.Errorf("%w: %w", workspace.ErrInvalidRequest, err)
 	}

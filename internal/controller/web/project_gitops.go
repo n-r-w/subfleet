@@ -14,7 +14,7 @@ func (s *Service) ProjectGitStage(
 	ctx context.Context,
 	req webapi.ProjectGitStageRequestObject,
 ) (webapi.ProjectGitStageResponseObject, error) {
-	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.WorktreePath, req.Body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -29,7 +29,7 @@ func (s *Service) ProjectGitUnstage(
 	ctx context.Context,
 	req webapi.ProjectGitUnstageRequestObject,
 ) (webapi.ProjectGitUnstageResponseObject, error) {
-	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.WorktreePath, req.Body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -44,7 +44,7 @@ func (s *Service) ProjectGitDiscard(
 	ctx context.Context,
 	req webapi.ProjectGitDiscardRequestObject,
 ) (webapi.ProjectGitDiscardResponseObject, error) {
-	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.WorktreePath, req.Body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -59,7 +59,7 @@ func (s *Service) ProjectGitDeleteUntracked(
 	ctx context.Context, req webapi.ProjectGitDeleteUntrackedRequestObject,
 ) (webapi.ProjectGitDeleteUntrackedResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -81,20 +81,23 @@ func (s *Service) ProjectGitCommit(
 	req webapi.ProjectGitCommitRequestObject,
 ) (webapi.ProjectGitCommitResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	result, err := s.gitOps.Commit(ctx, GitCommitCommand{
-		Checkout:          target,
-		Message:           body.Message,
-		ExpectedBranch:    mo.EmptyableToOption(lo.FromPtr(body.ExpectedBranch)),
-		ExpectedIndexHash: body.ExpectedIndexHash,
-		Push:              lo.FromPtr(body.Push),
-		Remote:            mo.PointerToOption(body.Remote),
-		DestinationBranch: mo.PointerToOption(body.DestinationBranch),
-		SetUpstream:       lo.FromPtr(body.SetUpstream),
-	})
+	result, err := s.gitOps.Commit(
+		ctx,
+		gitCommitCommand(
+			target,
+			body.Message,
+			body.ExpectedBranch,
+			body.ExpectedIndexHash,
+			body.Push,
+			body.Remote,
+			body.DestinationBranch,
+			body.SetUpstream,
+		),
+	)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -107,18 +110,12 @@ func (s *Service) ProjectGitPush(
 	req webapi.ProjectGitPushRequestObject,
 ) (webapi.ProjectGitPushResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	result, err := s.gitOps.Push(ctx, GitPushCommand{
-		Checkout:            target,
-		Remote:              body.Remote,
-		DestinationBranch:   body.DestinationBranch,
-		SetUpstream:         lo.FromPtr(body.SetUpstream),
-		ForceWithLease:      lo.FromPtr(body.ForceWithLease),
-		ExpectedUpstreamOID: mo.PointerToOption(body.ExpectedUpstreamOid),
-	})
+	result, err := s.gitOps.Push(ctx, gitPushCommand(target, body.Remote, body.DestinationBranch,
+		body.SetUpstream, body.ForceWithLease, body.ExpectedUpstreamOid))
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
@@ -131,7 +128,7 @@ func (s *Service) ProjectGitFetch(
 	req webapi.ProjectGitFetchRequestObject,
 ) (webapi.ProjectGitFetchResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -151,7 +148,7 @@ func (s *Service) ProjectGitPull(
 	req webapi.ProjectGitPullRequestObject,
 ) (webapi.ProjectGitPullResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -170,7 +167,7 @@ func (s *Service) ProjectGitCheckout(
 	req webapi.ProjectGitCheckoutRequestObject,
 ) (webapi.ProjectGitCheckoutResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -190,16 +187,11 @@ func (s *Service) ProjectGitReviewStatus(
 	ctx context.Context, req webapi.ProjectGitReviewStatusRequestObject,
 ) (webapi.ProjectGitReviewStatusResponseObject, error) {
 	p := req.Params
-	target, err := projectGitCheckoutTarget(req.ProjectKey, p.WorktreeId, p.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, p.WorktreeId, p.WorktreePath, p.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	result, err := s.gitOps.ReviewStatus(ctx, GitReviewQuery{
-		Checkout: target,
-		Remote:   mo.PointerToOption(p.Remote),
-		Source:   mo.PointerToOption(p.Source),
-		Target:   mo.PointerToOption(p.Target),
-	})
+	result, err := s.gitOps.ReviewStatus(ctx, gitReviewQuery(target, p.Remote, p.Source, p.Target))
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
@@ -211,19 +203,22 @@ func (s *Service) ProjectGitCreateReview(
 	ctx context.Context, req webapi.ProjectGitCreateReviewRequestObject,
 ) (webapi.ProjectGitCreateReviewResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
-	result, err := s.gitOps.CreateReview(ctx, GitCreateReviewCommand{
-		Checkout:     target,
-		Remote:       mo.PointerToOption(body.Remote),
-		SourceBranch: body.SourceBranch,
-		TargetBranch: body.TargetBranch,
-		Title:        body.Title,
-		Description:  body.Description,
-		Draft:        body.Draft,
-	})
+	result, err := s.gitOps.CreateReview(
+		ctx,
+		gitCreateReviewCommand(
+			target,
+			body.Remote,
+			body.SourceBranch,
+			body.TargetBranch,
+			body.Title,
+			body.Description,
+			body.Draft,
+		),
+	)
 	if err != nil {
 		return gitFailure(err, true), nil
 	}
@@ -235,7 +230,7 @@ func (s *Service) ProjectGitDraftCommit(
 	ctx context.Context, req webapi.ProjectGitDraftCommitRequestObject,
 ) (webapi.ProjectGitDraftCommitResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}
@@ -254,7 +249,7 @@ func (s *Service) ProjectGitDraftReview(
 	ctx context.Context, req webapi.ProjectGitDraftReviewRequestObject,
 ) (webapi.ProjectGitDraftReviewResponseObject, error) {
 	body := req.Body
-	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.Root)
+	target, err := projectGitCheckoutTarget(req.ProjectKey, body.WorktreeId, body.WorktreePath, body.Root)
 	if err != nil {
 		return gitFailure(err, false), nil
 	}

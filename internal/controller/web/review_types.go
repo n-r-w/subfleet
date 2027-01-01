@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/samber/mo"
@@ -30,34 +31,63 @@ type ReviewTarget struct {
 	// ProjectKey identifies a registered project.
 	ProjectKey string
 	// WorktreeID selects a registered linked checkout instead of the main directory.
-	WorktreeID mo.Option[string]
+	WorktreeID   mo.Option[string]
+	WorktreePath mo.Option[string] // Canonical live checkout selector.
+}
+
+// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.
+func reviewTarget(id string, session *string) ReviewTarget {
+	return ReviewTarget{
+		Kind:         TargetKindTask,
+		TaskID:       id,
+		SessionID:    mo.PointerToOption(session),
+		ProjectKey:   "",
+		WorktreePath: mo.None[string](),
+		WorktreeID:   mo.None[string](),
+	}
+}
+
+// validateSelectors checks declared selectors before conversion.
+func validateSelectors(id, path *string) error {
+	switch {
+	case id != nil && path != nil:
+		return errors.New("checkout selectors are mutually exclusive")
+	case id != nil && (strings.TrimSpace(*id) == "" || strings.ContainsRune(*id, 0)):
+		return errors.New("invalid checkout ID")
+	case path != nil && (!filepath.IsAbs(*path) || strings.ContainsRune(*path, 0)):
+		return errors.New("invalid worktree path")
+	}
+	return nil
 }
 
 // taskReviewTarget validates the task path and optional session selector.
-func taskReviewTarget(id string, session *string) (ReviewTarget, error) {
+func taskReviewTarget(id string, session, path *string) (ReviewTarget, error) {
 	if strings.TrimSpace(id) == "" {
 		return ReviewTarget{}, errors.New("task ID must not be blank")
 	}
-	if session != nil && strings.TrimSpace(*session) == "" {
-		return ReviewTarget{}, errors.New("session ID must not be blank")
+	if err := validateSelectors(session, path); err != nil {
+		return ReviewTarget{}, err
 	}
-	return reviewTarget(id, session), nil
+	target := reviewTarget(id, session)
+	target.WorktreePath = mo.PointerToOption(path)
+	return target, nil
 }
 
 // projectReviewTarget validates the project path and optional linked checkout selector.
-func projectReviewTarget(key string, worktree *string) (ReviewTarget, error) {
+func projectReviewTarget(key string, worktree, path *string) (ReviewTarget, error) {
 	if strings.TrimSpace(key) == "" {
 		return ReviewTarget{}, errors.New("project key must not be blank")
 	}
-	if worktree != nil && strings.TrimSpace(*worktree) == "" {
-		return ReviewTarget{}, errors.New("worktree ID must not be blank")
+	if err := validateSelectors(worktree, path); err != nil {
+		return ReviewTarget{}, err
 	}
 	return ReviewTarget{
-		Kind:       TargetKindProject,
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: key,
-		WorktreeID: mo.PointerToOption(worktree),
+		Kind:         TargetKindProject,
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   key,
+		WorktreeID:   mo.PointerToOption(worktree),
+		WorktreePath: mo.PointerToOption(path),
 	}, nil
 }
 
@@ -79,25 +109,33 @@ type MentionItem struct {
 
 // ReviewWorkspace identifies a review location even when discovery failed.
 type ReviewWorkspace struct {
-	// SessionID identifies the session owning this workspace, if not the task root.
-	SessionID mo.Option[string]
+	SessionIDs   []string          // Ordered members sharing this checkout.
+	WorktreePath mo.Option[string] // Live alternate selector.
+	IsMain       mo.Option[bool]   // Known only after successful observation.
 	// PhysicalCWD is the resolved absolute directory on the host.
 	PhysicalCWD string
 	// Root is the detected Git repository root when available.
 	Root mo.Option[string]
-	// Shared reports whether multiple task members share this workspace.
-	Shared bool
 	// Branch is the observed branch when the checkout is live and not detached.
 	Branch mo.Option[string]
-	// SessionCount counts member sessions represented by this row.
-	SessionCount int
 	// Removed marks a missing physical directory.
 	Removed bool
 	// Err records any failure encountered while discovering this workspace.
 	Err error
 }
 
-// Changes includes navigation to other sessions even when the selected checkout is unavailable.
+// TaskCheckouts contains ordered checkout navigation and root diagnostics.
+type TaskCheckouts struct {
+	// Workspaces lists all member workspaces available for review switching.
+	Workspaces []ReviewWorkspace
+	// RootBranch identifies the task root checkout's current branch when available.
+	RootBranch mo.Option[string]
+	// RootPath locates the task root checkout, independent of the selected origin.
+	RootPath        string
+	InitialGitError mo.Option[string] // Launch diagnostic.
+}
+
+// Changes contains the selected comparison.
 type Changes struct {
 	// HostUser is the daemon's OS username when known.
 	HostUser        mo.Option[string]
@@ -107,12 +145,6 @@ type Changes struct {
 	Committed       mo.Option[gitops.CommittedChanges] // Committed changes against the selected base.
 	RecentCommits   mo.Option[[]gitops.CommitSummary]  // Bounded recent history when available.
 	SelectedCommit  mo.Option[gitops.CommitDetail]     // Details for an explicitly selected commit.
-	// Workspaces lists all member workspaces available for review switching.
-	Workspaces []ReviewWorkspace
-	// RootBranch identifies the task root checkout's current branch when available.
-	RootBranch mo.Option[string]
-	// RootPath locates the task root checkout, independent of the selected origin.
-	RootPath string
 	// InitialGitError records an error encountered while reading the initial repository state.
 	InitialGitError mo.Option[string]
 }

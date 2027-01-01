@@ -284,7 +284,7 @@ func New(
 	workspaceStore := workspacerepo.New(db, executionStore)
 	homeDir := projectdir.HomePath().OrEmpty()
 	reviewFiles := projectdir.NewReview(hostFiles, homeDir)
-	checkouts := checkout.New(workspaceStore, dirs, git, queries, reviewFiles)
+	checkouts := checkout.New(workspaceStore, dirs, git, queries, reviewFiles, agentScratchPatterns())
 	terminals := terminaluc.New(checkouts, queries, ptyterm.New())
 	workspaces := workspaceuc.New(
 		workspaceOptions(storageRoot),
@@ -296,7 +296,7 @@ func New(
 		executor,
 		observations,
 		memSvc,
-		terminals,
+		terminals, checkouts,
 	)
 	executor.ConfigureCheckoutInspector(git)
 	if recoveryErr := recoverWorkspaces(ctx, workspaces); recoveryErr != nil {

@@ -177,7 +177,7 @@ func TestArchivedMemoryProjectOrigin(t *testing.T) {
 	svc := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil, nil)
 
 	// Act by reading the legacy project through both historical metadata paths.
-	workspaces := wsuc.New(wsuc.Options{}, projects, nil, nil, nil, nil, nil, nil, nil, nil)
+	workspaces := wsuc.New(wsuc.Options{}, projects, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	project, err := workspaces.ResolveMemoryProject(ctx, key)
 	// Assert active lookup is unchanged, and the historical origin and lifecycle fallback remain available.
 	require.NoError(t, err)

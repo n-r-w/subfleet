@@ -54,11 +54,12 @@ func TestWebTerminalREST(t *testing.T) {
 	uc := NewMockTerminalUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil)
 	target := ReviewTarget{
-		Kind:       TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	uc.EXPECT().ListTerminals(gomock.Any(), target).Return(TerminalList{
 		CWD:         mo.Some("/removed"),
@@ -289,11 +290,12 @@ func TestWebTerminalFailures(t *testing.T) {
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
 			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil)
 			target := ReviewTarget{
-				Kind:       TargetKindTask,
-				TaskID:     "task",
-				SessionID:  mo.None[string](),
-				ProjectKey: "",
-				WorktreeID: mo.None[string](),
+				WorktreePath: mo.None[string](),
+				Kind:         TargetKindTask,
+				TaskID:       "task",
+				SessionID:    mo.None[string](),
+				ProjectKey:   "",
+				WorktreeID:   mo.None[string](),
 			}
 			switch tc.method {
 			case http.MethodGet:

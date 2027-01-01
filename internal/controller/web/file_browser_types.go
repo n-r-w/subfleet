@@ -88,7 +88,7 @@ func taskFileBrowserTarget(id string) FileBrowserTarget {
 
 // projectFileBrowserTarget validates the same project selector used by Changes and Terminal.
 func projectFileBrowserTarget(key string, worktree *string) (FileBrowserTarget, error) {
-	target, err := projectReviewTarget(key, worktree)
+	target, err := projectReviewTarget(key, worktree, nil)
 	if err != nil {
 		return FileBrowserTarget{}, err
 	}

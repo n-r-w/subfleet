@@ -102,10 +102,11 @@ agents: {worker: {backend: fixture, description: Test worker}}
 			require.Equal(t, dir, changes.JSON200.Root)
 			// Act with an unrelated root and assert that it cannot authorize a Git action.
 			stale, e := client.GitStageWithResponse(ctx, id, operator.GitStageJSONRequestBody{
-				Root:      t.TempDir(),
-				SessionId: nil,
-				Paths:     nil,
-				All:       new(true),
+				WorktreePath: nil,
+				Root:         t.TempDir(),
+				SessionId:    nil,
+				Paths:        nil,
+				All:          new(true),
 			})
 			require.NoError(t, e)
 			require.Equal(t, http.StatusConflict, stale.StatusCode(), string(stale.Body))
@@ -140,17 +141,18 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	require.NoError(t, os.WriteFile(file, []byte("staged\n"), 0o600))
 	// Act by staging one file, then make an unstaged edit before reading the index hash.
 	stage, err := client.GitStageWithResponse(ctx, id, operator.GitStageJSONRequestBody{
-		Root:      dir,
-		SessionId: nil,
-		Paths:     new([]string{path}),
-		All:       nil,
+		WorktreePath: nil,
+		Root:         dir,
+		SessionId:    nil,
+		Paths:        new([]string{path}),
+		All:          nil,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, stage.JSON200, string(stage.Body))
 	require.NoError(t, os.WriteFile(file, []byte("unstaged\n"), 0o600))
 	changes, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
 		Automatic:    nil,
-		SelectedOnly: nil,
+		WorktreePath: nil,
 		SessionId:    nil,
 		Base:         new("comparison"),
 		Commit:       nil,
@@ -165,6 +167,7 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	require.Equal(t, "M", changes.JSON200.Files[0].Worktree.Status)
 	// Act on an empty precondition, then on the reviewed hash.
 	cmd := operator.GitCommitJSONRequestBody{
+		WorktreePath:      nil,
 		Root:              dir,
 		SessionId:         nil,
 		Message:           "stage only",
@@ -192,7 +195,7 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	oid := committed.JSON200.CommitOid
 	history, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
 		Automatic:    nil,
-		SelectedOnly: nil,
+		WorktreePath: nil,
 		SessionId:    nil,
 		Base:         new("comparison"),
 		Commit:       &oid,
@@ -210,13 +213,14 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 	for _, layer := range []operator.WebGitDiffLayer{operator.Committed, operator.Commit} {
 		// Act by reading the same file in each historical scope.
 		patch, patchErr := client.GetDiffWithResponse(ctx, id, &operator.GetDiffParams{
-			Automatic: nil,
-			Root:      dir,
-			Path:      path,
-			SessionId: nil,
-			Layer:     &layer,
-			Base:      new("comparison"),
-			Commit:    &oid,
+			WorktreePath: nil,
+			Automatic:    nil,
+			Root:         dir,
+			Path:         path,
+			SessionId:    nil,
+			Layer:        &layer,
+			Base:         new("comparison"),
+			Commit:       &oid,
 		})
 		// Assert historical diffs return one read-only bounded section without masquerading as local layers.
 		require.NoError(t, patchErr)
@@ -235,6 +239,97 @@ func checkGitCommitHistory(t *testing.T, ctx context.Context, client *operator.C
 		require.NotNil(t, patch.JSON200.CommittedLayer)
 		require.Equal(t, "M", patch.JSON200.CommittedLayer.Status)
 	}
+	// Arrange a live sibling with no session or registry entry.
+	sibling := filepath.Join(t.TempDir(), "sibling")
+	git("worktree", "add", "-b", "sibling", sibling)
+	require.NoError(t, os.WriteFile(filepath.Join(sibling, path), []byte("sibling edit\n"), 0o600))
+	// Act on navigation and select the returned path.
+	roster, err := client.GetTaskCheckoutsWithResponse(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, roster.JSON200, string(roster.Body))
+	require.Len(t, roster.JSON200.Workspaces, 2)
+	alternate := roster.JSON200.Workspaces[1].WorktreePath
+	require.Equal(t, &sibling, alternate)
+	local, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
+		Automatic:    nil,
+		Base:         nil,
+		Commit:       nil,
+		SessionId:    nil,
+		WorktreePath: alternate,
+	})
+	// Assert both status and the editable diff belong to the sibling.
+	require.NoError(t, err)
+	require.NotNil(t, local.JSON200, string(local.Body))
+	require.Equal(t, sibling, local.JSON200.Root)
+	diff, err := client.GetDiffWithResponse(ctx, id, &operator.GetDiffParams{
+		Automatic:    nil,
+		Root:         sibling,
+		Path:         path,
+		SessionId:    nil,
+		Layer:        nil,
+		Base:         nil,
+		Commit:       nil,
+		WorktreePath: alternate,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, diff.JSON200, string(diff.Body))
+	require.Len(t, diff.JSON200.Sections, 1)
+	hash := diff.JSON200.Sections[0].ContentHash
+	require.NotNil(t, hash)
+	// Act on the conditional save followed by staging the edited file.
+	saved, err := client.SaveTaskDiffFileWithResponse(ctx, id, operator.SaveTaskDiffFileJSONRequestBody{
+		Root:         sibling,
+		Path:         path,
+		Content:      "saved sibling\n",
+		ExpectedHash: *hash,
+		WorktreePath: alternate,
+		SessionId:    nil,
+		WorktreeId:   nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, saved.JSON200, string(saved.Body))
+	staged, err := client.GitStageWithResponse(ctx, id, operator.GitStageJSONRequestBody{
+		WorktreePath: alternate,
+		SessionId:    nil,
+		Root:         sibling,
+		Paths:        new([]string{path}),
+		All:          nil,
+	})
+	// Assert the sibling index changed independently of the chat root.
+	require.NoError(t, err)
+	require.NotNil(t, staged.JSON200, string(staged.Body))
+	require.Equal(t, "saved sibling\n", git("-C", sibling, "show", ":"+path))
+	require.NotEqual(t, "saved sibling\n", git("show", ":"+path))
+	// Arrange a redirected task origin and assert inventory cannot silently switch repositories.
+	other := t.TempDir()
+	git("-C", other, "init", "-b", "unrelated")
+	git(
+		"-C",
+		other,
+		"-c",
+		"user.name=Review",
+		"-c",
+		"user.email=test@example.com",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"foreign",
+	)
+	foreign := filepath.Join(t.TempDir(), "foreign")
+	git("-C", other, "worktree", "add", "-b", "foreign", foreign)
+	git("config", "extensions.worktreeConfig", "true")
+	git("config", "--worktree", "core.worktree", other)
+	// Act on a live sibling that belongs only to the redirect destination.
+	redirected, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
+		Automatic:    nil,
+		Base:         nil,
+		Commit:       nil,
+		SessionId:    nil,
+		WorktreePath: &foreign,
+	})
+	// Assert the recorded task cannot authorize another repository.
+	require.NoError(t, err)
+	require.NotNil(t, redirected.JSON409, string(redirected.Body))
 }
 
 func checkReview(
@@ -247,7 +342,7 @@ func checkReview(
 	// Arrange a shared checkout with an initially unavailable Git status.
 	selected := &operator.GetChangesParams{
 		Automatic:    nil,
-		SelectedOnly: nil,
+		WorktreePath: nil,
 		SessionId:    &child,
 		Base:         nil,
 		Commit:       nil,
@@ -259,8 +354,12 @@ func checkReview(
 	require.NotNil(t, missing.JSON422, string(missing.Body))
 	require.Equal(t, "not_repository", string(missing.JSON422.Code))
 	require.Contains(t, missing.JSON422.Error, "git")
-	require.Len(t, *missing.JSON422.Workspaces, 1)
-	require.Nil(t, (*missing.JSON422.Workspaces)[0].SessionId)
+	// Act on navigation without a repository and assert the root remains visible.
+	roster, err := client.GetTaskCheckoutsWithResponse(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, roster.JSON200)
+	require.Len(t, roster.JSON200.Workspaces, 1)
+	require.Nil(t, roster.JSON200.Workspaces[0].IsMain)
 	// Arrange staged and unstaged changes in the shared checkout.
 	git := func(args ...string) {
 		t.Helper()
@@ -296,14 +395,18 @@ func checkReview(
 	require.Equal(t, dir, status.Root)
 	require.True(t, status.Unborn)
 	require.Equal(t, "main", *status.Branch)
-	require.Len(t, status.Workspaces, 1)
-	require.Nil(t, status.Workspaces[0].SessionId)
+	roster, err = client.GetTaskCheckoutsWithResponse(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, roster.JSON200)
+	require.Len(t, roster.JSON200.Workspaces, 1)
+	require.Nil(t, roster.JSON200.Workspaces[0].SessionIds)
+	require.Equal(t, new(true), roster.JSON200.Workspaces[0].IsMain)
 	require.Len(t, status.Files, 1)
 	require.Equal(t, 1, status.Files[0].Index.Lines.Added)
 	require.Equal(t, 1, status.Files[0].Worktree.Lines.Removed)
 	foreign, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{
 		Automatic:    nil,
-		SelectedOnly: nil,
+		WorktreePath: nil,
 		SessionId:    new("sf-999"),
 		Base:         nil,
 		Commit:       nil,
@@ -311,13 +414,14 @@ func checkReview(
 	require.NoError(t, err)
 	require.NotNil(t, foreign.JSON404)
 	params := &operator.GetDiffParams{
-		Automatic: nil,
-		SessionId: &child,
-		Root:      t.TempDir(),
-		Path:      path,
-		Layer:     nil,
-		Base:      nil,
-		Commit:    nil,
+		WorktreePath: nil,
+		Automatic:    nil,
+		SessionId:    &child,
+		Root:         t.TempDir(),
+		Path:         path,
+		Layer:        nil,
+		Base:         nil,
+		Commit:       nil,
 	}
 	stale, err := client.GetDiffWithResponse(ctx, id, params)
 	require.NoError(t, err)

@@ -106,6 +106,7 @@ func TestCheckoutNavigation(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	svc := webmonitor.New(
 		inspection.New(db.Reader),

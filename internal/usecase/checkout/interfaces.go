@@ -45,6 +45,8 @@ type DirResolver interface {
 
 // GitInspector observes live Git identity.
 type GitInspector interface {
+	// ListLinkedWorktrees returns the complete Git inventory including main.
+	ListLinkedWorktrees(context.Context, string) ([]workspace.LinkedWorktreeEntry, error)
 	// InspectCheckout returns the current checkout facts at a canonical directory.
 	InspectCheckout(ctx context.Context, cwd string) (workspace.CheckoutInfo, error)
 }

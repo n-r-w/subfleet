@@ -1,8 +1,10 @@
 package workbench
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -62,37 +64,146 @@ func (s *Reviewer) mentionDirectory(ctx context.Context, target web.ReviewTarget
 	return origins[i].PhysicalCWD, nil
 }
 
-// Changes compares only the selected checkout. Other locations can fail independently.
+// Checkouts assembles task navigation independently of comparisons.
+func (s *Reviewer) Checkouts(ctx context.Context, task string) (web.TaskCheckouts, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
+	defer cancel()
+	origins, _, err := s.bindings.SelectReviewOrigins(ctx, task, mo.None[string]())
+	if err != nil {
+		return web.TaskCheckouts{}, err
+	}
+	known := make(map[string]reviewCheckout)
+	root := s.reviewWorkspace(ctx, origins[0], known)
+	roster := web.TaskCheckouts{
+		RootBranch:      root.Branch,
+		RootPath:        root.Root.OrElse(root.PhysicalCWD),
+		InitialGitError: origins[0].InitialGitError,
+		Workspaces:      []web.ReviewWorkspace{root.ReviewWorkspace},
+	}
+	anchor, anchorErr := s.bindings.ResolveTaskAnchor(ctx, origins)
+	common := mo.Some(anchor.GitCommonDir)
+	if anchorErr != nil {
+		common = origins[0].GitCommonDir
+	}
+	if common.IsNone() {
+		return roster, ctx.Err()
+	}
+	live, err := s.appendMembers(ctx, &roster, origins[1:], known, common, anchorErr == nil)
+	if err != nil {
+		return web.TaskCheckouts{}, err
+	}
+	if anchorErr != nil {
+		return roster, ctx.Err()
+	}
+	siblings, err := s.bindings.ListTaskLiveWorktrees(ctx, anchor)
+	if err != nil {
+		return web.TaskCheckouts{}, err
+	}
+	roster.Workspaces = appendAlternates(roster.Workspaces, siblings, live)
+	return roster, nil
+}
+
+// appendMembers preserves chronological selectors and returns roots claimed by task navigation.
+func (s *Reviewer) appendMembers(
+	ctx context.Context,
+	roster *web.TaskCheckouts,
+	origins []ReviewOrigin,
+	known map[string]reviewCheckout,
+	common mo.Option[string],
+	anchored bool,
+) (map[string]int, error) {
+	root := roster.Workspaces[0]
+	live, removed := map[string]int{}, map[string]int{}
+	if path, ok := root.Root.Get(); ok {
+		live[path] = 0
+	}
+	for _, origin := range origins {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		member := s.reviewWorkspace(ctx, origin, known)
+		path, group := member.Root.OrEmpty(), live
+		if member.Removed {
+			if origin.GitCommonDir != common {
+				continue
+			}
+			path, group = member.PhysicalCWD, removed
+		} else if !anchored || !member.isSibling(root.Root, common) {
+			continue
+		}
+		index, exists := group[path]
+		if !exists && !member.Removed {
+			guarded, err := s.bindings.CheckoutGuarded(ctx, path)
+			if err != nil {
+				return nil, err
+			}
+			if guarded {
+				continue
+			}
+		}
+		if !exists {
+			index = len(roster.Workspaces)
+			group[path] = index
+			roster.Workspaces = append(roster.Workspaces, member.ReviewWorkspace)
+		}
+		row := &roster.Workspaces[index]
+		row.SessionIDs = append(row.SessionIDs, origin.SessionID.OrEmpty())
+	}
+	return live, nil
+}
+
+// appendAlternates puts named branches before detached heads after member grouping.
+func appendAlternates(rows []web.ReviewWorkspace, siblings []LiveWorktree, seen map[string]int) []web.ReviewWorkspace {
+	slices.SortFunc(siblings, func(a, b LiveWorktree) int {
+		if a.Info.Detached != b.Info.Detached {
+			if a.Info.Detached {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(
+			cmp.Compare(a.Info.Branch.OrEmpty(), b.Info.Branch.OrEmpty()),
+			cmp.Compare(a.PhysicalPath, b.PhysicalPath),
+		)
+	})
+	for _, tree := range siblings {
+		if _, ok := seen[tree.PhysicalPath]; ok {
+			continue
+		}
+		rows = append(rows, web.ReviewWorkspace{
+			PhysicalCWD:  tree.PhysicalPath,
+			SessionIDs:   nil,
+			Root:         mo.Some(tree.PhysicalPath),
+			WorktreePath: mo.Some(tree.PhysicalPath),
+			IsMain:       mo.Some(!tree.Info.IsLinked),
+			Branch:       tree.Info.Branch,
+			Removed:      false,
+			Err:          nil,
+		})
+	}
+	return rows
+}
+
+// Changes compares only the selected checkout.
 func (s *Reviewer) Changes(
 	ctx context.Context,
 	target web.ReviewTarget,
-	base, commit mo.Option[string], selectedOnly bool,
+	base, commit mo.Option[string],
 ) (web.Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	if target.Kind == web.TargetKindProject {
-		return s.projectChanges(ctx, target, base, commit)
+	if target.Kind == web.TargetKindProject || target.WorktreePath.IsSome() {
+		return s.resolvedChanges(ctx, target, base, commit)
 	}
 	origins, i, err := s.bindings.SelectReviewOrigins(ctx, target.TaskID, target.SessionID)
 	if err != nil {
 		return web.Changes{}, err
 	}
-	selectedOrigin := origins[i]
-	known := make(map[string]reviewCheckout)
-	selected := s.reviewWorkspace(ctx, selectedOrigin, known)
-	root := selected
-	rows := []web.ReviewWorkspace{selected.ReviewWorkspace}
-	if !selectedOnly {
-		root = s.reviewWorkspace(ctx, origins[0], known)
-		rows = s.displayWorkspaces(ctx, origins, i, root, known)
-	}
+	selected := s.reviewWorkspace(ctx, origins[i], make(map[string]reviewCheckout))
 	result := web.Changes{
 		HostUser:        s.hostUser,
 		Status:          checkout.Status{},
-		Workspaces:      rows,
-		InitialGitError: selectedOrigin.InitialGitError,
-		RootBranch:      root.Branch,
-		RootPath:        root.Root.OrElse(root.PhysicalCWD),
+		InitialGitError: origins[i].InitialGitError,
 		ProjectKey:      mo.None[string](),
 		GitState:        mo.None[gitops.CheckoutState](),
 		Committed:       mo.None[gitops.CommittedChanges](),
@@ -116,6 +227,11 @@ type reviewCheckout struct {
 	inspectErr          error                  // Why live Git metadata could not be observed.
 }
 
+// isSibling requires live linked metadata from the same repository but not the chat checkout.
+func (w reviewCheckout) isSibling(root, common mo.Option[string]) bool {
+	return w.inspectErr == nil && w.info.IsLinked && w.info.GitCommonDir == common && w.Root != root
+}
+
 // reviewWorkspace observes the review root under the same authorization used by Diff.
 func (s *Reviewer) reviewWorkspace(
 	ctx context.Context,
@@ -126,63 +242,24 @@ func (s *Reviewer) reviewWorkspace(
 	if !found {
 		root, err := s.bindings.ReviewWorktree(ctx, origin.PhysicalCWD)
 		w.ReviewWorkspace = web.ReviewWorkspace{
-			SessionID:    origin.SessionID,
+			SessionIDs:   nil,
+			WorktreePath: mo.None[string](),
+			IsMain:       mo.None[bool](),
 			PhysicalCWD:  origin.PhysicalCWD,
 			Root:         mo.EmptyableToOption(root),
 			Branch:       mo.None[string](),
-			Shared:       false,
-			SessionCount: 0,
 			Removed:      errors.Is(err, checkout.ErrMissingDirectory),
 			Err:          err,
 		}
 		if err == nil {
 			w.info, w.inspectErr = s.bindings.InspectReviewCheckout(ctx, root)
-			w.Branch = w.info.Branch
+			if w.inspectErr == nil {
+				w.Branch = w.info.Branch
+				w.IsMain = mo.Some(!w.info.IsLinked)
+			}
 		}
 		known[origin.PhysicalCWD] = w
 	}
-	w.SessionID = origin.SessionID
-	return w
-}
 
-// displayWorkspaces collapses navigation rows, not the authorized origins or their selection.
-func (s *Reviewer) displayWorkspaces(
-	ctx context.Context,
-	origins []ReviewOrigin,
-	selected int,
-	root reviewCheckout,
-	known map[string]reviewCheckout,
-) []web.ReviewWorkspace {
-	rows := []web.ReviewWorkspace{root.ReviewWorkspace}
-	if root.info.GitCommonDir.IsNone() {
-		return rows
-	}
-	live, removed := make(map[string]int), make(map[string]int)
-	for i := 1; i < len(origins) && ctx.Err() == nil; i++ {
-		candidate := s.reviewWorkspace(ctx, origins[i], known)
-		w := candidate.ReviewWorkspace
-		path, group := w.Root.OrEmpty(), live
-		if w.Removed {
-			// Missing directories have only their launch-time repository identity.
-			if origins[i].GitCommonDir != root.info.GitCommonDir {
-				continue
-			}
-			path, group = w.PhysicalCWD, removed
-		} else if !candidate.info.IsLinked || candidate.info.GitCommonDir != root.info.GitCommonDir || w.Root == root.Root {
-			continue
-		}
-		if index, found := group[path]; found {
-			count := rows[index].SessionCount + 1
-			if i == selected {
-				rows[index] = w
-			}
-			rows[index].SessionCount = count
-			rows[index].Shared = true
-			continue
-		}
-		group[path] = len(rows)
-		w.SessionCount = 1
-		rows = append(rows, w)
-	}
-	return rows
+	return w
 }

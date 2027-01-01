@@ -18,7 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
-// TestReviewCheckoutContext preserves task root and branch labels even when the selected checkout fails.
+// TestReviewCheckoutContext reads navigation separately from the selected checkout.
 func TestReviewCheckoutContext(t *testing.T) {
 	t.Parallel()
 	// Arrange an alternate checkout with a different branch and two represented sessions.
@@ -27,32 +27,54 @@ func TestReviewCheckoutContext(t *testing.T) {
 	result := Changes{
 		HostUser:        mo.Some("daemon-user"),
 		Status:          review.Status{},
-		RootBranch:      mo.Some("root-topic"),
-		RootPath:        "/root",
 		InitialGitError: mo.None[string](),
 		ProjectKey:      mo.Some("project"),
 		GitState:        mo.None[gitops.CheckoutState](),
 		Committed:       mo.None[gitops.CommittedChanges](),
 		RecentCommits:   mo.None[[]gitops.CommitSummary](),
 		SelectedCommit:  mo.None[gitops.CommitDetail](),
-		Workspaces: []ReviewWorkspace{{
-			SessionID: mo.Some("child"), PhysicalCWD: "/alternate", Root: mo.Some("/alternate"), Shared: true,
-			Branch: mo.Some("subtask"), SessionCount: 2, Removed: false, Err: nil,
-		}},
 	}
+	r.EXPECT().Checkouts(gomock.Any(), "task").Return(TaskCheckouts{
+		RootBranch:      mo.Some("root-topic"),
+		RootPath:        "/root",
+		InitialGitError: mo.None[string](),
+		Workspaces: []ReviewWorkspace{
+			{
+				SessionIDs:   []string{"child", "peer"},
+				PhysicalCWD:  "/alternate",
+				Root:         mo.Some("/alternate"),
+				Branch:       mo.Some("subtask"),
+				IsMain:       mo.Some(false),
+				WorktreePath: mo.None[string](),
+				Removed:      false,
+				Err:          nil,
+			},
+		},
+	}, nil)
+	// Act on the roster.
+	roster := workspaceHTTP(t, svc, http.MethodGet, "/api/v1/web/tasks/task/checkouts", "")
+	// Assert navigation retains every member.
+	require.Equal(t, 200, roster.Code)
+	var rows webapi.WebTaskCheckouts
+	require.NoError(t, json.Unmarshal(roster.Body.Bytes(), &rows))
+	require.Equal(t, new("root-topic"), rows.RootBranch)
+	require.Len(t, rows.Workspaces, 1)
+	require.Equal(t, []string{"child", "peer"}, *rows.Workspaces[0].SessionIds)
+	// Arrange selected checkout responses.
 	target := ReviewTarget{
-		Kind:       TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("child"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("child"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}
 	gomock.InOrder(
-		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).Return(result, nil),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
 		r.EXPECT().
-			Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).
+			Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).
 			Return(result, review.ErrProtected),
-		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip"), false).Return(Changes{}, nil),
+		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(Changes{}, nil),
 	)
 	const url = "/api/v1/web/tasks/task/changes?session_id=child&base=main&commit=tip"
 	// Act and assert the live checkout facts and return location are separate.
@@ -62,20 +84,12 @@ func TestReviewCheckoutContext(t *testing.T) {
 	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &changes))
 	require.Equal(t, new("daemon-user"), changes.HostUser)
 	require.Equal(t, new("project"), changes.ProjectKey)
-	require.Equal(t, new("root-topic"), changes.RootBranch)
-	require.Equal(t, new("/root"), changes.RootPath)
-	require.Len(t, changes.Workspaces, 1)
-	require.Equal(t, new("subtask"), changes.Workspaces[0].Branch)
-	require.Equal(t, new(int32(2)), changes.Workspaces[0].SessionCount)
 
-	// Act and assert the same navigation context remains available when the selected checkout is protected.
+	// Act and assert the selected checkout reports protection.
 	failed := workspaceHTTP(t, svc, http.MethodGet, url, "")
 	require.Equal(t, 403, failed.Code)
 	var problem webapi.WebReviewError
 	require.NoError(t, json.Unmarshal(failed.Body.Bytes(), &problem))
-	require.Equal(t, changes.RootBranch, problem.RootBranch)
-	require.Equal(t, changes.RootPath, problem.RootPath)
-	require.Equal(t, changes.Workspaces, *problem.Workspaces)
 
 	// Act on a successful response with no host metadata.
 	unknown := workspaceHTTP(t, svc, http.MethodGet, url, "")
@@ -94,11 +108,12 @@ func TestDiffStaleRef(t *testing.T) {
 	r := NewMockReviewUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
-		Kind:       TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	},
 		"/root", "app", gitops.DiffLayer("commit"), mo.None[string](), mo.Some("tip")).
 		Return(ReviewDiff{}, errors.Join(review.ErrStale, gitops.ErrInvalidRef))
@@ -121,11 +136,12 @@ func TestDiffSectionsMapping(t *testing.T) {
 	r := NewMockReviewUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
-		Kind:       TargetKindTask,
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "/root", " app ", gitops.DiffLayerUnstaged, mo.None[string](), mo.None[string]()).
 		Return(ReviewDiff{
 			File: review.Change{

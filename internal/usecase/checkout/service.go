@@ -3,6 +3,9 @@ package checkout
 import (
 	"context"
 	"errors"
+	"slices"
+
+	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 
 	"github.com/samber/mo"
 
@@ -17,15 +20,17 @@ import (
 
 // Service reads recorded checkout scope and verifies its live path and identity.
 type Service struct {
-	origins ReviewOrigins
-	roots   RootReader
-	repo    Repository
-	dirs    DirResolver
-	git     GitInspector
+	agentScratchPatterns []string // Agent-owned paths excluded from sibling inventory.
+	origins              ReviewOrigins
+	roots                RootReader
+	repo                 Repository
+	dirs                 DirResolver
+	git                  GitInspector
 }
 
 // Service supplies the read-only checkout ports for Workbench.
 var (
+	_ workspaceuc.LiveWorktrees         = (*Service)(nil)
 	_ gitops.CheckoutAuthorizer         = (*Service)(nil)
 	_ webfile.RootVerifier              = (*Service)(nil)
 	_ liveworkspace.ReviewOwnerResolver = (*Service)(nil)
@@ -35,13 +40,21 @@ var (
 )
 
 // New joins the registry reader with live path and Git inspection.
-func New(repo Repository, dirs DirResolver, git GitInspector, origins ReviewOrigins, roots RootReader) *Service {
+func New(
+	repo Repository,
+	dirs DirResolver,
+	git GitInspector,
+	origins ReviewOrigins,
+	roots RootReader,
+	patterns []string,
+) *Service {
 	return &Service{
-		origins: origins,
-		roots:   roots,
-		repo:    repo,
-		dirs:    dirs,
-		git:     git,
+		agentScratchPatterns: slices.Clone(patterns),
+		origins:              origins,
+		roots:                roots,
+		repo:                 repo,
+		dirs:                 dirs,
+		git:                  git,
 	}
 }
 

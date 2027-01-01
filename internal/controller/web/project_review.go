@@ -12,21 +12,25 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 )
 
-// GetProjectChanges reports changes in one registered checkout.
+// GetProjectChanges reports changes in one project checkout.
 func (s *Service) GetProjectChanges(
 	ctx context.Context,
 	req webapi.GetProjectChangesRequestObject,
 ) (webapi.GetProjectChangesResponseObject, error) {
-	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId)
+	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectChanges400JSONResponse{Error: err.Error()}, nil
 	}
-	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), automaticTarget(target, MonitorGit),
-		automaticProjectChanges, req, func(job context.Context) (Changes, error) {
-			return s.reviewer.Changes(job, target, mo.PointerToOption(req.Params.Base),
-				mo.PointerToOption(req.Params.Commit), false)
-		})
+	v, err := s.readChanges(
+		ctx,
+		target,
+		req.Params.Automatic,
+		req.Params.Base,
+		req.Params.Commit,
+		automaticProjectChanges,
+		req,
+	)
 	if err == nil {
 		return webapi.GetProjectChanges200JSONResponse(mapChanges(v)), nil
 	}
@@ -53,7 +57,7 @@ func (s *Service) GetProjectDiff(
 	req webapi.GetProjectDiffRequestObject,
 ) (webapi.GetProjectDiffResponseObject, error) {
 	p := req.Params
-	target, err := projectReviewTarget(req.ProjectKey, p.WorktreeId)
+	target, err := projectReviewTarget(req.ProjectKey, p.WorktreeId, p.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectDiff400JSONResponse{Error: err.Error()}, nil

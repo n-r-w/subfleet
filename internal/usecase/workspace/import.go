@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"strings"
+	"errors"
+	"io/fs"
+	"slices"
+	"syscall"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 
@@ -27,112 +30,31 @@ func newWorktreeID() string {
 	return worktreeIDPrefix + hex.EncodeToString(bytes[:])
 }
 
-// DiscoverExternalWorktrees lists operator-owned checkouts eligible for explicit import.
-func (s *Service) DiscoverExternalWorktrees(ctx context.Context, key string) ([]workspace.LinkedWorktreeEntry, error) {
-	p, err := s.resolveProject(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	candidates, err := s.discoverExternal(ctx, p, "")
-	if err != nil {
-		return nil, err
-	}
-	var entries []workspace.LinkedWorktreeEntry
-	for i := range candidates {
-		entries = append(entries, candidates[i].entry)
-	}
-	return entries, nil
-}
-
-// importCandidate pairs a Git inventory entry with its verified live checkout.
-type importCandidate struct {
-	// entry is Git's worktree inventory record.
-	entry workspace.LinkedWorktreeEntry
-	// observed is the physical checkout that passed eligibility checks.
-	observed workspace.CheckoutInfo
-}
-
-// discoverExternal obtains fresh Git and registry evidence for both discovery and import.
-func (s *Service) discoverExternal(
-	ctx context.Context,
-	p workspace.Project,
-	candidatePath string,
-) ([]importCandidate, error) {
-	if !p.IsGit() {
-		return nil, workspace.ErrNotGitProject
-	}
-	entries, err := s.git.ListLinkedWorktrees(ctx, p.RootPath)
-	if err != nil {
-		return nil, err
-	}
-	registeredPaths, err := s.repo.ListActiveWorktreePaths(ctx)
-	if err != nil {
-		return nil, err
-	}
-	registered := make(map[string]struct{}, len(registeredPaths))
-	for _, path := range registeredPaths {
-		registered[path] = struct{}{}
-	}
-	var result []importCandidate
-	for _, e := range entries {
-		if candidatePath != "" && e.Path != candidatePath {
-			continue
-		}
-		observed, inspectErr := s.inspectImportCandidate(ctx, p, e, registered)
-		if inspectErr != nil {
-			return nil, inspectErr
-		}
-		if info, ok := observed.Get(); ok {
-			result = append(result, importCandidate{
-				entry:    e,
-				observed: info,
-			})
-		}
-	}
-	return result, nil
-}
-
-// inspectImportCandidate is the single allowed policy for linking an existing checkout to the registry.
-func (s *Service) inspectImportCandidate(
-	ctx context.Context,
-	p workspace.Project,
-	e workspace.LinkedWorktreeEntry,
-	registered map[string]struct{},
-) (mo.Option[workspace.CheckoutInfo], error) {
-	if e.IsMain || e.Bare || e.Prunable || e.Detached || e.Branch.OrEmpty() == "" {
-		return mo.None[workspace.CheckoutInfo](), nil
-	}
-	if _, present := registered[e.Path]; present {
-		return mo.None[workspace.CheckoutInfo](), nil
-	}
-	for _, pattern := range s.options.AgentScratchPatterns {
-		if pattern != "" && strings.Contains(e.Path+"/", pattern) {
-			return mo.None[workspace.CheckoutInfo](), nil
-		}
-	}
-	observed, err := s.git.InspectCheckout(ctx, e.Path)
-	if err != nil {
-		return mo.None[workspace.CheckoutInfo](), err
-	}
-	return mo.TupleToOption(observed,
-		observed.MatchesLinked(e.Path, p.GitCommonDir) && observed.Branch == e.Branch), nil
-}
-
 // ImportExternalWorktree rechecks eligibility immediately before registering an operator-owned checkout.
 func (s *Service) ImportExternalWorktree(ctx context.Context, key, path string) (WorktreeView, error) {
 	p, err := s.resolveProject(ctx, key)
 	if err != nil {
 		return WorktreeView{}, err
 	}
+	if !p.IsGit() {
+		return WorktreeView{}, workspace.ErrNotGitProject
+	}
 	path, err = s.dirs.ResolveWorkingDirectory(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return WorktreeView{}, errors.Join(workspace.ErrMissingWorkingDirectory, err)
+	}
 	if err != nil {
 		return WorktreeView{}, err
 	}
-	candidates, err := s.discoverExternal(ctx, p, path)
+	candidate, err := s.liveWorktrees.VerifyImportCandidate(ctx, p.RootPath, p.GitCommonDir.OrEmpty(), path)
 	if err != nil {
 		return WorktreeView{}, err
 	}
-	if len(candidates) == 0 {
+	registered, err := s.repo.ListActiveWorktreePaths(ctx)
+	if err != nil {
+		return WorktreeView{}, err
+	}
+	if slices.Contains(registered, path) {
 		return WorktreeView{}, workspace.ErrImportNotEligible
 	}
 	now := s.options.Now().UnixMilli()
@@ -142,7 +64,7 @@ func (s *Service) ImportExternalWorktree(ctx context.Context, key, path string) 
 		Path:              path,
 		Ownership:         workspace.OwnershipExternal,
 		BaseRef:           mo.None[string](),
-		LastKnownBranch:   candidates[0].observed.Branch,
+		LastKnownBranch:   candidate.Info.Branch,
 		Status:            workspace.WorktreeStatusReady,
 		CreatedBranch:     mo.None[string](),
 		CreatedBranchOID:  mo.None[string](),
@@ -151,10 +73,12 @@ func (s *Service) ImportExternalWorktree(ctx context.Context, key, path string) 
 		UpdatedAtMs:       now,
 		RemovedAtMs:       mo.None[int64](),
 	}
-	view := checkoutView(w, candidates[0].observed)
+	view := checkoutView(w, candidate.Info)
 	views := ProjectWorktrees{
-		Main:      WorktreeView{},
-		Worktrees: []WorktreeView{view},
+		Unregistered:      nil,
+		UnregisteredError: mo.None[string](),
+		Main:              WorktreeView{},
+		Worktrees:         []WorktreeView{view},
 	}
 	if countErr := s.countProjectCheckouts(ctx, p, &views); countErr != nil {
 		return WorktreeView{}, countErr
