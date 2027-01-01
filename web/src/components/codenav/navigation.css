@@ -1,8 +1,8 @@
 .sf-nav-picker {
   position: fixed;
   z-index: 1060;
-  width: min(440px, 100vw - 16px);
-  max-height: min(354px, 100vh - 16px);
+  box-sizing: border-box;
+  width: max-content;
   display: flex;
   flex-direction: column;
   background: var(--sf-surface);
@@ -37,6 +37,7 @@
 }
 .sf-nav-results {
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   border-top: 1px solid var(--sf-border);
   padding-bottom: 4px;
@@ -52,7 +53,8 @@
   top: 0;
   padding: 7px 12px 4px;
   background: var(--sf-surface);
-  color: var(--sf-text-muted);
+  color: var(--sf-text-secondary);
+  font-weight: 500;
   direction: rtl;
   text-align: left;
 }
@@ -61,6 +63,7 @@
   gap: 12px;
   width: 100%;
   align-items: center;
+  text-align: left;
   font: 12px / 1.5 monospace;
   padding: 5px 12px;
   color: inherit;
@@ -82,11 +85,18 @@
   font-size: 12px;
 }
 .sf-nav-results small {
+  flex: none;
   min-width: 6ch;
   text-align: right;
 }
+.sf-nav-message {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .sf-nav-preview {
   display: flex;
+  min-width: 0;
+  tab-size: 4;
 }
 .sf-nav-preview > span {
   min-width: 0;
@@ -96,6 +106,6 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
   color: var(--sf-link);
 }

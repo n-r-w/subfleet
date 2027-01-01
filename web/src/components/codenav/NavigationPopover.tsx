@@ -8,6 +8,7 @@ import { useDelayedValue } from '../../state/useDelayedValue';
 import { useDismissPointMenuOnScroll } from '../ui/ActionRow';
 import { IconButton } from '../ui/ViewHeader';
 import type { SymbolHit } from './navigationExtension';
+import { pickerLayout } from './pickerLayout';
 import type { CodeLocation } from './types';
 import './navigation.css';
 
@@ -31,8 +32,9 @@ function preview(row: CodeLocation) {
   const start = row.preview_start ?? 0;
   const from = Math.max(0, row.character - start),
     to = row.end_character - start;
-  // Keep the separator outside the RTL clipping run so it stays beside the match.
-  const prefix = row.preview.slice(0, from);
+  // Slice at the original UTF-16 offsets before removing outer indentation.
+  const prefix = row.preview.slice(0, from).trimStart();
+  // Keep separator whitespace beside the match, outside the RTL clipping run.
   const code = prefix.trimEnd();
   return (
     <span className="sf-nav-preview" title={row.preview}>
@@ -41,7 +43,7 @@ function preview(row: CodeLocation) {
       </span>
       <span>{prefix.slice(code.length)}</span>
       <mark>{row.preview.slice(from, to)}</mark>
-      <span>{row.preview.slice(to)}</span>
+      <span>{row.preview.slice(to).trimEnd()}</span>
     </span>
   );
 }
@@ -104,6 +106,34 @@ export function NavigationPopover({
       window.removeEventListener('pointerdown', outside, true);
     };
   }, [view, dismiss]);
+  const displayed = result || loading;
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!element || !displayed) return;
+    // Measure the full list once before filtering; resizing reuses its intrinsic size.
+    const style = element.style;
+    style.width = '';
+    style.maxHeight = '';
+    const { width, height } = element.getBoundingClientRect();
+    function place() {
+      const layout = pickerLayout(
+        hit.left,
+        hit.top,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight,
+      );
+      style.width = `${layout.width}px`;
+      style.maxHeight = `${layout.maxHeight}px`;
+      style.left = `${layout.left}px`;
+      style.top = `${layout.top}px`;
+      style.transform = layout.above ? 'translateY(-100%)' : '';
+    }
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [displayed, hit]);
   useLayoutEffect(() => {
     if (result) (input.current ?? panel.current)?.focus({ preventScroll: true });
   }, [result]);
@@ -112,7 +142,7 @@ export function NavigationPopover({
     void filter;
     if (selected) document.getElementById(selected)?.scrollIntoView({ block: 'nearest' });
   }, [selected, filter]);
-  if (!result && !loading) return null;
+  if (!displayed) return null;
   const message = !result
     ? labels.loading
     : typeof result === 'string'
@@ -123,19 +153,7 @@ export function NavigationPopover({
           ? labels.noMatch
           : labels.empty;
   return createPortal(
-    <div
-      ref={panel}
-      className="sf-nav-picker"
-      role="dialog"
-      tabIndex={-1}
-      aria-label={title}
-      style={{
-        left: `clamp(8px, ${hit.left}px, 100vw - 450px)`,
-        top: hit.top + 6,
-        // Move only as far as the actual panel height requires at the viewport edge.
-        transform: `translateY(min(0px, 100vh - ${hit.top + 14}px - 100%))`,
-      }}
-    >
+    <div ref={panel} className="sf-nav-picker" role="dialog" tabIndex={-1} aria-label={title}>
       <header>
         <strong>{title}</strong>
         {response?.truncated && <small>{labels.partial}</small>}

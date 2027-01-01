@@ -186,6 +186,7 @@ describe('CodeSourceSurface', () => {
     const onJump = vi.fn();
     const content = 'foo()';
     const draft = Text.of([content]);
+    const indented = '\t\treturn  foo()  ';
     const locations = ['one', 'two', 'three'].map((token, line) => ({
       token,
       line,
@@ -196,8 +197,8 @@ describe('CodeSourceSurface', () => {
       end_line: line,
       same_file: false,
       read_only: false,
-      preview: 'x foo()',
-      preview_start: 10,
+      preview: line === 1 ? indented : 'x foo()',
+      preview_start: line === 1 ? 2 : 10,
     }));
     const request = vi
       .spyOn(globalThis, 'fetch')
@@ -238,6 +239,9 @@ describe('CodeSourceSurface', () => {
     });
     expect(screen.getAllByRole('option')).toHaveLength(2);
     expect(screen.getAllByText('foo', { selector: 'mark' })).toHaveLength(2);
+    expect(screen.getByTitle(indented, { normalizer: (value) => value }).textContent).toBe(
+      'return  foo()',
+    );
     // Act
     fireEvent.keyDown(filter, { key: 'ArrowDown' });
     fireEvent.keyDown(filter, { key: 'Enter' });
