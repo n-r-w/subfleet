@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ActiveAgent, FleetActivity } from '../../api/types';
 import type { StreamConnectionState } from '../../state/useWebStream';
 import { detachedCheckoutLabel, formatCount, taskCardTitle } from '../../utils/format';
+import { ActivityIcon } from '../ui/ActivityIcon';
 import { ActiveSubagentCount, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
@@ -77,31 +78,6 @@ function WifiOffIcon() {
       <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
       <path d="M5 12.86a10 10 0 0 1 5.17-2.89" />
       <circle cx="12" cy="20" r="1.15" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-/** Renders the pulse waveform glyph representing daemon-wide agent activity. */
-function ActivityIcon({
-  pulsing,
-}: {
-  /** Applies gentle pulse animation while agents are active. */
-  pulsing: boolean;
-}) {
-  return (
-    <svg
-      className={pulsing ? 'sf-activity-pulse-svg' : undefined}
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
     </svg>
   );
 }

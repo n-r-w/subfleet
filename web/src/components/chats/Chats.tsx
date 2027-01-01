@@ -27,6 +27,7 @@ import {
 import { formatDateTime, formatFullDateTime } from '../../utils/time';
 import { REFERENCE_COPIED } from '../memory/referenceLabels';
 import { ActionRow } from '../ui/ActionRow';
+import { ActivityIcon } from '../ui/ActivityIcon';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon, WorktreeLabel } from '../ui/EntityIcon';
 import { formatContinuationLabel, LoadMoreButton } from '../ui/LoadMoreButton';
@@ -643,7 +644,7 @@ export const Chats: (props: ChatsProps) => ReactNode = memo(function Chats({
                               title={`${hiddenActivity.activeCount} active`}
                               aria-label={`${hiddenActivity.activeCount} active`}
                             >
-                              <span className="sf-spin-ring" aria-hidden="true" />
+                              <ActivityIcon pulsing={false} size={12} />
                               {hiddenActivity.activeCount}
                             </span>
                           )}
