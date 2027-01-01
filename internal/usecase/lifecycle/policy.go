@@ -39,6 +39,8 @@ func classifyRootWork(r *RootSnapshot) (classifiedWork, error) {
 		if root.Active {
 			w.counts.RunningChats++
 		}
+		// Unlike interactive Stop, lifecycle teardown must also release idle
+		// residents and saved runtimes before their history becomes unavailable.
 		if !r.Archived || w.needsRelease {
 			w.members = append(w.members, root)
 		}
@@ -107,18 +109,15 @@ func decideAdmission(q AdmissionQuery, s AdmissionSnapshot) (AdmissionPlan, erro
 	roots := s.Roots
 	if q.Filter == FilterArchived && (sel.Groups.Active() || sel.ScopeFingerprint.IsSome()) {
 		var ids []string
-		var filtered []RootSnapshot
 		for i := range roots {
 			r := &roots[i]
-			if r.Archived && sel.Groups.Matches(r.Groups.OrEmpty()) {
-				filtered = append(filtered, *r)
+			if q.IncludesCandidate(r.Archived, r.Groups.OrEmpty()) {
 				ids = append(ids, r.ID)
 			}
 		}
 		if expected, ok := sel.ScopeFingerprint.Get(); !ok || archivescope.Fingerprint(ids) != expected {
 			return AdmissionPlan{}, ErrArchiveScopeChanged
 		}
-		roots = filtered
 	}
 	if q.DeletesProject() {
 		if q.RequireEmpty && len(roots) > 0 {
@@ -144,13 +143,16 @@ func planRoots(q AdmissionQuery, roots []RootSnapshot) (AdmissionPlan, error) {
 	var managed []stopCandidate
 	for i := range roots {
 		r := &roots[i]
-		if q.Filter == FilterArchived && !r.Archived {
+		// Archive-only deletion ignores guards outside its scope. Active archive
+		// must detect competing operations even on already archived roots.
+		candidate := q.IncludesCandidate(r.Archived, r.Groups.OrEmpty())
+		if q.Filter == FilterArchived && !candidate {
 			continue
 		}
 		if r.GuardErr != nil {
 			return AdmissionPlan{}, r.GuardErr
 		}
-		if !q.IncludesArchiveState(r.Archived) {
+		if !candidate {
 			continue
 		}
 		w, err := classifyRootWork(r)
@@ -239,13 +241,12 @@ func FinalizeDelete(ctx context.Context, store Store, a Admission, archivedOnly 
 	return store.FinalizeDelete(
 		ctx,
 		a,
-		archivedOnly,
-		func(s FinalizeDeleteSnapshot) ([]string, error) { return decideFinalizeDelete(a, s) },
+		func(s FinalizeDeleteSnapshot) ([]string, error) { return decideFinalizeDelete(a, archivedOnly, s) },
 	)
 }
 
 // decideFinalizeDelete rejects project expansion before checking the surviving subset.
-func decideFinalizeDelete(a Admission, s FinalizeDeleteSnapshot) ([]string, error) {
+func decideFinalizeDelete(a Admission, archivedOnly bool, s FinalizeDeleteSnapshot) ([]string, error) {
 	if a.DeleteProjectRecord {
 		for _, id := range s.ProjectIDs {
 			if !slices.Contains(a.IDs, id) {
@@ -256,7 +257,7 @@ func decideFinalizeDelete(a Admission, s FinalizeDeleteSnapshot) ([]string, erro
 	ids := make([]string, 0, len(s.Roots))
 	for i := range s.Roots {
 		r := &s.Roots[i]
-		if s.ArchivedOnly && !r.Archived {
+		if archivedOnly && !r.Archived {
 			continue
 		}
 		if a.Groups.Active() && (r.Groups.IsNone() || !a.Groups.Matches(r.Groups.OrEmpty())) {

@@ -19,7 +19,6 @@ import (
 func (s *Service) FinalizeDelete(
 	ctx context.Context,
 	admitted uc.Admission,
-	archivedOnly bool,
 	decide func(uc.FinalizeDeleteSnapshot) ([]string, error),
 ) (uc.Deleted, error) {
 	var deleted uc.Deleted
@@ -28,7 +27,7 @@ func (s *Service) FinalizeDelete(
 		projectKey = admitted.ProjectKey
 	}
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		snap, err := s.deleteSnapshot(ctx, tx, admitted, archivedOnly)
+		snap, err := s.deleteSnapshot(ctx, tx, admitted)
 		if err != nil {
 			return err
 		}
@@ -112,12 +111,10 @@ func (s *Service) deleteSnapshot(
 	ctx context.Context,
 	tx *sql.Tx,
 	a uc.Admission,
-	archivedOnly bool,
 ) (uc.FinalizeDeleteSnapshot, error) {
 	snap := uc.FinalizeDeleteSnapshot{
-		Roots:        nil,
-		ProjectIDs:   nil,
-		ArchivedOnly: archivedOnly,
+		Roots:      nil,
+		ProjectIDs: nil,
 	}
 	var err error
 	if a.DeleteProjectRecord {

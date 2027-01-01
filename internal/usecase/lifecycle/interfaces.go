@@ -134,10 +134,10 @@ type Store interface {
 	FinalizeArchive(context.Context, Admission, func(FinalizeArchiveSnapshot) error) ([]string, error)
 	// InactiveRootIDs prefilters roots by last activity.
 	InactiveRootIDs(ctx context.Context, cutoffMS int64) ([]string, error)
-	// AdmitAutoArchive reports false for a missing or no longer inactive candidate.
-	AdmitAutoArchive(context.Context, string, int64, func(RootSnapshot) (AdmissionPlan, error)) (Admission, bool, error)
+	// AdmitAutoArchive returns an empty admission for a missing or no longer inactive candidate.
+	AdmitAutoArchive(context.Context, string, int64, func(RootSnapshot) (AdmissionPlan, error)) (Admission, error)
 	// FinalizeDelete deletes the approved subset and releases the original guards.
-	FinalizeDelete(context.Context, Admission, bool, func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error)
+	FinalizeDelete(context.Context, Admission, func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error)
 	// Abort releases guards after failed teardown or finalization.
 	Abort(context.Context, Admission) error
 	// Restore reactivates the selected archived roots.

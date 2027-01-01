@@ -86,12 +86,19 @@ func checkGuard(row *sql.Row) error {
 
 // Guard excludes admissions until the owning lifecycle transaction finalizes or aborts.
 func Guard(ctx context.Context, tx *sql.Tx, id string) error {
-	if err := CheckGuard(ctx, tx, id); err != nil {
+	const query = `INSERT OR IGNORE INTO task_lifecycle_guards(id) VALUES(?)`
+	result, err := tx.ExecContext(ctx, query, id)
+	if err != nil {
 		return err
 	}
-	const query = `INSERT INTO task_lifecycle_guards(id) VALUES(?)`
-	_, err := tx.ExecContext(ctx, query, id)
-	return err
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return branch.ErrFenced
+	}
+	return nil
 }
 
 // Unguard drops only the exclusion for the operation's originally admitted root.

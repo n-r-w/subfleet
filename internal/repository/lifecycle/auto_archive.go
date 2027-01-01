@@ -125,15 +125,13 @@ func (s *Service) AdmitAutoArchive(
 	id string,
 	cutoffMS int64,
 	decide func(uc.RootSnapshot) (uc.AdmissionPlan, error),
-) (uc.Admission, bool, error) {
+) (uc.Admission, error) {
 	var admitted uc.Admission
-	var found bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		candidate, ok, err := lookupAutoArchiveCandidate(ctx, tx, id, cutoffMS)
 		if err != nil || !ok {
 			return err
 		}
-		found = true
 		item, err := s.admissionRoot(ctx, tx, candidate, true)
 		if err != nil {
 			return err
@@ -146,9 +144,9 @@ func (s *Service) AdmitAutoArchive(
 		return s.install(ctx, tx, plan)
 	})
 	if err != nil {
-		return uc.Admission{}, false, err
+		return uc.Admission{}, err
 	}
-	return admitted, found, nil
+	return admitted, nil
 }
 
 // lookupAutoArchiveCandidate reads one eligible inactive root inside the writer transaction.

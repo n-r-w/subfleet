@@ -60,7 +60,7 @@ func TestDeleteTask(t *testing.T) {
 			RequireEmpty: false,
 		}, gomock.Any()).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(nil),
-		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, false, gomock.Any()).Return(deleted, nil),
+		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, gomock.Any()).Return(deleted, nil),
 		memory.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		drafts.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
@@ -141,7 +141,7 @@ func TestDeleteBatchScope(t *testing.T) {
 					Return(Admission{}, nil),
 				execution.EXPECT().ReleaseTasks(gomock.Any(), nil).Return(nil),
 				store.EXPECT().
-					FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly, gomock.Any()).
+					FinalizeDelete(gomock.Any(), Admission{}, gomock.Any()).
 					Return(deleted, nil),
 			)
 			if deleted.ProjectDeleted.IsSome() {

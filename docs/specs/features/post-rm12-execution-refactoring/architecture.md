@@ -57,7 +57,7 @@ The refactoring establishes single authoritative owners across eight active stru
    - Separate policy from transactional SQLite storage across **both** entry points using transactional decision callbacks (without re-entering the serialized SQLite writer):
      - **Interactive Stop (`usecase/execution` via `StopRepository`)**: `StopRepository` provides raw-snapshot / transactional-callback ports (`ReadBranchSnapshot`, `TransactStop`, `FinishStopMember`, `ReconcileOutstandingStops`). `usecase/execution` owns interactive preconditions (review validation, external lifecycle-guard check, `reviewed.Covers(current) && len(current.Members) > 0`, conflict scope) and invokes `branch.PlanFence`, `chat.State.HoldForStop`, `branch.ClassifyOperation`, `branch.CanReleaseExclusions`, and `branch.CanClearStartupRetention` inside the repository's writer transaction.
      - **Lifecycle Archive/Delete, Auto-Archive & Summary (`usecase/lifecycle` via `lifecycle.Store` -> `repository/lifecycle` -> `repository/execution` `*sql.Tx` seam)**:
-       - `usecase/lifecycle` owns all lifecycle admission, finalization eligibility, confirmation, filtering, and work-classification policy (`classifyRootWork`, `decideAdmission`, `decideFinalizeArchive`, `decideFinalizeDelete`, `decideProjectSummary`):
+       - `usecase/lifecycle` owns all lifecycle admission, finalization eligibility, confirmation, filtering, and work-classification policy (`classifyRootWork`, `decideAdmission`, `decideFinalizeArchive`, `decideFinalizeDelete`, `ReadSummary`):
          - Admission: scoped archived group filtering and `archivescope.Fingerprint` validation, empty-only project-deletion consent, applicable project/root guard checks, per-root active-work counting (`RunningChats`, `ActiveSubagents`, `ExternalActiveSessions`), `stop_active` confirmation (`ActiveWorkError`), owner-wide pre-existing stopping rejection (evaluated after confirmation, before empty-scope skip), and decided `branch.PlanFence` + `chat.State.HoldForStop()` values.
          - Finalization: for `FinalizeArchive`, checks `NeedsRelease` on surviving non-archived roots; for `FinalizeDelete`, rejects newly visible project history when deleting a project registry (before drain checks), otherwise narrows `admitted.IDs` against current archive state and `projectgroup.Filter.Matches` (never widening and never re-running fingerprint equality), and checks `NeedsRelease` only on surviving eligible roots.
          - Auto-archive: missing or no-longer-inactive candidates exit before mutations; guarded busy/fenced rejections return through `s.db.Transact` so rollback errors remain visible, and `usecase/lifecycle` interprets a clean (non-joined) `ActiveWorkError` / `branch.ErrFenced` as a skip only after the store transaction returns.
@@ -169,7 +169,7 @@ flowchart TD
         Archive/delete tx persistence`"]
         repoexec["`**repository/execution**
         Managed & Stop tx persistence
-        ReadLifecycleRoot / FenceScope`"]
+        ReadLifecycleRoot / WriteLifecycleFence`"]
         reporeg["`**repository/registration**
         Indexed VerifyRegistration`"]
         repoinsp["`**repository/inspection**
@@ -237,7 +237,7 @@ flowchart TD
   - Sharing `branch.LineageFact` across `usecase/execution` and `usecase/lifecycle` avoids duplicating raw lineage DTOs across usecase packages.
   - Replacing `map[string]chat.State` with 3-field `chat.Fault` and retiring `Receipt.CommittedSteeringRevision` reduces state and complexity.
   - Dropping `FND.31` avoids modifying already-aligned queue code.
-- **Overall assessment**: Every structural change directly resolves a verified defect, boundary violation, hot SQLite fleet scan, or duplication (`DEC.01`–`DEC.11`) with net simplification across contracts and storage.
+- **Overall assessment**: Every structural change directly resolves a verified defect, boundary violation, hot SQLite fleet scan, or duplication (`DEC.01`–`DEC.10`) with net simplification across contracts and storage.
 - **Specification boundary**:
   - Architecture fixes package ownership, consumer interface boundaries, dependency direction, domain models, and migration/data-preservation invariants.
   - Exact Go helper names, SQL alias formatting, file splits, and commit order belong to the transition plan and implementation.
@@ -261,8 +261,8 @@ No new top-level layers or catch-all packages are introduced. All changes stay i
   - taskroot/  - consolidated downward & upward ancestry CTEs and PK-indexed CheckOwnerGuard
   - activity/  - upward lineage consumers (write.go, call.go)
   - registration/ - PK-indexed VerifyRegistration via taskroot.OwnerLineageCTE
-  - execution/ - ReserveResult/ChangeResult returning committed chat.State, Stop transactional callbacks, narrowed ReadLifecycleRoot/FenceLifecycleScope, PK-indexed checkOwnerCheckout, managed_attempts.stopped_by read/write
-  - lifecycle/ - thin transactional persistence adapter delegating admission/summary/drain decisions to usecase/lifecycle callbacks
+  - execution/ - ReserveResult/ChangeResult returning committed chat.State, Stop transactional callbacks, narrowed ReadLifecycleRoot/WriteLifecycleFence, PK-indexed checkOwnerCheckout, managed_attempts.stopped_by read/write
+  - lifecycle/ - thin transactional persistence adapter providing mutation callbacks and a read-only summary snapshot to usecase/lifecycle
   - inspection/ - persisted managed_attempts.stopped_by projection and taskroot CTE consumers
 - internal/controller/web/ - direct StoppedBy mapping
 - internal/infra/driver/
@@ -291,7 +291,7 @@ No new top-level layers or catch-all packages are introduced. All changes stay i
   - Raw-snapshot / transactional-callback methods (`ReadBranchSnapshot`, `TransactStop`, `FinishStopMember`, `ReconcileOutstandingStops`), keeping `Fenced`, `ReserveLaunch`, and `ForgetLaunch`.
   - Provider: `internal/repository/execution`.
 - **`lifecycle.Store` (`internal/usecase/lifecycle/interfaces.go`)**:
-  - Shifts archive/delete/auto-archive admission, drain verification, and project summary to transactional snapshot/callback ports (`Admit`, `AdmitAutoArchive`, `FinalizeArchive`, `FinalizeDelete`, `ReadProjectSummary`, plus unchanged `InactiveRootIDs`, `Abort`, `Restore`).
+  - Uses transactional callbacks for admission and drain verification (`Admit`, `AdmitAutoArchive`, `FinalizeArchive`, `FinalizeDelete`). `ReadProjectSummary` returns a consistent snapshot; `ReadSummary` aggregates it after the read transaction ends. `InactiveRootIDs`, `Abort`, and `Restore` are unchanged.
   - Provider: `internal/repository/lifecycle`.
 - **`lifecycle.StopStore` (`internal/repository/lifecycle/service.go`)**:
   - Narrows its transaction-local `*sql.Tx` seam to pure persistence helpers (`ReadLifecycleRoot`, `WriteLifecycleFence`), moving work counting, `NeedsRelease`, owner-wide stopping conflict checks, empty-scope handling, `branch.Review`, `branch.PlanFence`, and `HoldForStop` into `usecase/lifecycle`.
@@ -351,7 +351,7 @@ No new trust boundaries are introduced. Subfleet remains a local single-owner da
 
 - **DEC.01 (Drop `FND.31`)**: Audited current code confirms `Claim(true)` already delegates directly to `CanResume()` and `settlementChange` calls `Claim(false)` without redundant Stop rechecks.
 - **DEC.02 (Factual shared primitives without artificial wrappers for `FND.18`)**: Share universal domain predicates/terminal classification, package-local `DriverEvent` classifications, and bounded `interruptHandle` while keeping `actor` and `chatActor` loops, authorizations, close ordering, and drain replay separate.
-- **DEC.03 (Transactional callbacks for both interactive Stop and archive/delete lifecycle under `FND.20`)**: Place interactive Stop policy in `usecase/execution` and archive/delete/auto-archive admission, finalization eligibility, and summary policy in `usecase/lifecycle`, both executed inside repository-owned SQLite transactions via callbacks, while narrowing `repository/execution/lifecycle.go` to pure `*sql.Tx` persistence (`ReadLifecycleRoot`, `WriteLifecycleFence`) sharing `branch.LineageFact`, `branch.PlanFence`, `chat.State.HoldForStop`, and `writeStopAdmission`.
+- **DEC.03 (Transactional callbacks for both interactive Stop and archive/delete lifecycle under `FND.20`)**: Place interactive Stop policy in `usecase/execution` and archive/delete/auto-archive admission and finalization eligibility in `usecase/lifecycle`. Mutation decisions run via callbacks inside repository-owned SQLite transactions. `usecase/lifecycle` aggregates summaries after `ReadProjectSummary` closes the reader transaction. Narrow `repository/execution/lifecycle.go` to pure `*sql.Tx` persistence (`ReadLifecycleRoot`, `WriteLifecycleFence`) sharing `branch.LineageFact`, `branch.PlanFence`, `chat.State.HoldForStop`, and `writeStopAdmission`.
 - **DEC.04 (`domain/branch` depends only on `domain/execution`)**: `domain/chat` already imports `domain/branch`. Keeping `LineageFact` and branch Stop rules in `domain/branch` and managed stop predicates on `chat.State` preserves acyclic domain dependencies cleanly.
 - **DEC.05 (Committed `ReserveResult`/`ChangeResult` + narrow `chat.Fault` for `FND.28`)**: Preserve both `Replayed` and `Registered` on creation, define the exact conversation/controls commitment guarantee, retire `Receipt.CommittedSteeringRevision`, and store only `{ID, Version, Diagnostic}` in `chat.Fault`.
 - **DEC.06 (PK-indexed upward `OwnerLineageCTE` across all four single-owner hot statements for `FND.30`)**: Consolidate downward and upward ancestry CTEs in `taskroot` and switch `activity/call.go`, `taskroot/guard.go`, `execution/checkout_guard.go`, and `registration/orchestrator.go` (`VerifyRegistration`) off fleet-wide `task_owners` traversal.

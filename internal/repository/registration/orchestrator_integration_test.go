@@ -4,7 +4,6 @@ package registration
 
 import (
 	"database/sql"
-	"strings"
 	"testing"
 
 	"github.com/samber/mo"
@@ -25,33 +24,11 @@ func TestRegistrationPlan(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	check := func(tx *sql.Tx) error {
 		// Act on the actual verifier statement.
-		rows, queryErr := tx.QueryContext(ctx, "EXPLAIN QUERY PLAN "+verifyOrchestrator, "token", "parent")
-		require.NoError(t, queryErr)
-		defer func() { require.NoError(t, rows.Close()) }()
-		var details []string
-		for rows.Next() {
-			var id, parent, unused int
-			var detail string
-			require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
-			details = append(details, detail)
-		}
-		require.NoError(t, rows.Err())
-		// Assert indexed credential, seed, recursive steps and final root lookup.
-		plan := strings.Join(details, "\n")
-		t.Log(plan)
-		for _, bad := range []string{
-			"CO-ROUTINE owners", "MATERIALIZE owners", "SCAN root", "SCAN owners", "SCAN task_owners",
-		} {
-			require.NotContains(t, plan, bad)
-		}
-		require.Regexp(t, `SEARCH o USING INDEX sqlite_autoindex_orchestrators_\d+ \(token_hash=\?\)`, plan)
-		seed, step, ok := strings.Cut(plan, "RECURSIVE STEP")
-		require.True(t, ok)
-		const owner = `SEARCH o USING INDEX sqlite_autoindex_orchestrators_\d+ \(id=\?\)`
-		require.Regexp(t, owner, seed)
-		require.Regexp(t, owner, step)
-		require.Regexp(t, `SEARCH s USING INDEX sqlite_autoindex_sessions_\d+ \(id=\?\)`, step)
-		require.Regexp(t, `SEARCH root USING INDEX sqlite_autoindex_orchestrators_\d+ \(id=\?\)`, plan)
+		plan := lineagetest.Plan(t, tx, verifyOrchestrator, []string{"orchestrators"}, "token", "parent")
+		// Assert indexed credential and final root lookups.
+		const index = `(?:COVERING )?INDEX \S+`
+		require.Regexp(t, `SEARCH o USING `+index+` \(token_hash=\?\)`, plan)
+		require.Regexp(t, `SEARCH root USING (?:PRIMARY KEY|`+index+`) \(id=\?\)`, plan)
 		return nil
 	}
 	reader, err := db.Reader.BeginTx(ctx, nil)

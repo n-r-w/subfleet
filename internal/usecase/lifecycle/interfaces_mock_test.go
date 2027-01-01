@@ -110,13 +110,12 @@ func (mr *MockStoreMockRecorder) Admit(arg0, arg1, arg2 any) *gomock.Call {
 }
 
 // AdmitAutoArchive mocks base method.
-func (m *MockStore) AdmitAutoArchive(arg0 context.Context, arg1 string, arg2 int64, arg3 func(RootSnapshot) (AdmissionPlan, error)) (Admission, bool, error) {
+func (m *MockStore) AdmitAutoArchive(arg0 context.Context, arg1 string, arg2 int64, arg3 func(RootSnapshot) (AdmissionPlan, error)) (Admission, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AdmitAutoArchive", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(Admission)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // AdmitAutoArchive indicates an expected call of AdmitAutoArchive.
@@ -141,18 +140,18 @@ func (mr *MockStoreMockRecorder) FinalizeArchive(arg0, arg1, arg2 any) *gomock.C
 }
 
 // FinalizeDelete mocks base method.
-func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 bool, arg3 func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error) {
+func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FinalizeDelete", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "FinalizeDelete", arg0, arg1, arg2)
 	ret0, _ := ret[0].(Deleted)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // FinalizeDelete indicates an expected call of FinalizeDelete.
-func (mr *MockStoreMockRecorder) FinalizeDelete(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockStoreMockRecorder) FinalizeDelete(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeDelete", reflect.TypeOf((*MockStore)(nil).FinalizeDelete), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeDelete", reflect.TypeOf((*MockStore)(nil).FinalizeDelete), arg0, arg1, arg2)
 }
 
 // InactiveRootIDs mocks base method.

@@ -56,7 +56,7 @@ func Exec(t *testing.T, tx *sql.Tx, query string, args ...any) {
 }
 
 // Plan checks indexed seeds separately from the recursive parent lookups.
-func Plan(t *testing.T, tx *sql.Tx, query string, seeds []string, args ...any) {
+func Plan(t *testing.T, tx *sql.Tx, query string, seeds []string, args ...any) string {
 	t.Helper()
 	// Act on the same connection as the admission or activity write.
 	rows, err := tx.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
@@ -73,7 +73,9 @@ func Plan(t *testing.T, tx *sql.Tx, query string, seeds []string, args ...any) {
 	// Assert only the selected ancestry is expanded.
 	plan := strings.Join(details, "\n")
 	t.Log(plan)
-	for _, bad := range []string{"CO-ROUTINE owners", "SCAN root", "SCAN owners", "SCAN task_owners"} {
+	for _, bad := range []string{
+		"CO-ROUTINE owners", "MATERIALIZE owners", "SCAN root", "SCAN owners", "SCAN task_owners",
+	} {
 		require.NotContains(t, plan, bad)
 	}
 	seed, step, ok := strings.Cut(plan, "RECURSIVE STEP")
@@ -83,6 +85,7 @@ func Plan(t *testing.T, tx *sql.Tx, query string, seeds []string, args ...any) {
 	}
 	requireKey(t, step, "sessions")
 	requireKey(t, step, "orchestrators")
+	return plan
 }
 
 // requireKey recognizes SQLite primary key and implicit unique index searches on id.

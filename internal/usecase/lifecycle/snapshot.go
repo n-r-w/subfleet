@@ -64,12 +64,12 @@ func (q AdmissionQuery) DeletesProject() bool {
 	return q.Filter == FilterAll && q.Selection.Project != "" && q.Selection.Task == ""
 }
 
-// IncludesArchiveState identifies roots whose execution evidence is needed.
-func (q AdmissionQuery) IncludesArchiveState(archived bool) bool {
-	if archived {
-		return q.Filter != FilterActive
+// IncludesCandidate identifies roots whose execution evidence is needed.
+func (q AdmissionQuery) IncludesCandidate(archived bool, groups []string) bool {
+	if q.Filter == FilterArchived {
+		return archived && q.Selection.Groups.Matches(groups)
 	}
-	return q.Filter != FilterArchived
+	return !archived || q.Filter != FilterActive
 }
 
 // AdmissionSnapshot holds facts before guard installation.
@@ -110,8 +110,6 @@ type FinalizeDeleteSnapshot struct {
 	Roots []RootSnapshot
 	// ProjectIDs includes newly visible history for registry deletion.
 	ProjectIDs []string
-	// ArchivedOnly restricts deletion to roots still archived.
-	ArchivedOnly bool
 }
 
 // ProjectSummarySnapshot captures registration and history on one reader.

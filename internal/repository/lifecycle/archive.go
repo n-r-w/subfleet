@@ -116,7 +116,7 @@ func (s *Service) Admit(
 			}
 		}
 		for _, r := range selected {
-			item, readErr := s.admissionRoot(ctx, tx, r, q.IncludesArchiveState(r.archived))
+			item, readErr := s.admissionRoot(ctx, tx, r, q.IncludesCandidate(r.archived, groups[r.project.Key]))
 			if readErr != nil {
 				return readErr
 			}

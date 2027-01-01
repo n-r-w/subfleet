@@ -172,7 +172,7 @@ func (s *Service) runAutoArchiveSweep(ctx context.Context, days int) {
 
 // AdmitAutoArchive treats busy roots as skips only after a clean rollback.
 func AdmitAutoArchive(ctx context.Context, store Store, id string, cutoffMS int64) (Admission, error) {
-	a, found, err := store.AdmitAutoArchive(ctx, id, cutoffMS, func(r RootSnapshot) (AdmissionPlan, error) {
+	a, err := store.AdmitAutoArchive(ctx, id, cutoffMS, func(r RootSnapshot) (AdmissionPlan, error) {
 		return planRoots(AdmissionQuery{
 			Selection:    Selection{},
 			Filter:       FilterActive,
@@ -180,7 +180,7 @@ func AdmitAutoArchive(ctx context.Context, store Store, id string, cutoffMS int6
 			RequireEmpty: false,
 		}, []RootSnapshot{r})
 	})
-	if isCleanAutoArchiveSkip(err) || (!found && err == nil) {
+	if isCleanAutoArchiveSkip(err) {
 		return Admission{}, nil
 	}
 	return a, err

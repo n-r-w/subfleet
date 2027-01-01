@@ -176,7 +176,7 @@ func TestAutoArchiveReloadSupersedesInFlightSweep(t *testing.T) {
 			store.EXPECT().InactiveRootIDs(gomock.Any(), initialCutoff).Return([]string{"orch-1", "orch-2"}, nil),
 			store.EXPECT().
 				AdmitAutoArchive(gomock.Any(), "orch-1", initialCutoff, gomock.Any()).
-				Return(admitted1, true, nil),
+				Return(admitted1, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admitted1.Members).DoAndReturn(
 				func(context.Context, []branch.Node) error {
 					close(entered)
@@ -236,15 +236,15 @@ func TestAutoArchivePartialFailureContinuesAndNotifiesCommitted(t *testing.T) {
 				Return([]string{"orch-bad", "orch-skip", "orch-ok"}, nil),
 			store.EXPECT().
 				AdmitAutoArchive(gomock.Any(), "orch-bad", cutoff, gomock.Any()).
-				Return(admittedBad, true, nil),
+				Return(admittedBad, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admittedBad.Members).Return(errors.New("close failed")),
 			store.EXPECT().Abort(gomock.Any(), admittedBad).Return(nil),
 			store.EXPECT().
 				AdmitAutoArchive(gomock.Any(), "orch-skip", cutoff, gomock.Any()).
-				Return(Admission{}, false, nil),
+				Return(Admission{}, nil),
 			store.EXPECT().
 				AdmitAutoArchive(gomock.Any(), "orch-ok", cutoff, gomock.Any()).
-				Return(admittedOK, true, nil),
+				Return(admittedOK, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admittedOK.Members).Return(nil),
 			store.EXPECT().FinalizeArchive(gomock.Any(), admittedOK, gomock.Any()).Return([]string{"orch-ok"}, nil),
 			live.EXPECT().NotifyTasksChanged([]string{"orch-ok"}),
@@ -284,7 +284,7 @@ func TestAutoArchiveShutdownDrainsInFlightCandidate(t *testing.T) {
 		}
 		gomock.InOrder(
 			store.EXPECT().InactiveRootIDs(gomock.Any(), cutoff).Return([]string{"orch-1", "orch-2"}, nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-1", cutoff, gomock.Any()).Return(admitted1, true, nil),
+			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-1", cutoff, gomock.Any()).Return(admitted1, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admitted1.Members).DoAndReturn(
 				func(context.Context, []branch.Node) error {
 					close(entered)

@@ -1,6 +1,6 @@
 # Delivery Plan: Post-RM12 Managed Execution, Stop, and Driver Lifecycle Refactoring (RM26)
 
-Incremental transition plan implementing [architecture.md](architecture.md) for the eight active/shifted seams audited from [proposal.md](proposal.md) (`FND.18`, `FND.20`, `FND.28`, `FND.30`, `FND.34`, `FND.37`, `FND.41`, `FND.43`; `FND.31` verified already resolved and excluded), preserving external behavior, public contracts, and existing SQLite session data.
+Incremental transition plan implementing [architecture.md](architecture.md) for the eight active/shifted seams audited from [proposal.md](proposal.md) (`FND.18`, `FND.20`, `FND.28`, `FND.30`, `FND.34`, `FND.37`, `FND.41`, `FND.43`; `FND.31` verified already resolved and excluded), preserving external behavior except for the documented `FND.28` and `FND.41` corrections, public contracts, and existing SQLite session data.
 
 ## Key definitions and abbreviations
 
@@ -21,7 +21,7 @@ See [architecture.md](architecture.md) sections **Evolution, Compatibility, and 
 4. **Step 4 (`FND.18`, `FND.20`) — Shared execution lifecycle primitives and Stop policy separation**: Extract shared factual predicates (`HasRetainedWork`, `Settlement.Outcome()`), `DriverEvent` classification helpers, and bounded `interruptHandle` in execution; move branch Stop policy (`ApplyOperations`, `PlanFence`, `ClassifyOperation`, `CanReleaseExclusions`, `CanClearStartupRetention`) and domain predicates (`chat.State` stop/release helpers) out of `repository/execution/stop.go` and `lifecycle.go` while preserving transactional atomicity across both interactive `StopRepository` callbacks and transaction-local `lifecycle.StopStore`.
 5. **Step 5 — Documentation sync and baseline verification** (completed at `31150a05`).
 6. **Step 6 (`DEC.06`, `DEC.10`) — Indexed `VerifyRegistration` and shared Pi `!isCompacting` guard**: Switch `internal/repository/registration/orchestrator.go` (`verifyOrchestrator`) off `task_owners` onto PK-indexed `taskroot.OwnerLineageCTE` with writer/reader query-plan tests, and move `isCompacting` into shared `nativeState.checkIdle` in `internal/infra/driver/pi/submission/get_state.go` with unit, integration, and E2E coverage for delegated Pi cold resume.
-7. **Step 7 (`DEC.03`) — Extract archive/delete/auto-archive and summary policy into `usecase/lifecycle`**: Move `LineageFact` into `internal/domain/branch`, move batch admission, finalization eligibility, owner-wide Stop conflict, `branch.PlanFence`/`HoldForStop`, drain verification, post-rollback auto-archive skip, and project summary counting into `internal/usecase/lifecycle` via transactional `lifecycle.Store` callbacks, and narrow `repository/lifecycle` and `repository/execution/lifecycle.go` (`ReadLifecycleRoot`, `WriteLifecycleFence`) to pure transactional persistence.
+7. **Step 7 (`DEC.03`) — Extract archive/delete/auto-archive and summary policy into `usecase/lifecycle`**: Move `LineageFact` into `internal/domain/branch`, move batch admission, finalization eligibility, owner-wide Stop conflict, `branch.PlanFence`/`HoldForStop`, drain verification, post-rollback auto-archive skip, and project summary counting into `internal/usecase/lifecycle` using transactional `lifecycle.Store` callbacks for mutations and a returned snapshot for summaries, and narrow `repository/lifecycle` and `repository/execution/lifecycle.go` (`ReadLifecycleRoot`, `WriteLifecycleFence`) to pure transactional persistence.
 8. **Step 8 — Final combined verification**: Re-run full `task fmt`, `task fix_dry_run`, `task lint`, timed `task check` (coverage >= 90%, wall time within +10% of 54s baseline), `task check-race`, and independent behavioral and code-quality assessments over the expanded diff.
 
 ## Entities and Invariants
@@ -34,7 +34,7 @@ See [architecture.md](architecture.md) section **Folder structure**. No new top-
 
 ## Backward Compatibility
 
-See [architecture.md](architecture.md) section **Evolution, Compatibility, and Transition**. Internal Go interfaces, mocks, and SQLite schema have no backward-compatibility requirement beyond preserving all existing SQLite session, conversation, history, work-stage, and Stop data in place via forward migration `042_managed_stopped_by.sql`. External APIs, MCP tools, CLI, and driver wire protocols remain preserved (with the two documented committed-state corrections under `FND.28`).
+See [architecture.md](architecture.md) section **Evolution, Compatibility, and Transition**. Internal Go interfaces, mocks, and SQLite schema have no backward-compatibility requirement beyond preserving all existing SQLite session, conversation, history, work-stage, and Stop data in place via forward migration `042_managed_stopped_by.sql`. External APIs, MCP tools, CLI, and driver wire protocols remain preserved (with the two documented committed-state corrections under `FND.28` and the delegated Pi cold-resume refusal during compaction under `DEC.10`).
 
 ## Order of Work
 
@@ -52,7 +52,7 @@ Execution runs sequentially in one isolated Git worktree (`/tmp/subfleet-rm26-ex
 
 ### Delivery Boundaries
 
-All five steps ship together as a single delivery unit (`UNT.01`), because internal interface, mock, migration, and documentation updates belong to one cohesive RM26 branch landing together without partial states on `master`.
+All eight steps ship together as a single delivery unit (`UNT.01`), because internal interface, mock, migration, and documentation updates belong to one cohesive RM26 branch landing together without partial states on `master`.
 
 ## Overengineering and Overspecification Considerations
 
@@ -71,7 +71,7 @@ Deliver all eight active/shifted RM26 structural refactorings (`FND.18`, `FND.20
 #### Behavior
 
 - **Operator HTTP / SSE / Web Workbench**: Identical wire contracts and behaviors across task list, task detail, history timeline, Stop scope preview/admission/receipts, archive/delete confirmation, workspace project registration wakes, and model refresh — plus the two documented `FND.28` committed-state corrections (same-version live faults no longer mask independently updated controls/Stop exclusions; applied stateless model refresh returns the committed revision).
-- **MCP tools & delegated execution**: Strictly identical session start/send/wait/status/stop, automatic delivery, unread-result protection, parent-vs-user Stop attribution, and delegated ACP retries.
+- **MCP tools & delegated execution**: Except that delegated Pi cold resume refuses a compacting session (`DEC.10`), preserve session start/send/wait/status/stop, automatic delivery, unread-result protection, parent-vs-user Stop attribution, and delegated ACP retries.
 - **Managed drivers (Pi, ACP, Codex)**: Identical wire messages, tool filtering, resume verification, ACP non-replay guarantee, Pi guidance file contents, ACP native vs fallback `<system_instructions>` blocks, and Codex split `developerInstructions` + `additionalContext`.
 - **SQLite upgrades**: Populated pre-`042` databases upgrade cleanly in place with all sessions, attempts, events, cursors, receipts, and Stop fences preserved and historical stopped managed attempts retaining `'user'` attribution.
 
@@ -109,6 +109,8 @@ Deliver all eight active/shifted RM26 structural refactorings (`FND.18`, `FND.20
 - **Step 5 (Docs & Verification)**:
   - `docs/roadmap.md`, `docs/arch.md` (only sections affected by updated internal ownership/contracts), `docs/specs/features/post-rm12-execution-refactoring/proposal.md` (if needed to link architecture/plan without losing history).
 
+- **Steps 6–8**: Complete the registration and Pi changes, lifecycle policy extraction and combined checks described in [Main Changes](#main-changes), in [delivery order](#order-of-work).
+
 #### Requirements for the performer
 
 - Go 1.27 proficiency with Clean Architecture, `ifaceguard` strict consumer-owned interface assertions, `exhaustruct_v5`, `samber/mo`, `encoding/json/v2`, and `mockgen` regeneration.
@@ -122,7 +124,9 @@ Deliver all eight active/shifted RM26 structural refactorings (`FND.18`, `FND.20
   - Step 2: `go test ./internal/usecase/execution/... ./internal/infra/driver/...` (both `!integration` and `-tags=integration`) + `task lint`.
   - Step 3: `go test ./internal/domain/chat/... ./internal/usecase/execution/... ./internal/usecase/live/... ./internal/usecase/webmonitor/... ./internal/repository/sqlite/... ./internal/repository/execution/... ./internal/repository/inspection/... ./internal/controller/web/...` (both `!integration` and `-tags=integration`) + affected `tests/` E2E cases + `task lint`.
   - Step 4: `go test ./internal/domain/... ./internal/usecase/execution/... ./internal/usecase/fleet/... ./internal/usecase/lifecycle/... ./internal/repository/execution/... ./internal/repository/lifecycle/...` (both `!integration` and `-tags=integration`) + affected `tests/` E2E cases + `task lint`.
-- **Combined full verification (Step 5)**:
+  - Step 6: Check indexed registration on reader and writer, Pi idle qualification, pipe confirmation and the compacting cold-resume E2E case.
+  - Step 7: Check lifecycle admission, rollback, drain and summary policy with unit tests and repository integration tests, including execution and app wiring.
+- **Combined full verification (Step 5 baseline, repeated through Step 8)**:
   - `task fmt`
   - `task fix_dry_run` (analyze and apply safe fixes if any)
   - `task build-web` (if needed to ensure embedded assets are fresh)
@@ -140,7 +144,7 @@ Deliver all eight active/shifted RM26 structural refactorings (`FND.18`, `FND.20
 
 #### Relation
 
-- **Edit dependencies**: Step 0 -> Step 1 -> Step 2 -> Step 3 -> Step 4 -> Step 5 (Steps 1 and 2 have no code overlap, sequenced to avoid worktree/cache contention; Steps 3 and 4 directly depend on earlier execution/driver contract commits).
+- **Edit dependencies**: Step 0 -> Step 1 -> Step 2 -> Step 3 -> Step 4 -> Step 5 -> Step 6 -> Step 7 -> Step 8 (Steps 1 and 2 have no code overlap, sequenced to avoid worktree/cache contention; Steps 3 and 4 directly depend on earlier execution/driver contract commits).
 - **Check conflicts**: All commands run inside `/tmp/subfleet-rm26-exec-refactor` sharing Go build/test caches and embedded `internal/controller/web/dist`; run checks strictly sequentially per step (no concurrent `go test` / `task lint` in the same worktree).
 
 #### Risks
@@ -154,8 +158,8 @@ Deliver all eight active/shifted RM26 structural refactorings (`FND.18`, `FND.20
 
 - **Unit tests (`!integration`)**: Domain predicates (`domain/execution`, `domain/branch`, `domain/chat`), `ComposeGuidance` / `Input.CombinedGuidance`, ACP `RefreshEvidence` retry barrier, Pi `resolveSessionID` / `checkIdle`, narrow `chat.Fault.Overlay`, Stop policy callbacks and attribution precedence.
 - **Package integration tests (`-tags=integration`)**: Pinned-SQLite `EXPLAIN QUERY PLAN` writer checks (`FND.30`), pre-`042` database migration upgrade (`FND.34`), `ReserveChat`/`ChangeChat` committed state + `Replayed`/`Registered` flags (`FND.28`), transactional `StopRepository` & `lifecycle.StopStore` (`FND.20`), Pi/ACP driver integration suites (`FND.37`/`FND.41`/`FND.43`).
-- **End-to-end tests (`tests/` via `itestkit`)**: Full daemon wiring verification for the two observable `FND.28` committed-state corrections (if not already covered end-to-end: applied stateless model refresh returning committed revision, and non-masking live fault behavior / Stop attribution end-to-end).
-- **Independent verification**: Post-implementation behavioral review (zero logic drift against baseline + explicit `FND.28` corrections), code-quality review (Go conventions, comments, `ifaceguard`, Clean Architecture), and simplification audit across the full branch diff.
+- **End-to-end tests (`tests/` via `itestkit`)**: Full daemon wiring verification for delegated Pi cold-resume refusal during compaction and the two observable `FND.28` committed-state corrections (if not already covered end-to-end: applied stateless model refresh returning committed revision, and non-masking live fault behavior / Stop attribution end-to-end).
+- **Independent verification**: Post-implementation behavioral review (no drift outside the explicit `FND.28` and `DEC.10` corrections), code-quality review (Go conventions, comments, `ifaceguard`, Clean Architecture), and simplification audit across the full branch diff.
 - **Remaining limits**: Live external LLM provider calls (`agy`, real `pi`/`codex` models) are out of scope per `docs/guidelines/go-testing.md`; driver tests use deterministic test fixtures and fake processes.
 
 ## Dependencies and Resourcing
@@ -184,6 +188,6 @@ No deviations from `docs/guidelines/go-backend.md`, `docs/guidelines/go-testing.
 ## References
 
 - [proposal.md](proposal.md) — Original RM26 scope and finding list
-- [architecture.md](architecture.md) — Approved target architecture and decisions (`DEC.01`–`DEC.09`)
+- [architecture.md](architecture.md) — Approved target architecture and decisions (`DEC.01`–`DEC.10`)
 - [docs/guidelines/go-backend.md](../../../guidelines/go-backend.md) — Go backend architecture, `ifaceguard`, and coding conventions
 - [docs/guidelines/go-testing.md](../../../guidelines/go-testing.md) — Testing, mocking, E2E, and wall-time rules

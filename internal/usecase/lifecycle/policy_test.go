@@ -94,6 +94,13 @@ func TestGroupDeletionIntersection(t *testing.T) {
 		roots[i].Groups = mo.Some([]string{"team"})
 	}
 	roots[2].Groups = mo.Some([]string{})
+	// Act on metadata before loading execution evidence.
+	included := q.IncludesCandidate(true, roots[0].Groups.OrEmpty())
+	excluded := q.IncludesCandidate(true, roots[2].Groups.OrEmpty())
+	// Assert only the selected group needs execution evidence.
+	require.True(t, included)
+	require.False(t, excluded)
+	// Act on the confirmed archive scope.
 	plan, err := decideAdmission(q, AdmissionSnapshot{
 		Roots:           roots,
 		ProjectGuardErr: nil,
@@ -109,10 +116,9 @@ func TestGroupDeletionIntersection(t *testing.T) {
 		ProjectGuardErr: nil,
 	})
 	require.ErrorIs(t, err, ErrArchiveScopeChanged)
-	ids, err := decideFinalizeDelete(plan.Admission, FinalizeDeleteSnapshot{
-		Roots:        roots[:2],
-		ProjectIDs:   nil,
-		ArchivedOnly: true,
+	ids, err := decideFinalizeDelete(plan.Admission, true, FinalizeDeleteSnapshot{
+		Roots:      roots[:2],
+		ProjectIDs: nil,
 	})
 	// Assert only the surviving admitted root needs to drain.
 	require.NoError(t, err)
@@ -128,7 +134,7 @@ func TestProjectDeletionConsent(t *testing.T) {
 	// Act on empty history.
 	plan, err := decideAdmission(q, AdmissionSnapshot{})
 	require.NoError(t, err)
-	ids, err := decideFinalizeDelete(plan.Admission, FinalizeDeleteSnapshot{})
+	ids, err := decideFinalizeDelete(plan.Admission, false, FinalizeDeleteSnapshot{})
 	// Assert removal is authorized without any task deletion.
 	require.NoError(t, err)
 	require.True(t, plan.Admission.DeleteProjectRecord)
@@ -139,49 +145,51 @@ func TestProjectDeletionConsent(t *testing.T) {
 	a := plan.Admission
 	a.IDs = []string{"busy"}
 	snap := FinalizeDeleteSnapshot{
-		Roots:        []RootSnapshot{managedRoot("busy", true)},
-		ProjectIDs:   []string{"busy", "new"},
-		ArchivedOnly: false,
+		Roots:      []RootSnapshot{managedRoot("busy", true)},
+		ProjectIDs: []string{"busy", "new"},
 	}
 	// Act on expanded membership.
-	_, err = decideFinalizeDelete(a, snap)
+	_, err = decideFinalizeDelete(a, false, snap)
 	// Assert expansion wins over the drain conflict.
 	require.ErrorIs(t, err, workspace.ErrProjectMembershipChanged)
 	// Act with the original membership.
 	snap.ProjectIDs = snap.ProjectIDs[:1]
-	_, err = decideFinalizeDelete(a, snap)
+	_, err = decideFinalizeDelete(a, false, snap)
 	// Assert drain is still required.
 	require.ErrorIs(t, err, branch.ErrFenced)
 }
 
-// TestAutoArchiveRollback distinguishes ordinary contention from failed rollback.
-func TestAutoArchiveRollback(t *testing.T) {
+// TestCleanAutoArchiveSkip distinguishes clean contention from rollback failure.
+func TestCleanAutoArchiveSkip(t *testing.T) {
 	t.Parallel()
-	for _, busy := range []error{branch.ErrFenced, ActiveWorkError{
+	// Arrange both busy causes and a failed rollback.
+	active := ActiveWorkError{
 		RunningChats:           1,
 		ActiveSubagents:        0,
 		ExternalActiveSessions: 0,
-	}} {
-		// Arrange the same rejection with and without a storage failure.
-		store := NewMockStore(gomock.NewController(t))
-		rollback := errors.New("rollback failed")
-		gomock.InOrder(
-			store.EXPECT().
-				AdmitAutoArchive(t.Context(), "task", int64(1), gomock.Any()).
-				Return(Admission{}, false, busy),
-			store.EXPECT().
-				AdmitAutoArchive(t.Context(), "task", int64(1), gomock.Any()).
-				Return(Admission{}, false, errors.Join(busy, rollback)),
-		)
-		// Act after clean rollback.
-		a, err := AdmitAutoArchive(t.Context(), store, "task", 1)
-		// Assert the sweep skips the task.
-		require.NoError(t, err)
-		require.Empty(t, a.IDs)
-		// Act after failed rollback.
-		_, err = AdmitAutoArchive(t.Context(), store, "task", 1)
-		// Assert both causes survive.
-		require.ErrorIs(t, err, rollback)
-		require.ErrorIs(t, err, busy)
 	}
+	joined := errors.Join(branch.ErrFenced, errors.New("rollback failed"))
+	// Act on each transaction result.
+	fencedSkip := isCleanAutoArchiveSkip(branch.ErrFenced)
+	activeSkip := isCleanAutoArchiveSkip(active)
+	joinedSkip := isCleanAutoArchiveSkip(joined)
+	// Assert only clean rejections are skips.
+	require.True(t, fencedSkip)
+	require.True(t, activeSkip)
+	require.False(t, joinedSkip)
+}
+
+// TestAutoArchiveRollback verifies the sweep receives both causes after failed rollback.
+func TestAutoArchiveRollback(t *testing.T) {
+	t.Parallel()
+	// Arrange a fenced candidate whose transaction failed to roll back.
+	store := NewMockStore(gomock.NewController(t))
+	rollback := errors.New("rollback failed")
+	store.EXPECT().AdmitAutoArchive(t.Context(), "task", int64(1), gomock.Any()).
+		Return(Admission{}, errors.Join(branch.ErrFenced, rollback))
+	// Act on the candidate.
+	_, err := AdmitAutoArchive(t.Context(), store, "task", 1)
+	// Assert neither cause is swallowed.
+	require.ErrorIs(t, err, rollback)
+	require.ErrorIs(t, err, branch.ErrFenced)
 }
