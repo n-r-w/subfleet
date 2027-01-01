@@ -146,13 +146,14 @@ func (s *Service) recallEligible(
 	ctx context.Context, g generation, caller mcp.CallerContext, target mo.Option[string], scope memory.Scope,
 ) (EligibleConversations, error) {
 	filter := HistoryFilter{
-		Scope:            scope,
-		RootID:           caller.RootID,
-		ProjectKey:       caller.RootProjectKey,
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  true,
-		IncludeDelegated: true,
+		IncludeWatermarks: false,
+		Scope:             scope,
+		RootID:            caller.RootID,
+		ProjectKey:        caller.RootProjectKey,
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   true,
+		IncludeDelegated:  true,
 	}
 	if target.IsSome() {
 		conversation, root, err := s.resolveTarget(ctx, g, caller, target)
@@ -161,6 +162,7 @@ func (s *Service) recallEligible(
 		}
 		if conversation.ParentID.IsSome() {
 			return EligibleConversations{
+				Watermarks:              nil,
 				Conversations:           []Conversation{conversation},
 				Roots:                   map[string]RootEligibility{root.RootID: root},
 				ExcludedProjectsOmitted: false,

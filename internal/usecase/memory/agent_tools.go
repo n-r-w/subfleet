@@ -267,13 +267,14 @@ func (s *Service) Sessions(
 		return mcp.SessionsResponse{}, memory.NewQueryError(invertedDatesHint)
 	}
 	filter := HistoryFilter{
-		Scope:            scope,
-		RootID:           caller.RootID,
-		ProjectKey:       caller.RootProjectKey,
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  req.IncludeArchived.OrElse(true),
-		IncludeDelegated: false,
+		IncludeWatermarks: false,
+		Scope:             scope,
+		RootID:            caller.RootID,
+		ProjectKey:        caller.RootProjectKey,
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   req.IncludeArchived.OrElse(true),
+		IncludeDelegated:  false,
 	}
 	page, err := s.history.ListSessionsPage(ctx, SessionsQuery{
 		Filter: filter,

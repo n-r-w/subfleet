@@ -138,13 +138,14 @@ func (s *Service) resolveWebSession(ctx context.Context, req web.SearchRequest, 
 // webFilter maps operator scope to the durable eligibility query.
 func webFilter(req web.SearchRequest) (HistoryFilter, error) {
 	filter := HistoryFilter{
-		Scope:            req.Scope,
-		RootID:           req.TaskID.OrEmpty(),
-		ProjectKey:       req.ProjectKey.OrEmpty(),
-		GroupFilter:      req.GroupFilter,
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  req.IncludeArchived.OrElse(true),
-		IncludeDelegated: req.IncludeSubagents.OrElse(true),
+		IncludeWatermarks: false,
+		Scope:             req.Scope,
+		RootID:            req.TaskID.OrEmpty(),
+		ProjectKey:        req.ProjectKey.OrEmpty(),
+		GroupFilter:       req.GroupFilter,
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   req.IncludeArchived.OrElse(true),
+		IncludeDelegated:  req.IncludeSubagents.OrElse(true),
 	}
 	switch req.Scope {
 	case memory.ScopeCurrent:

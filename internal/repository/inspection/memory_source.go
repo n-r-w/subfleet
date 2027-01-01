@@ -9,8 +9,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -20,16 +22,32 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/memory"
 )
 
-// managedMemoryRoots projects only registered managed chats from the canonical navigation roots.
-const managedMemoryRoots = `
+// managedMemoryColumns projects navigation metadata independently of activity bounds.
+const managedMemoryColumns = `
  SELECT n.id,n.origin_git_common_dir,n.origin_physical_cwd,coalesce(mc.title,''),n.work_stage_id,
  n.archived_at_ms IS NOT NULL,n.initialized_at_ms,coalesce(e.created_at_ms,a.created_at_ms,n.initialized_at_ms),
- o.worktree_id IS NOT NULL,coalesce(wb.path,''),wb.last_known_branch,wb.created_branch,coalesce(wb.status,'')
- FROM navigation_roots n JOIN managed_chats mc ON mc.orchestrator_id=n.id
+ o.worktree_id IS NOT NULL,coalesce(wb.path,''),wb.last_known_branch,wb.created_branch,coalesce(wb.status,'')`
+
+// managedMemoryRoots restricts navigation roots to registered managed chats.
+const managedMemoryRoots = ` FROM navigation_roots n JOIN managed_chats mc ON mc.orchestrator_id=n.id
  LEFT JOIN orchestrators o ON o.id=n.id AND n.standalone=0
  LEFT JOIN worktrees wb ON wb.id=o.worktree_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=n.id)
  LEFT JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.execution_seq`
+
+// memoryRootQuery excludes delegated events and nested calls from the root replay bound.
+func memoryRootQuery(single, include bool) string {
+	prefix := `WITH ` + taskroot.NavigationCTE
+	if single {
+		prefix = `WITH RECURSIVE ` + taskroot.SingleRootCTE
+	}
+	columns := managedMemoryColumns
+	if include {
+		columns += `,coalesce((SELECT a.cursor FROM session_activity a WHERE a.task_id=n.id AND a.session_id IS NULL
+ AND (a.caller_id IS NULL OR a.caller_id=n.id) ORDER BY a.cursor DESC LIMIT 1),0)`
+	}
+	return prefix + columns + managedMemoryRoots
+}
 
 // memoryWorktree holds durable checkout provenance without filesystem observations.
 type memoryWorktree struct {
@@ -68,19 +86,26 @@ func matchMemoryWorktree(trees []memoryWorktree, dir string) memoryWorktree {
 
 // memoryRootRow keeps explicit worktree bindings separate from inferred matches.
 type memoryRootRow struct {
-	root  memory.RootEligibility // Root metadata, initially anchored to the stored origin.
-	bound bool                   // Whether the root has an explicit worktree binding.
-	tree  memoryWorktree         // Worktree selected by the explicit binding, if present.
+	cursor int64                  // Latest root-owned activity when requested.
+	root   memory.RootEligibility // Root metadata, initially anchored to the stored origin.
+	bound  bool                   // Whether the root has an explicit worktree binding.
+	tree   memoryWorktree         // Worktree selected by the explicit binding, if present.
 }
 
 // scanMemoryRoot resolves the navigation origin with the same project identity as lifecycle operations.
-func scanMemoryRoot(row *sql.Rows) (memoryRootRow, error) {
+func scanMemoryRoot(row *sql.Rows, include bool) (memoryRootRow, error) {
 	var record memoryRootRow
 	root, tree := &record.root, &record.tree
 	var common, dir string
 	var created, updated int64
-	err := row.Scan(&root.RootID, &common, &dir, &root.Title, &root.WorkStage, &root.Archived, &created, &updated,
-		&record.bound, &tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status)
+	dest := []any{
+		&root.RootID, &common, &dir, &root.Title, &root.WorkStage, &root.Archived, &created, &updated,
+		&record.bound, &tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status,
+	}
+	if include {
+		dest = append(dest, &record.cursor)
+	}
+	err := row.Scan(dest...)
 	identity := projectid.Identity(common, dir)
 	root.ProjectKey, root.ProjectName = projectid.Key(common, dir), identity.Name
 	root.CreatedAt, root.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
@@ -90,13 +115,23 @@ func scanMemoryRoot(row *sql.Rows) (memoryRootRow, error) {
 
 // memoryRoots loads project policy and checkout provenance in the same snapshot as the roots.
 func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.RootEligibility, error) {
-	query := `WITH ` + taskroot.NavigationCTE + managedMemoryRoots
+	records, err := s.memoryRootRows(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(records, func(record memoryRootRow, _ int) memory.RootEligibility { return record.root }), nil
+}
+
+// memoryRootRows retains optional activity bounds alongside the enriched roots.
+func (s *readSnapshot) memoryRootRows(ctx context.Context, id string, include bool) ([]memoryRootRow, error) {
+	query := memoryRootQuery(id != "", include)
 	var args []any
 	if id != "" {
-		query = `WITH RECURSIVE ` + taskroot.SingleRootCTE + managedMemoryRoots
 		args = append(args, id)
 	}
-	records, err := readCheckoutRows(ctx, s.tx, query, scanMemoryRoot, args...)
+	records, err := readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (memoryRootRow, error) {
+		return scanMemoryRoot(row, include)
+	}, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +141,7 @@ func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.Roo
 	}
 	projects := make(map[string]project)
 	ready := make(map[string][]memoryWorktree)
-	roots := make([]memory.RootEligibility, 0, len(records))
+
 	for i := range records {
 		record := &records[i]
 		root := &record.root
@@ -143,9 +178,8 @@ func (s *readSnapshot) memoryRoots(ctx context.Context, id string) ([]memory.Roo
 			record.tree = matchMemoryWorktree(trees, root.CheckoutPath)
 		}
 		record.tree.applyTo(root)
-		roots = append(roots, *root)
 	}
-	return roots, nil
+	return records, nil
 }
 
 // rootMemoryConversation maps a root to its own conversation identity.
@@ -162,6 +196,7 @@ func rootMemoryConversation(root memory.RootEligibility) memory.Conversation {
 
 // memoryMember carries canonical tree membership and the child's recency.
 type memoryMember struct {
+	watermark    memory.Watermark    // Optional bound from the eligibility snapshot.
 	conversation memory.Conversation // Canonical identity, with project filled from the root.
 	updated      time.Time           // Latest session update, or creation in its absence.
 }
@@ -175,10 +210,14 @@ const memoryMemberColumns = `s.id,own.task_id,coalesce(o.parent_session_id,own.t
  coalesce(s.updated_at_ms,s.created_at_ms)`
 
 // scan fills child identity from the durable owner relation.
-func (m *memoryMember) scan(rows *sql.Rows) error {
+func (m *memoryMember) scan(rows *sql.Rows, include bool) error {
 	var ms int64
 	c := &m.conversation
-	err := rows.Scan(&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms)
+	dest := []any{&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms}
+	if include {
+		dest = append(dest, &m.watermark.EventSeq, &m.watermark.SourceCursor)
+	}
+	err := rows.Scan(dest...)
 	m.updated = time.UnixMilli(ms).UTC()
 	return err
 }
@@ -186,7 +225,7 @@ func (m *memoryMember) scan(rows *sql.Rows) error {
 // scanMemoryMember decodes a child without reading its history or opening prompt.
 func scanMemoryMember(row *sql.Rows) (memoryMember, error) {
 	var member memoryMember
-	err := member.scan(row)
+	err := member.scan(row, false)
 	return member, err
 }
 
@@ -219,9 +258,13 @@ func (s *Service) ResolveEligibleConversations(
 	filter memory.HistoryFilter,
 ) (memory.EligibleConversations, error) {
 	out := memory.EligibleConversations{
+		Watermarks:              nil,
 		Roots:                   make(map[string]memory.RootEligibility),
 		Conversations:           nil,
 		ExcludedProjectsOmitted: false,
+	}
+	if filter.IncludeWatermarks {
+		out.Watermarks = make(map[string]memory.Watermark)
 	}
 	if filter.Scope == policy.ScopeNone {
 		return out, nil
@@ -231,7 +274,7 @@ func (s *Service) ResolveEligibleConversations(
 		if filter.Scope == policy.ScopeCurrent {
 			rootID = filter.RootID
 		}
-		roots, err := snapshot.memoryRoots(ctx, rootID)
+		roots, err := snapshot.memoryRootRows(ctx, rootID, filter.IncludeWatermarks)
 		if err != nil {
 			return err
 		}
@@ -241,7 +284,7 @@ func (s *Service) ResolveEligibleConversations(
 		}
 		members := collectEligibleMemoryRoots(roots, memberships, filter, &out)
 		if filter.IncludeDelegated && len(out.Roots) != 0 {
-			delegated, readErr := snapshot.eligibleMemoryChildren(ctx, rootID, out.Roots)
+			delegated, readErr := snapshot.eligibleMemoryChildren(ctx, rootID, out.Roots, filter.IncludeWatermarks)
 			if readErr != nil {
 				return readErr
 			}
@@ -252,6 +295,9 @@ func (s *Service) ResolveEligibleConversations(
 			conversation := members[i].conversation
 			if key, ok := filter.ConversationKey.Get(); !ok || key == conversation.Key {
 				out.Conversations = append(out.Conversations, conversation)
+				if filter.IncludeWatermarks {
+					out.Watermarks[conversation.Key] = members[i].watermark
+				}
 			}
 		}
 		return nil
@@ -272,14 +318,14 @@ func (s *readSnapshot) memoryGroupMemberships(
 
 // collectEligibleMemoryRoots applies scope, group filter, and project memory exclusion to candidate roots.
 func collectEligibleMemoryRoots(
-	roots []memory.RootEligibility,
+	roots []memoryRootRow,
 	memberships map[string][]string,
 	filter memory.HistoryFilter,
 	out *memory.EligibleConversations,
 ) []memoryMember {
 	var members []memoryMember
 	for i := range roots {
-		root := roots[i]
+		root := roots[i].root
 		if !memoryScopeMatches(root, filter) {
 			continue
 		}
@@ -293,10 +339,33 @@ func collectEligibleMemoryRoots(
 		out.Roots[root.RootID] = root
 		members = append(members, memoryMember{
 			conversation: rootMemoryConversation(root),
-			updated:      root.UpdatedAt,
+			watermark: memory.Watermark{
+				SourceCursor: roots[i].cursor,
+				EventSeq:     0,
+			},
+			updated: root.UpdatedAt,
 		})
 	}
 	return members
+}
+
+// memoryChildrenQuery bounds delegated replay by native events, caller phases and
+// target admissions, and terminal child events (not idle handle releases).
+func memoryChildrenQuery(include bool) string {
+	columns := memoryMemberColumns
+	if include {
+		columns += `,s.last_event_seq,max(
+ coalesce((SELECT a.cursor FROM session_activity a WHERE a.session_id=s.id ORDER BY a.seq DESC LIMIT 1),0),
+ coalesce((SELECT max(max(coalesce(a.cursor,0),coalesce(h.cursor,0))) FROM managed_calls c
+ LEFT JOIN session_activity a ON a.call_id=c.id
+ LEFT JOIN execution_attempts p ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
+ LEFT JOIN session_events x ON x.session_id=p.session_id AND x.seq=p.evidence_seq
+ AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
+ LEFT JOIN session_activity h ON h.session_id=x.session_id AND h.seq=x.seq
+ WHERE c.caller_session=s.id),0),
+ coalesce((SELECT max(a.cursor) ` + directChildEvents + ` WHERE child_owner.parent_session_id=s.id),0))`
+	}
+	return `SELECT ` + columns + memoryMembership + ` WHERE (?1='' OR own.task_id=?1)`
 }
 
 // eligibleMemoryChildren attaches the enclosing project's identity only to children of eligible roots.
@@ -304,9 +373,19 @@ func (s *readSnapshot) eligibleMemoryChildren(
 	ctx context.Context,
 	rootID string,
 	roots map[string]memory.RootEligibility,
+	include bool,
 ) ([]memoryMember, error) {
-	const children = `SELECT ` + memoryMemberColumns + memoryMembership + ` WHERE (?1='' OR own.task_id=?1)`
-	members, err := readCheckoutRows(ctx, s.tx, children, scanMemoryMember, rootID)
+	members, err := readCheckoutRows(
+		ctx,
+		s.tx,
+		memoryChildrenQuery(include),
+		func(row *sql.Rows) (memoryMember, error) {
+			var member memoryMember
+			err := member.scan(row, include)
+			return member, err
+		},
+		rootID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -411,13 +490,14 @@ func (s *Service) ListDirtyCandidates(ctx context.Context, ids []string, fullSca
 		eligible, err := s.ResolveEligibleConversations(
 			ctx,
 			memory.HistoryFilter{
-				Scope:            policy.ScopeAll,
-				RootID:           "",
-				ProjectKey:       "",
-				GroupFilter:      projectgroup.Filter{},
-				ConversationKey:  mo.None[string](),
-				IncludeArchived:  true,
-				IncludeDelegated: true,
+				IncludeWatermarks: false,
+				Scope:             policy.ScopeAll,
+				RootID:            "",
+				ProjectKey:        "",
+				GroupFilter:       projectgroup.Filter{},
+				ConversationKey:   mo.None[string](),
+				IncludeArchived:   true,
+				IncludeDelegated:  true,
 			},
 		)
 		return eligible.Conversations, err

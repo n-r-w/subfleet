@@ -182,13 +182,14 @@ type LexicalMatch struct {
 
 // HistoryFilter constrains durable conversation resolution.
 type HistoryFilter struct {
-	Scope            memory.Scope        // Effective scope for the caller.
-	RootID           string              // Current managed task for ScopeCurrent.
-	ProjectKey       string              // Root project for ScopeWorkspace.
-	GroupFilter      projectgroup.Filter // Optional human-only project group restriction.
-	ConversationKey  mo.Option[string]   // Optional exact conversation within the authorized scope.
-	IncludeArchived  bool                // Include archived roots in addition to active roots.
-	IncludeDelegated bool                // Include delegated conversations under matching roots.
+	IncludeWatermarks bool                // Request durable activity upper bounds in the eligibility snapshot.
+	Scope             memory.Scope        // Effective scope for the caller.
+	RootID            string              // Current managed task for ScopeCurrent.
+	ProjectKey        string              // Root project for ScopeWorkspace.
+	GroupFilter       projectgroup.Filter // Optional human-only project group restriction.
+	ConversationKey   mo.Option[string]   // Optional exact conversation within the authorized scope.
+	IncludeArchived   bool                // Include archived roots in addition to active roots.
+	IncludeDelegated  bool                // Include delegated conversations under matching roots.
 }
 
 // RootEligibility is authoritative root metadata, resolved from the durable history store.
@@ -209,6 +210,7 @@ type RootEligibility struct {
 
 // EligibleConversations contains durable candidates in recency order for one scoped request.
 type EligibleConversations struct {
+	Watermarks              map[string]Watermark       // Durable bounds by conversation key, nil unless requested.
 	Conversations           []Conversation             // Eligible conversations ordered by latest activity.
 	Roots                   map[string]RootEligibility // Latest root metadata keyed by root ID.
 	ExcludedProjectsOmitted bool                       // Whether exclusion removed otherwise matching candidates.

@@ -150,6 +150,7 @@ func TestRecallRejectsAnInvalidatedGeneration(t *testing.T) {
 	c := testConversation(root.RootID, root.ProjectKey)
 	caller := testCaller(testRoot("orch-2", "caller"), memory.ScopeAll)
 	eligible := EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{c},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,
@@ -214,6 +215,7 @@ func TestAgentTitleHygiene(t *testing.T) {
 	c := testConversation(root.RootID, root.ProjectKey)
 	caller := testCaller(root, memory.ScopeCurrent)
 	eligible := EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{c},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,

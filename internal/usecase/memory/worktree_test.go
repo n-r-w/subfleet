@@ -102,6 +102,7 @@ func TestAgentWorktreeProvenance(t *testing.T) {
 			source.EXPECT().ResolveRootEligibility(gomock.Any(), root.RootID).Return(mo.Some(root), nil).Times(2)
 			source.EXPECT().ResolveConversationIdentity(gomock.Any(), target.Key).Return(mo.Some(target), nil).Times(2)
 			source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(EligibleConversations{
+				Watermarks:              nil,
 				Conversations:           []Conversation{target},
 				Roots:                   roots,
 				ExcludedProjectsOmitted: false,

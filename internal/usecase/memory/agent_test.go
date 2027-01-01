@@ -201,13 +201,14 @@ func TestSessionsAndScan(t *testing.T) {
 	)
 	root.Title = "  "
 	filter := HistoryFilter{
-		Scope:            memory.ScopeCurrent,
-		RootID:           root.RootID,
-		ProjectKey:       root.ProjectKey,
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  true,
-		IncludeDelegated: false,
+		IncludeWatermarks: false,
+		Scope:             memory.ScopeCurrent,
+		RootID:            root.RootID,
+		ProjectKey:        root.ProjectKey,
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   true,
+		IncludeDelegated:  false,
 	}
 	source.EXPECT().ListSessionsPage(gomock.Any(), SessionsQuery{
 		Filter: filter,

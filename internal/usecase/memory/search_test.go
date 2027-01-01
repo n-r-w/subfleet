@@ -36,14 +36,16 @@ func TestPunctuationSearchBypassesIndex(t *testing.T) {
 	child.RootID, child.ParentID, child.Role = root.RootID, mo.Some(root.RootID), mo.Some("worker")
 	history.EXPECT().ResolveConversationIdentity(gomock.Any(), child.Key).Return(mo.Some(child), nil)
 	history.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-		Scope:            memory.ScopeCurrent,
-		RootID:           root.RootID,
-		ProjectKey:       "",
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.Some(child.Key),
-		IncludeArchived:  true,
-		IncludeDelegated: true,
+		IncludeWatermarks: false,
+		Scope:             memory.ScopeCurrent,
+		RootID:            root.RootID,
+		ProjectKey:        "",
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.Some(child.Key),
+		IncludeArchived:   true,
+		IncludeDelegated:  true,
 	}).Return(EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{child},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: true,
@@ -197,15 +199,17 @@ func TestExactProjectDates(t *testing.T) {
 	mid.CreatedAt = time.Now().Add(-3 * day)
 	newer.CreatedAt = time.Now().Add(-2 * time.Hour)
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-		Scope:            memory.ScopeWorkspace,
-		RootID:           "",
-		ProjectKey:       root.ProjectKey,
-		GroupFilter:      projectgroup.Filter{},
-		ConversationKey:  mo.None[string](),
-		IncludeArchived:  false,
-		IncludeDelegated: false,
+		IncludeWatermarks: false,
+		Scope:             memory.ScopeWorkspace,
+		RootID:            "",
+		ProjectKey:        root.ProjectKey,
+		GroupFilter:       projectgroup.Filter{},
+		ConversationKey:   mo.None[string](),
+		IncludeArchived:   false,
+		IncludeDelegated:  false,
 	}).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{identity},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -262,6 +266,7 @@ func TestSearchWithDegradedIndexPreservesDiagnostic(t *testing.T) {
 	storageErr := errors.New("FTS read failed")
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{identity},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -294,6 +299,7 @@ func TestCanceledFTSSearchDoesNotRecordStorageError(t *testing.T) {
 	defer cancel()
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{testConversation(root.RootID, root.ProjectKey)},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -354,6 +360,7 @@ func TestRecallSubagentAndProject(t *testing.T) {
 	other.Key, other.Role = "sf-8", mo.Some("coder")
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(
 		EligibleConversations{
+			Watermarks:              nil,
 			Conversations:           []Conversation{other, selected},
 			Roots:                   map[string]RootEligibility{root.RootID: root},
 			ExcludedProjectsOmitted: false,
@@ -530,14 +537,16 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 					roots[home.RootID] = home
 				}
 				source.EXPECT().ResolveEligibleConversations(gomock.Any(), HistoryFilter{
-					Scope:            scope,
-					RootID:           id,
-					ProjectKey:       root.ProjectKey,
-					GroupFilter:      projectgroup.Filter{},
-					ConversationKey:  mo.None[string](),
-					IncludeArchived:  true,
-					IncludeDelegated: true,
+					IncludeWatermarks: false,
+					Scope:             scope,
+					RootID:            id,
+					ProjectKey:        root.ProjectKey,
+					GroupFilter:       projectgroup.Filter{},
+					ConversationKey:   mo.None[string](),
+					IncludeArchived:   true,
+					IncludeDelegated:  true,
 				}).Return(EligibleConversations{
+					Watermarks:              nil,
 					Conversations:           conversations,
 					Roots:                   roots,
 					ExcludedProjectsOmitted: false,
@@ -1033,6 +1042,7 @@ func recallWithReranker(
 	root := testRoot("orch-1", "work")
 	identity := testConversation(root.RootID, root.ProjectKey)
 	source.EXPECT().ResolveEligibleConversations(gomock.Any(), gomock.Any()).Return(EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{identity},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,

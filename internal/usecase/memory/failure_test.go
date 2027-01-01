@@ -114,6 +114,7 @@ func TestRecallPreservesDurableReadFailures(t *testing.T) {
 	root := testRoot("orch-1", "work")
 	identity := testConversation(root.RootID, root.ProjectKey)
 	eligible := EligibleConversations{
+		Watermarks:              nil,
 		Conversations:           []Conversation{identity},
 		Roots:                   map[string]RootEligibility{root.RootID: root},
 		ExcludedProjectsOmitted: false,
