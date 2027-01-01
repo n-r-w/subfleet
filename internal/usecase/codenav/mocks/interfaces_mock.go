@@ -99,10 +99,10 @@ func (mr *MockFilesMockRecorder) Paths(ctx any) *gomock.Call {
 }
 
 // Read mocks base method.
-func (m *MockFiles) Read(ctx context.Context, path string) (string, error) {
+func (m *MockFiles) Read(ctx context.Context, path string) (codenav.Snapshot, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Read", ctx, path)
-	ret0, _ := ret[0].(string)
+	ret0, _ := ret[0].(codenav.Snapshot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -138,18 +138,18 @@ func (m *MockWorkspace) EXPECT() *MockWorkspaceMockRecorder {
 }
 
 // Grant mocks base method.
-func (m *MockWorkspace) Grant(ctx context.Context, path string) (codenav.Target, error) {
+func (m *MockWorkspace) Grant(ctx context.Context, openingPath, physicalPath string) (codenav.Target, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Grant", ctx, path)
+	ret := m.ctrl.Call(m, "Grant", ctx, openingPath, physicalPath)
 	ret0, _ := ret[0].(codenav.Target)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Grant indicates an expected call of Grant.
-func (mr *MockWorkspaceMockRecorder) Grant(ctx, path any) *gomock.Call {
+func (mr *MockWorkspaceMockRecorder) Grant(ctx, openingPath, physicalPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Grant", reflect.TypeOf((*MockWorkspace)(nil).Grant), ctx, path)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Grant", reflect.TypeOf((*MockWorkspace)(nil).Grant), ctx, openingPath, physicalPath)
 }
 
 // Paths mocks base method.
@@ -169,10 +169,10 @@ func (mr *MockWorkspaceMockRecorder) Paths(ctx any) *gomock.Call {
 }
 
 // Read mocks base method.
-func (m *MockWorkspace) Read(ctx context.Context, path string) (string, error) {
+func (m *MockWorkspace) Read(ctx context.Context, path string) (codenav.Snapshot, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Read", ctx, path)
-	ret0, _ := ret[0].(string)
+	ret0, _ := ret[0].(codenav.Snapshot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

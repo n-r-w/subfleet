@@ -149,32 +149,40 @@ func (w *navigationWorkspace) Paths(ctx context.Context) (paths []string, trunca
 }
 
 // Read supplies normalized logical text after admission.
-func (w *navigationWorkspace) Read(ctx context.Context, path string) (string, error) {
+func (w *navigationWorkspace) Read(ctx context.Context, path string) (codenav.Snapshot, error) {
 	_, source, err := w.admit(ctx, path)
 	if err != nil {
-		return "", err
+		return codenav.Snapshot{}, err
 	}
-	return codenav.LogicalText(string(source.data)), nil
+	return codenav.Snapshot{Path: source.path, Text: codenav.LogicalText(string(source.data))}, nil
 }
 
 // Grant rechecks the target and preserves existing rights on same-file jumps.
-func (w *navigationWorkspace) Grant(ctx context.Context, path string) (codenav.Target, error) {
-	key, _, err := w.admit(ctx, path)
+func (w *navigationWorkspace) Grant(ctx context.Context, path, physical string) (codenav.Target, error) {
+	key, source, err := w.admit(ctx, path)
 	if err != nil {
 		return codenav.Target{}, err
 	}
+	if source.path != physical {
+		return codenav.Target{}, web.ErrFileGrantInvalid
+	}
+	// A reveal of the active revision keeps its original grant, even through an alias.
+	if physical == w.physical {
+		key = w.source
+	}
 	token := w.token
-	if token == "" || path != w.physical {
+	if token == "" || physical != w.physical {
 		token = w.nav.issueGrant(key)
 	}
 	if token == "" {
 		return codenav.Target{}, web.ErrFileGrantInvalid
 	}
-	display := path
+	display := physical
 	if key.scope == grantScopeProject || key.scope == grantScopeReview {
 		display = key.relativePath
 	}
 	return codenav.Target{
+		Text:        codenav.LogicalText(string(source.data)),
 		Token:       token,
 		DisplayPath: display,
 		ReadOnly:    key.readOnly(),
@@ -187,22 +195,55 @@ func (w *navigationWorkspace) admit(ctx context.Context, path string) (grantKey,
 		return grantKey{}, sourceSnapshot{}, web.ErrFileGrantInvalid
 	}
 	key := w.source
+	rel, rooted := w.relative(path)
 	if path != w.physical {
 		key.path = path
-		root := key.navigationRoot()
-		rel, err := filepath.Rel(root, path)
-		if root != "" && err == nil && filepath.IsLocal(rel) {
-			key.relativePath = filepath.ToSlash(rel)
-			if _, err = w.nav.browser.NavigationFile(ctx, root, key.relativePath); err != nil {
-				return grantKey{}, sourceSnapshot{}, browserAdmissionError(err)
-			}
-		} else {
+		switch {
+		case !rooted:
 			key.scope = grantScopeExternal
+		case !key.readOnly():
+			key.relativePath = rel
+		}
+		if rooted {
+			if err := w.checkRooted(ctx, rel); err != nil {
+				return grantKey{}, sourceSnapshot{}, err
+			}
 		}
 	}
 	source, err := w.nav.snapshot(ctx, key)
-	if err == nil && source.path != path {
-		return grantKey{}, sourceSnapshot{}, web.ErrFileGrantInvalid
+	if err != nil {
+		return grantKey{}, sourceSnapshot{}, err
 	}
-	return key, source, err
+	if source.path != path {
+		// Only an explicit route outside the retained checkout may follow links.
+		if rooted || path == w.physical {
+			return grantKey{}, sourceSnapshot{}, web.ErrFileGrantInvalid
+		}
+		if destination, inside := w.relative(source.path); inside {
+			if checkErr := w.checkRooted(ctx, destination); checkErr != nil {
+				return grantKey{}, sourceSnapshot{}, checkErr
+			}
+		}
+		key.path = source.path
+	}
+	return key, source, nil
+}
+
+// checkRooted enforces checkout policy on both direct paths and re-entry through external links.
+func (w *navigationWorkspace) checkRooted(ctx context.Context, rel string) error {
+	_, err := w.nav.browser.NavigationFile(ctx, w.source.root, rel)
+	if err != nil {
+		return browserAdmissionError(err)
+	}
+	return nil
+}
+
+// relative checks containment even when an external grant cannot authorize discovery.
+func (w *navigationWorkspace) relative(path string) (string, bool) {
+	root := w.source.root
+	if root == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, path)
+	return filepath.ToSlash(rel), err == nil && filepath.IsLocal(rel)
 }

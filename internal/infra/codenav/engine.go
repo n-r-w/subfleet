@@ -81,19 +81,21 @@ func (e *Engine) Navigate(ctx context.Context, q nav.Query) (nav.Result, error) 
 		localCost = len(current.defs[selected.name])
 		if decl, ok := current.local(selected.name, selected.offset); ok {
 			target := symbol{
-				doc:  current,
-				decl: decl,
+				doc:     current,
+				opening: q.Path,
+				decl:    decl,
 			}
 			result.Locations = []nav.Location{target.location()}
 			return result, ctx.Err()
 		}
 	}
-	docs, limited, err := e.workspace(ctx, q, current)
+	routes := admissions{q.Path: {q.Path}}
+	docs, limited, err := e.workspace(ctx, q, current, routes)
 	if err != nil {
 		return nav.Result{}, err
 	}
 	result.Truncated = result.Truncated || limited
-	idx := newIndex(docs)
+	idx := newIndex(docs, routes)
 	idx.remaining -= localCost
 	result.Locations = idx.resolve(ctx, docs, selected, q.References)
 	result.Truncated = result.Truncated || idx.remaining < 0
@@ -115,8 +117,31 @@ func candidatePaths(ctx context.Context, q nav.Query, current *document) (paths 
 	return paths, truncated, nil
 }
 
+// admissions maps each physical document to the spellings admitted in this request.
+type admissions map[string][]string
+
+// add reports whether this document needs parsing. Prefer an independently
+// admitted direct path for references, regardless of import order.
+func (a admissions) add(snapshot nav.Snapshot, path, lang string) bool {
+	if family(language(snapshot.Path)) != lang {
+		return false
+	}
+	prior := a[snapshot.Path]
+	if path == snapshot.Path {
+		a[path] = append([]string{path}, prior...)
+	} else {
+		a[snapshot.Path] = append(prior, path)
+	}
+	return len(prior) == 0
+}
+
 // workspace checks each unique compatible candidate once, before consulting the revision cache.
-func (e *Engine) workspace(ctx context.Context, q nav.Query, current *document) ([]*document, bool, error) {
+func (e *Engine) workspace(
+	ctx context.Context,
+	q nav.Query,
+	current *document,
+	routes admissions,
+) ([]*document, bool, error) {
 	paths, truncated, err := candidatePaths(ctx, q, current)
 	if err != nil {
 		return nil, false, err
@@ -136,16 +161,17 @@ func (e *Engine) workspace(ctx context.Context, q nav.Query, current *document) 
 			break
 		}
 		seen[path] = true
-		text, readErr := q.Files.Read(ctx, path)
-		if readErr != nil {
+		snapshot, readErr := q.Files.Read(ctx, path)
+		if readErr != nil || !routes.add(snapshot, path, current.lang) {
 			continue
 		}
+		text := snapshot.Text
 		size += len(text)
 		if len(text) > maxFile || size > maxBytes {
 			truncated = true
 			continue
 		}
-		doc, parseErr := e.dependency(ctx, q.Root, path, text)
+		doc, parseErr := e.dependency(ctx, q.Root, snapshot.Path, text)
 		if parseErr != nil {
 			return nil, false, parseErr
 		}

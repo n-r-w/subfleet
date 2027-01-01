@@ -79,27 +79,24 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 			out.Truncated = true
 			break
 		}
-		path := remaining[0].Path
+		path, opening := remaining[0].Path, remaining[0].OpeningPath
 		n := 1
-		for n < len(remaining) && remaining[n].Path == path {
+		for n < len(remaining) && remaining[n].Path == path && remaining[n].OpeningPath == opening {
 			n++
 		}
 		group := remaining[:n]
 		remaining = remaining[n:]
 		// A candidate may have become inaccessible since analysis. Never emit its path or snippet.
-		target, err := files.Grant(ctx, path)
+		target, err := files.Grant(ctx, opening, path)
 		if err != nil {
 			continue
 		}
 		same := path == q.Path
 		var lines []string
 		if q.References {
-			text := q.Text
-			if !same {
-				text, err = files.Read(ctx, path)
-				if err != nil {
-					continue
-				}
+			text := target.Text
+			if same {
+				text = q.Text
 			}
 			lines = strings.Split(text, "\n")
 		}

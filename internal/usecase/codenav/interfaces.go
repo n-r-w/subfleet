@@ -34,23 +34,30 @@ type Source struct {
 	Files Workspace // File policy for this request.
 }
 
+// Snapshot binds logical text to its admitted physical file.
+type Snapshot struct {
+	Path string // Physical document identity.
+	Text string // Normalized logical text.
+}
+
 // Files supplies only admitted inputs to language engines.
 type Files interface {
 	// Paths lists absolute candidates and whether discovery was truncated.
 	Paths(ctx context.Context) ([]string, bool, error)
 	// Read returns logical text for an individually admitted path.
-	Read(ctx context.Context, path string) (string, error)
+	Read(ctx context.Context, path string) (Snapshot, error)
 }
 
 // Workspace permits issuing targets in the source's admission context.
 type Workspace interface {
 	Files
-	// Grant rechecks an absolute target and issues its file grant.
-	Grant(ctx context.Context, path string) (Target, error)
+	// Grant rechecks the opening route and issues a grant only for the expected physical file.
+	Grant(ctx context.Context, openingPath, physicalPath string) (Target, error)
 }
 
 // Target carries the admitted identity of a result file.
 type Target struct {
+	Text        string // Logical text from final admission.
 	Token       string // Viewer grant.
 	DisplayPath string // Human-readable path label.
 	ReadOnly    bool   // External files cannot be saved through this grant.
@@ -82,7 +89,8 @@ type Result struct {
 
 // Location is a half-open range in logical UTF-16 coordinates.
 type Location struct {
-	Path         string // Absolute candidate path.
+	Path         string // Physical location identity.
+	OpeningPath  string // Admitted spelling to recheck.
 	Line         int    // Start line.
 	Character    int    // Start column.
 	EndLine      int    // End line.

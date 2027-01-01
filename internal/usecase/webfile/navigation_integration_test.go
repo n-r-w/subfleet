@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	engine "github.com/n-r-w/subfleet/internal/infra/codenav"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
@@ -71,12 +72,12 @@ func TestNavigationSession(t *testing.T) {
 	require.Equal(t, raw, opened.Raw)
 	text, err := opened.Files.Read(ctx, external)
 	require.NoError(t, err)
-	require.Equal(t, "export const answer = 42\n", text)
+	require.Equal(t, "export const answer = 42\n", text.Text)
 	// Act on denied imports and checkout escapes through links.
 	require.NoError(t, os.Symlink(external, filepath.Join(root, "link.ts")))
 	for _, path := range []string{blocked, filepath.Join(root, "link.ts")} {
 		_, readErr := opened.Files.Read(ctx, path)
-		_, grantErr := opened.Files.Grant(ctx, path)
+		_, grantErr := opened.Files.Grant(ctx, path, path)
 		// Assert neither snippets nor tokens can escape admission.
 		require.Error(t, readErr)
 		require.Error(t, grantErr)
@@ -88,7 +89,7 @@ func TestNavigationSession(t *testing.T) {
 	// Assert the project rejection is reported as an ordinary file-admission error.
 	require.ErrorIs(t, err, web.ErrFileNonRegular)
 	// Act on an external file also reachable through a normal host grant.
-	target, err := opened.Files.Grant(ctx, external)
+	target, err := opened.Files.Grant(ctx, external, external)
 	require.NoError(t, err)
 	view, err := files.InspectFile(ctx, target.Token)
 	require.NoError(t, err)
@@ -104,7 +105,7 @@ func TestNavigationSession(t *testing.T) {
 	require.NotEqual(t, writable, target.Token)
 	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
 	// Act on a sibling and navigate again using only its token.
-	local, err := opened.Files.Grant(ctx, sibling)
+	local, err := opened.Files.Grant(ctx, sibling, sibling)
 	require.NoError(t, err)
 	next, err := files.OpenNavigation(ctx, tokenSelection(local.Token))
 	// Assert a second jump still uses the selected checkout, not the parent task base.
@@ -154,10 +155,174 @@ func TestNavigationSession(t *testing.T) {
 	// Assert no implicit crawl and same-file jumps preserve existing rights.
 	require.NoError(t, err)
 	require.Empty(t, paths)
-	same, err := hostSource.Files.Grant(ctx, external)
+	same, err := hostSource.Files.Grant(ctx, external, external)
 	require.NoError(t, err)
 	require.Equal(t, writable, same.Token)
 	require.False(t, same.ReadOnly)
+}
+
+// TestNavigationAliases follows multiple import routes through one physical declaration.
+func TestNavigationAliases(t *testing.T) {
+	t.Parallel()
+	// Arrange a writable checkout and two external aliases, one through the other.
+	ctx := t.Context()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	root := filepath.Join(base, "repo")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	main, lib := filepath.Join(root, "main.ts"), filepath.Join(root, "lib.ts")
+	alias, chain := filepath.Join(base, "alias.ts"), filepath.Join(base, "zchain.ts")
+	const body = "export const value = 42\nconsole.log(value)\n"
+	require.NoError(t, os.WriteFile(main, []byte("export const old = 1"), 0o600))
+	require.NoError(t, os.WriteFile(lib, []byte(body), 0o600))
+	require.NoError(t, os.Symlink(lib, alias))
+	require.NoError(t, os.Symlink(alias, chain))
+	require.NoError(t, os.Symlink(main, filepath.Join(base, "self.ts")))
+	host := hostfile.New(func(string) bool { return false })
+	browser := projectdir.NewBrowser(host, base)
+	verifier := NewMockRootVerifier(gomock.NewController(t))
+	verifier.EXPECT().VerifyFileRoot(ctx, gomock.Any()).Return(nil).AnyTimes()
+	files := webfile.New(host, host, browser, time.Now, base, mo.None[string](), nil, nil, nil, browser, verifier)
+	resolver := engine.New()
+	nav := codenav.New(files, resolver)
+	cmd := web.CodeNavigationCommand{
+		Token:        "",
+		ExpectedHash: mo.None[string](),
+		Target: web.ReviewTarget{
+			Kind:       web.TargetKindTask,
+			TaskID:     "task",
+			SessionID:  mo.None[string](),
+			ProjectKey: "",
+			WorktreeID: mo.None[string](),
+		},
+		Root:       root,
+		Path:       "main.ts",
+		Content:    mo.None[string](),
+		Line:       3,
+		Character:  0,
+		References: false,
+	}
+	const direct = "import {value as D} from './lib'\n"
+	const links = "import {value as A} from '../alias'\nimport {value as B} from '../zchain'\n"
+	var writable, external string
+	for _, imports := range []string{links + direct, direct + links} {
+		cmd.Content = mo.Some(imports + "D + A + B")
+		for _, col := range []int{0, 4, 8} {
+			// Act on each binding against the same cached module.
+			cmd.Character = col
+			result, navErr := nav.NavigateCode(ctx, cmd)
+			// Assert the selected spelling governs rights, not the discovery order.
+			require.NoError(t, navErr)
+			require.Len(t, result.Locations, 1)
+			loc := result.Locations[0]
+			require.Equal(t, lib, loc.Path)
+			require.Equal(t, col != 0, loc.ReadOnly)
+			view, inspectErr := files.InspectFile(ctx, loc.Token)
+			require.NoError(t, inspectErr)
+			require.Equal(t, loc.ReadOnly, view.ReadOnly)
+			if col == 0 {
+				writable = loc.Token
+				continue
+			}
+			external = loc.Token
+			// Act and assert even a current hash cannot authorize an alias write.
+			_, saveErr := files.SaveFile(
+				ctx,
+				web.SaveFileCommand{Token: loc.Token, ExpectedHash: view.ContentHash.MustGet(), Content: "bad"},
+			)
+			require.ErrorIs(t, saveErr, web.ErrFileGrantInvalid)
+		}
+	}
+	// Act on the indirect alias, without a direct import.
+	cmd.Content = mo.Some(links + "A + B")
+	cmd.Line, cmd.Character, cmd.References = 2, 4, true
+	refs, err := nav.NavigateCode(ctx, cmd)
+	// Assert one copy of the rooted use with the containing file's rights.
+	require.NoError(t, err)
+	require.Len(t, refs.Locations, 3)
+	use := refs.Locations[2]
+	require.Equal(t, writable, use.Token)
+	require.Equal(t, "console.log(value)", use.Preview.MustGet())
+	// Act on a dirty export unavailable on disk.
+	cmd.Content = mo.Some("import {fresh as F} from '../self'\nexport const fresh = 1\nF")
+	cmd.Character, cmd.References = 0, false
+	self, err := nav.NavigateCode(ctx, cmd)
+	// Assert the alias resolves in the editor revision.
+	require.NoError(t, err)
+	require.Len(t, self.Locations, 1)
+	require.True(t, self.Locations[0].SameFile)
+	require.False(t, self.Locations[0].ReadOnly)
+	require.Equal(t, 1, self.Locations[0].Line)
+	// Arrange a selected route that changes after analysis.
+	active, err := files.OpenNavigation(ctx, codenav.Selection{
+		Token:      "",
+		TaskID:     "task",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+		Root:       root,
+		Path:       "main.ts",
+	})
+	require.NoError(t, err)
+	// Act on the second alias before either link changes.
+	hits, err := resolver.Navigate(ctx, codenav.Query{
+		Root:       root,
+		Path:       main,
+		Text:       links + direct + "B",
+		Line:       3,
+		Character:  0,
+		References: false,
+		Files:      active.Files,
+	})
+	// Assert the resolver selected the exact spelling even among equivalent external routes.
+	require.NoError(t, err)
+	require.Len(t, hits.Locations, 1)
+	hit := hits.Locations[0]
+	require.Equal(t, chain, hit.OpeningPath)
+	require.Equal(t, lib, hit.Path)
+	require.NoError(t, os.Remove(chain))
+	require.NoError(t, os.Symlink(main, chain))
+	// Act and assert a still-valid alternative cannot rescue the retargeted jump.
+	_, err = active.Files.Grant(ctx, hit.OpeningPath, hit.Path)
+	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
+	// Act again after the link now points to a different file.
+	cmd.Content = mo.Some(links + "B")
+	stale, err := nav.NavigateCode(ctx, cmd)
+	// Assert the cached module does not retain the old binding.
+	require.NoError(t, err)
+	require.Empty(t, stale.Locations)
+	// Arrange a dependency relative to the physical target, not its alias.
+	nextPath := filepath.Join(root, "next.ts")
+	require.NoError(t, os.WriteFile(nextPath, []byte(body), 0o600))
+	// Act on the previously issued external token.
+	next, err := nav.NavigateCode(ctx, web.CodeNavigationCommand{
+		Token: external, ExpectedHash: mo.None[string](), Target: web.ReviewTarget{}, Root: "", Path: "",
+		Content: mo.Some("import {value} from './next'\nvalue"), Line: 1, Character: 0, References: false,
+	})
+	// Assert the grant remains pinned and never upgrades on re-entry.
+	require.NoError(t, err)
+	require.Len(t, next.Locations, 1)
+	require.Equal(t, nextPath, next.Locations[0].Path)
+	require.True(t, next.Locations[0].ReadOnly)
+	// Arrange an external route to checkout metadata.
+	metadata := filepath.Join(root, ".git", "private.ts")
+	require.NoError(t, os.Mkdir(filepath.Dir(metadata), 0o700))
+	require.NoError(t, os.WriteFile(metadata, []byte(body), 0o600))
+	denied := filepath.Join(base, "denied.ts")
+	require.NoError(t, os.Symlink(metadata, denied))
+	// Act and assert checkout admission applies to the destination too.
+	_, err = active.Files.Read(ctx, denied)
+	require.Error(t, err)
+	// Act on the independently admitted direct route.
+	view, err := files.InspectFile(ctx, writable)
+	require.NoError(t, err)
+	saved, err := files.SaveFile(
+		ctx,
+		web.SaveFileCommand{Token: writable, ExpectedHash: view.ContentHash.MustGet(), Content: "changed"},
+	)
+	// Assert it still permits replacement.
+	require.NoError(t, err)
+	require.Equal(t, lib, saved.Path)
 }
 
 // TestNavigationReplacement verifies content admission after a viewer file changes on disk.

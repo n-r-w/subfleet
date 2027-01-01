@@ -5,15 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/samber/lo"
-
 	nav "github.com/n-r-w/subfleet/internal/usecase/codenav"
 )
 
 // symbol identifies a declaration in one admitted snapshot.
 type symbol struct {
-	doc  *document   // Containing module.
-	decl declaration // Binding within the module.
+	opening string      // Route selected for this declaration.
+	doc     *document   // Containing module.
+	decl    declaration // Binding within the module.
 }
 
 // location is the identity shared by both navigation operations.
@@ -21,6 +20,7 @@ func (s symbol) location() nav.Location { return s.doc.words[s.decl.word].loc }
 
 // index groups module-level symbols by public name for cross-file lookup.
 type index struct {
+	routes    admissions          // Admitted spellings per physical file, direct path first when available.
 	byName    map[string][]symbol // Visible top-level names, in document order.
 	remaining int                 // Comparisons left for ambiguous or heavily shadowed bindings.
 }
@@ -29,8 +29,9 @@ type index struct {
 const maxComparisons = 4_000_000
 
 // newIndex collects each module declaration once, independent of the number of uses.
-func newIndex(docs []*document) *index {
+func newIndex(docs []*document, routes admissions) *index {
 	idx := &index{
+		routes:    routes,
 		byName:    make(map[string][]symbol),
 		remaining: maxComparisons,
 	}
@@ -46,8 +47,9 @@ func newIndex(docs []*document) *index {
 				}
 				for _, name := range names {
 					idx.byName[name] = append(idx.byName[name], symbol{
-						doc:  doc,
-						decl: d,
+						doc:     doc,
+						opening: routes[doc.path][0],
+						decl:    d,
 					})
 				}
 			}
@@ -63,9 +65,13 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 		return nil
 	}
 	if !references {
-		return lo.Map(targets, func(target symbol, _ int) nav.Location {
-			return target.location()
-		})
+		out := make([]nav.Location, 0, len(targets))
+		for _, target := range targets {
+			loc := target.location()
+			loc.OpeningPath = target.opening
+			out = append(out, loc)
+		}
+		return out
 	}
 	wanted := make(map[nav.Location]bool)
 	names := make(map[string]bool)
@@ -92,6 +98,7 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 				return out
 			}
 			if idx.references(doc, w, wanted) {
+				w.loc.OpeningPath = idx.routes[doc.path][0]
 				out = append(out, w.loc)
 			}
 		}
@@ -125,7 +132,7 @@ func (idx *index) lookup(doc *document, w occurrence) []symbol {
 	}
 	if w.qualifier == "" {
 		if d, ok := doc.local(w.name, w.offset); ok {
-			return []symbol{{doc: doc, decl: d}}
+			return []symbol{{doc: doc, decl: d, opening: idx.routes[doc.path][0]}}
 		}
 		if b, ok := doc.importAt(w.name, w.offset); ok {
 			return idx.imported(doc, b, b.member)
@@ -176,6 +183,23 @@ func (idx *index) member(doc *document, w occurrence) []symbol {
 	return idx.methods(doc, w.name, hint, binding{}, known)
 }
 
+// match selects only a spelling admitted for this request, without modifying cached documents.
+func (idx *index) match(from *document, b binding, candidate *symbol) bool {
+	paths := idx.routes[candidate.doc.path]
+	// candidates already charged one comparison for this document.
+	idx.remaining -= len(paths) - 1
+	if idx.remaining < 0 {
+		return false
+	}
+	for _, path := range paths {
+		if b.matches(from, path, candidate.doc.pkg) {
+			candidate.opening = path
+			return true
+		}
+	}
+	return false
+}
+
 // imported returns all matching module exports, preserving source order.
 func (idx *index) imported(doc *document, b binding, name string) []symbol {
 	var found []symbol
@@ -184,7 +208,7 @@ func (idx *index) imported(doc *document, b binding, name string) []symbol {
 		if candidate.doc.lang == javascript && len(candidate.decl.exported) == 0 {
 			continue
 		}
-		if candidate.decl.owner == "" && b.matches(doc, candidate.doc) {
+		if candidate.decl.owner == "" && idx.match(doc, b, &candidate) {
 			found = append(found, candidate)
 		}
 	}
@@ -208,7 +232,7 @@ func (idx *index) methods(doc *document, name, hint string, b binding, known boo
 	for _, candidate := range idx.candidates(name) {
 		target := candidate.doc
 		if b.module != "" {
-			if !b.matches(doc, target) {
+			if !idx.match(doc, b, &candidate) {
 				continue
 			}
 		} else if target != doc && (doc.lang != golang || doc.pkg != target.pkg ||

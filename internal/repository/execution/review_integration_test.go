@@ -263,7 +263,8 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, openErr)
 	require.Equal(t, "updated", opened.Raw)
 	// Act and assert the resulting grant remains writable with the same live selection.
-	local, err := opened.Files.Grant(ctx, filepath.Join(linked, "sub/file"))
+	localPath := filepath.Join(linked, "sub/file")
+	local, err := opened.Files.Grant(ctx, localPath, localPath)
 	require.NoError(t, err)
 	ack, err := viewer.SaveFile(
 		ctx,

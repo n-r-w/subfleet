@@ -64,7 +64,7 @@ func TestLinkedNavigation(t *testing.T) {
 		Path:       "",
 	})
 	require.NoError(t, err)
-	target, err := opened.Files.Grant(ctx, "/shared.ts")
+	target, err := opened.Files.Grant(ctx, "/shared.ts", "/shared.ts")
 	require.NoError(t, err)
 	external, err := svc.InspectFile(ctx, target.Token)
 	// Assert the worktree anchor remains valid even though the target itself is external.

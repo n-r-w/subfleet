@@ -218,6 +218,7 @@ func (s *scanner) record(n *ts.Node) {
 	end := s.advance(int(n.EndByte()))
 	loc := nav.Location{
 		Path:         s.doc.path,
+		OpeningPath:  s.doc.path,
 		Line:         line,
 		Character:    start,
 		EndLine:      line,

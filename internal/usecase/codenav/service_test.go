@@ -137,27 +137,29 @@ func TestReferenceNavigation(t *testing.T) {
 			Locations: []nav.Location{
 				{
 					Path:         "/p/a",
+					OpeningPath:  "/p/a",
 					Line:         1,
 					Character:    600,
 					EndLine:      1,
 					EndCharacter: 603,
 				},
-				{Line: 0, Character: 0, EndLine: 0, Path: "/b", EndCharacter: 3},
-				{Line: 0, Character: 0, EndLine: 0, Path: "/private", EndCharacter: 3},
+				{Line: 0, Character: 0, EndLine: 0, Path: "/b", OpeningPath: "/alias", EndCharacter: 3},
+				{Line: 0, Character: 0, EndLine: 0, Path: "/private", OpeningPath: "/private", EndCharacter: 3},
 			},
 		}, nil)
-	files.EXPECT().Grant(gomock.Any(), "/p/a").Return(nav.Target{
+	files.EXPECT().Grant(gomock.Any(), "/p/a", "/p/a").Return(nav.Target{
+		Text:        "disk",
 		ReadOnly:    false,
 		Token:       "a",
 		DisplayPath: "a",
 	}, nil)
-	files.EXPECT().Grant(gomock.Any(), "/b").Return(nav.Target{
+	files.EXPECT().Grant(gomock.Any(), "/alias", "/b").Return(nav.Target{
+		Text:        "hit()\nother",
 		Token:       "b",
 		DisplayPath: "/b",
 		ReadOnly:    true,
 	}, nil)
-	files.EXPECT().Read(gomock.Any(), "/b").Return("hit()\nother", nil)
-	files.EXPECT().Grant(gomock.Any(), "/private").Return(nav.Target{}, web.ErrFileProtectedPath)
+	files.EXPECT().Grant(gomock.Any(), "/private", "/private").Return(nav.Target{}, web.ErrFileProtectedPath)
 	// Act on the unsaved revision.
 	result, err := nav.New(access, engine).
 		NavigateCode(t.Context(), web.CodeNavigationCommand{
@@ -229,6 +231,7 @@ func TestDefinitionLimit(t *testing.T) {
 	hits := make([]nav.Location, 501)
 	for i := range hits {
 		hits[i] = nav.Location{
+			OpeningPath:  "/a",
 			Character:    0,
 			Path:         "/a",
 			Line:         i,
@@ -244,8 +247,9 @@ func TestDefinitionLimit(t *testing.T) {
 			Locations:   hits,
 		}, nil)
 	files.EXPECT().
-		Grant(gomock.Any(), "/a").
+		Grant(gomock.Any(), "/a", "/a").
 		Return(nav.Target{
+			Text:        "",
 			DisplayPath: "",
 			ReadOnly:    false,
 			Token:       "a",

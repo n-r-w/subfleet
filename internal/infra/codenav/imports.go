@@ -84,36 +84,36 @@ func (b binding) scriptBases(from *document) []string {
 }
 
 // matches compares an import with an admitted file, never probing the filesystem.
-func (b binding) matches(from, to *document) bool {
+func (b binding) matches(from *document, path, pkg string) bool {
 	module := filepath.FromSlash(b.module)
 	dir := filepath.Dir(from.path)
 	switch from.lang {
 	case golang:
-		target, err := filepath.Rel(from.root, filepath.Dir(to.path))
+		target, err := filepath.Rel(from.root, filepath.Dir(path))
 		if err != nil {
 			return false
 		}
 		if target == "." {
-			return filepath.Base(module) == to.pkg
+			return filepath.Base(module) == pkg
 		}
 		return strings.HasSuffix("/"+b.module, "/"+filepath.ToSlash(target))
 	case javascript:
 		if language(module) != "" {
-			return to.path == filepath.Join(dir, module)
+			return path == filepath.Join(dir, module)
 		}
-		stem := strings.TrimSuffix(to.path, filepath.Ext(to.path))
+		stem := strings.TrimSuffix(path, filepath.Ext(path))
 		return slices.Contains(b.scriptBases(from), stem)
 	case python:
 		if strings.HasPrefix(module, ".") {
-			return moduleFile(to.path, filepath.Join(dir, module), pythonExtension, pythonEntry)
+			return moduleFile(path, filepath.Join(dir, module), pythonExtension, pythonEntry)
 		}
-		return moduleFile(to.path, filepath.Join(dir, module), pythonExtension, pythonEntry) ||
-			moduleFile(to.path, filepath.Join(from.root, module), pythonExtension, pythonEntry)
+		return moduleFile(path, filepath.Join(dir, module), pythonExtension, pythonEntry) ||
+			moduleFile(path, filepath.Join(from.root, module), pythonExtension, pythonEntry)
 	case rust:
 		module = strings.TrimPrefix(module, cratePrefix)
 		module = strings.TrimPrefix(module, selfPrefix)
-		return moduleFile(to.path, filepath.Join(dir, module), rustExtension, rustEntry) ||
-			moduleFile(to.path, filepath.Join(from.root, rustSource, module), rustExtension, rustEntry)
+		return moduleFile(path, filepath.Join(dir, module), rustExtension, rustEntry) ||
+			moduleFile(path, filepath.Join(from.root, rustSource, module), rustExtension, rustEntry)
 	}
 	return false
 }

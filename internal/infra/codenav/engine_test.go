@@ -22,13 +22,13 @@ func query(t *testing.T, path, text string, line, col int, refs bool, files map[
 	t.Helper()
 	m := navmocks.NewMockFiles(gomock.NewController(t))
 	m.EXPECT().Paths(gomock.Any()).Return(slices.Sorted(maps.Keys(files)), false, nil).AnyTimes()
-	m.EXPECT().Read(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p string) (string, error) {
+	m.EXPECT().Read(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p string) (nav.Snapshot, error) {
 		require.NotEqual(t, path, p)
 		s, ok := files[p]
 		if !ok {
-			return "", fs.ErrNotExist
+			return nav.Snapshot{}, fs.ErrNotExist
 		}
-		return s, nil
+		return nav.Snapshot{Path: p, Text: s}, nil
 	}).AnyTimes()
 	return nav.Query{
 		Root:       "/w",
@@ -44,6 +44,7 @@ func query(t *testing.T, path, text string, line, col int, refs bool, files map[
 // hit describes an expected single-line UTF-16 identifier range.
 func hit(path string, line, col, width int) nav.Location {
 	return nav.Location{
+		OpeningPath:  path,
 		Path:         path,
 		Line:         line,
 		Character:    col,
