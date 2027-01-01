@@ -5,17 +5,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import {
-  type Location,
-  type NavigationType,
-  UNSAFE_DataRouterContext,
-  useBlocker,
-  useLocation,
-} from 'react-router';
+import { type Location, UNSAFE_DataRouterContext, useBlocker, useLocation } from 'react-router';
+import { useNavigationHistory } from './NavigationHistoryContext';
+import { navigationDocumentKey } from './navigationHistory';
 
 /** Dialog copy and action labels for navigating away from unsaved edits. */
 const guardLabels = {
@@ -23,6 +20,8 @@ const guardLabels = {
   bodyDefault: 'Save or discard your changes before leaving?',
   bodyNamed: (name: string) => `Save or discard your changes to ${name} before leaving?`,
   save: 'Save',
+  saveAll: 'Save all',
+  discardAll: 'Discard all',
   discard: 'Discard',
   cancel: 'Cancel',
 };
@@ -62,82 +61,93 @@ const defaultGuard: DirtyGuardContextValue = {
 const DirtyGuardContext = createContext<DirtyGuardContextValue>(defaultGuard);
 
 /** Reports whether a router transition stays on the same mounted inspection without discarding edits. */
-function isNonDestructiveTransition(
-  currentLocation: Location,
-  nextLocation: Location,
-  historyAction: NavigationType,
-): boolean {
-  if (currentLocation.pathname !== nextLocation.pathname) return false;
-  if (currentLocation.search === nextLocation.search) {
-    // Standalone file viewer hash jumps stay on the same mounted file without remounting.
-    if (currentLocation.pathname.startsWith('/files/')) return true;
-    // Non-POP hash/state updates on the same route do not clear local previews.
-    return historyAction !== 'POP';
-  }
-  // Non-POP Inspector tab switches only alter the `panel` search parameter.
-  if (historyAction !== 'POP') {
-    const currentParams = new URLSearchParams(currentLocation.search);
-    const nextParams = new URLSearchParams(nextLocation.search);
-    currentParams.delete('panel');
-    nextParams.delete('panel');
-    currentParams.sort();
-    nextParams.sort();
-    return currentParams.toString() === nextParams.toString();
-  }
-  return false;
+function isNonDestructiveTransition(currentLocation: Location, nextLocation: Location) {
+  return (
+    currentLocation.pathname === nextLocation.pathname &&
+    navigationDocumentKey(currentLocation) === navigationDocumentKey(nextLocation)
+  );
 }
 
-/** Bridges React Router data-router blocking (including browser Back/Forward) into DirtyGuardProvider. */
+/** Opening a router decision returns a disposer for superseded prompts. */
+type OpenDecision = (
+  proceed: () => void,
+  onCancel?: () => void,
+  leavingRoute?: boolean,
+  isLive?: () => boolean,
+) => undefined | (() => void);
+
+/** Bind the active modal to exactly one blocked router transition. */
 function RouterBlockerBridge({
   hasDirty,
   confirmNavigation,
 }: {
-  /** Checks whether any active editor holds unsaved changes. */
-  hasDirty: (leavingRoute?: boolean) => boolean;
-  /** Prompts Save / Discard / Cancel and calls proceed or cancel accordingly. */
-  confirmNavigation: (proceed: () => void, onCancel?: () => void, leavingRoute?: boolean) => void;
+  /** Identify endangered drafts before blocking. */
+  hasDirty: DirtyGuardContextValue['hasDirty'];
+  /** Opens one prompt for this transition. */
+  confirmNavigation: OpenDecision;
 }) {
   const { pathname } = useLocation();
-  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
-    if (!hasDirty(currentLocation.pathname !== nextLocation.pathname)) return false;
-    return !isNonDestructiveTransition(currentLocation, nextLocation, historyAction);
-  });
-
-  useEffect(() => {
+  const { clearPending } = useNavigationHistory();
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      hasDirty(currentLocation.pathname !== nextLocation.pathname) &&
+      !isNonDestructiveTransition(currentLocation, nextLocation),
+  );
+  const decisionIdRef = useRef(0);
+  const blockerRef = useRef(blocker);
+  useLayoutEffect(() => {
+    blockerRef.current = blocker;
     if (blocker.state !== 'blocked') return;
-    confirmNavigation(
-      () => blocker.proceed(),
-      () => blocker.reset(),
+    const id = ++decisionIdRef.current;
+    const live = () => id === decisionIdRef.current && blockerRef.current.state === 'blocked';
+    const dispose = confirmNavigation(
+      () => {
+        if (live()) blocker.proceed();
+      },
+      () => {
+        if (!live()) return;
+        clearPending();
+        blocker.reset();
+      },
       pathname !== blocker.location.pathname,
+      live,
     );
-  }, [blocker, confirmNavigation, pathname]);
-
+    return () => {
+      decisionIdRef.current++;
+      dispose?.();
+    };
+  }, [blocker, pathname, confirmNavigation, clearPending]);
   return null;
 }
 
 /** Compact 3-action confirmation footer preserving Save / Discard / Cancel semantics. */
 function DirtyGuardFooter({
-  handler,
+  handlers,
+  isLive,
+  onSaving,
   onDone,
 }: {
-  /** Active dirty editor handler being confirmed. */
-  handler: DirtyGuardHandler;
+  /** All endangered drafts. */
+  handlers: DirtyGuardHandler[];
+  /** Only the active prompt can mutate drafts. */
+  isLive: () => boolean;
+  /** Lock dialog dismissal until saves settle. */
+  onSaving: () => void;
   /** Closes the modal and optionally continues the guarded transition. */
   onDone: (shouldProceed: boolean) => void;
 }) {
   const [saving, setSaving] = useState(false);
 
   async function handleSave() {
-    if (saving) return;
+    if (saving || !isLive()) return;
     setSaving(true);
-    try {
-      const ok = await handler.save();
-      onDone(ok && !handler.isDirty());
-    } catch {
-      onDone(false);
-    } finally {
-      setSaving(false);
-    }
+    onSaving();
+    const results = await Promise.allSettled(handlers.map(async (handler) => handler.save()));
+    if (isLive())
+      onDone(
+        results.every((result) => result.status === 'fulfilled' && result.value) &&
+          handlers.every((handler) => !handler.isDirty()),
+      );
   }
 
   return (
@@ -150,11 +160,12 @@ function DirtyGuardFooter({
         danger
         disabled={saving}
         onClick={() => {
-          handler.discard();
+          if (!isLive()) return;
+          for (const handler of handlers) handler.discard();
           onDone(true);
         }}
       >
-        {guardLabels.discard}
+        {handlers.length > 1 ? guardLabels.discardAll : guardLabels.discard}
       </Button>
       <Button
         size="small"
@@ -163,7 +174,7 @@ function DirtyGuardFooter({
         loading={saving}
         onClick={() => void handleSave()}
       >
-        {guardLabels.save}
+        {handlers.length > 1 ? guardLabels.saveAll : guardLabels.save}
       </Button>
     </div>
   );
@@ -194,48 +205,63 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
     [dirtyHandlers],
   );
   const confirmNavigation = useCallback(
-    (proceed: () => void, onCancel?: () => void, leavingRoute = false) => {
-      const remaining = dirtyHandlers(leavingRoute);
-      function next() {
-        const active = remaining.pop();
-        if (!active) {
-          proceed();
-          return;
-        }
-        if (promptingRef.current) {
-          onCancel?.();
-          return;
-        }
-        promptingRef.current = true;
-        let settled = false;
-        const instance = modal.confirm({
-          title: guardLabels.title,
-          content: active.label ? guardLabels.bodyNamed(active.label) : guardLabels.bodyDefault,
-          closable: true,
-          mask: { closable: false },
-          keyboard: true,
-          onCancel: () => {
-            if (settled) return;
-            settled = true;
-            promptingRef.current = false;
-            onCancel?.();
-          },
-          footer: (
-            <DirtyGuardFooter
-              handler={active}
-              onDone={(shouldProceed) => {
-                if (settled) return;
-                settled = true;
-                promptingRef.current = false;
-                instance.destroy();
-                if (shouldProceed) next();
-                else onCancel?.();
-              }}
-            />
-          ),
-        });
+    (
+      proceed: () => void,
+      onCancel?: () => void,
+      leavingRoute = false,
+      ownsDecision: () => boolean = () => true,
+    ) => {
+      const handlers = dirtyHandlers(leavingRoute);
+      if (!handlers.length) {
+        proceed();
+        return;
       }
-      next();
+      if (promptingRef.current) {
+        onCancel?.();
+        return;
+      }
+      promptingRef.current = true;
+      let settled = false;
+      let saving = false;
+      const live = () => !settled && ownsDecision();
+      function dispose() {
+        if (settled) return;
+        settled = true;
+        promptingRef.current = false;
+        instance.destroy();
+      }
+      function done(accepted: boolean) {
+        if (!live()) return;
+        dispose();
+        if (accepted) proceed();
+        else onCancel?.();
+      }
+      const labels = handlers
+        .map((handler) => handler.label)
+        .filter(Boolean)
+        .join(', ');
+      const instance = modal.confirm({
+        title: guardLabels.title,
+        content: labels ? guardLabels.bodyNamed(labels) : guardLabels.bodyDefault,
+        closable: true,
+        keyboard: true,
+        mask: { closable: false },
+        onCancel: () => {
+          if (!saving) done(false);
+        },
+        footer: (
+          <DirtyGuardFooter
+            handlers={handlers}
+            isLive={live}
+            onSaving={() => {
+              saving = true;
+              instance.update({ closable: false, keyboard: false });
+            }}
+            onDone={done}
+          />
+        ),
+      });
+      return dispose;
     },
     [modal, dirtyHandlers],
   );

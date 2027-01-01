@@ -4,6 +4,7 @@ import { navigateCode } from '../../api/client';
 import { ApiError } from '../../api/transport';
 import type { CodeNavigationResponse } from '../../api/types';
 import { workspaceCheckoutParams } from '../../api/workspace';
+import { toCodePosition } from './host';
 import { NavigationPopover } from './NavigationPopover';
 import { navigationExtension, type SymbolHit, supportedPath } from './navigationExtension';
 import type { CodeLocation, CodeNavigation, CodePosition } from './types';
@@ -40,7 +41,11 @@ const errors = {
 };
 
 /** Keep one cancellable lookup per surface across editor and host rerenders. */
-export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosition) {
+export function useCodeNavigation(
+  navigation?: CodeNavigation,
+  reveal?: CodePosition,
+  visitId?: string,
+) {
   const active = navigation && supportedPath.test(navigation.path) ? navigation : undefined;
   const current = useRef(active);
   current.current = active;
@@ -60,11 +65,12 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
     void source;
     void revision;
     void reveal;
+    void visitId;
     return dismiss;
-  }, [source, revision, reveal, dismiss]);
+  }, [source, revision, reveal, visitId, dismiss]);
   function jump({ hit }: Lookup, destination: CodeLocation) {
     dismiss();
-    current.current?.onJump(destination, hit.range);
+    current.current?.onJump(destination, toCodePosition(hit.range));
   }
   function start(view: EditorView, hit: SymbolHit, operation: Lookup['operation']) {
     const nav = current.current;

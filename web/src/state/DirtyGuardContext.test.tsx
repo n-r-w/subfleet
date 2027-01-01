@@ -247,7 +247,7 @@ describe('DirtyGuardContext', () => {
           ],
         },
       ],
-      { initialEntries: ['/start', '/files/tok1'], initialIndex: 1 },
+      { initialEntries: ['/start', '/files/tok1?panel=files'], initialIndex: 1 },
     );
 
     render(
@@ -263,6 +263,14 @@ describe('DirtyGuardContext', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/files/tok1#L42'));
     expect(screen.queryByRole('dialog')).toBeNull();
 
+    // Act & Assert: same-document POP keeps the draft alive.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe('?panel=files');
+    await act(async () => {
+      await router.navigate(1);
+    });
     // Act & Assert: browser Back (POP) to /start is blocked; Cancel keeps URL and draft intact.
     await act(async () => {
       await router.navigate(-2);
@@ -287,6 +295,85 @@ describe('DirtyGuardContext', () => {
     expect(await screen.findByTestId('start')).toBeInTheDocument();
     expect(onDiscard).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // Two drafts share a decision, including partial save failure.
+  it.each([
+    ['Cancel', true, false],
+    ['Discard all', true, true],
+    ['Save all', true, true],
+    ['Save all', false, false],
+  ] as const)('handles %s with second save success %s', async (action, ok, leaves) => {
+    // Arrange
+    const discard = vi.fn(),
+      save = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(ok),
+      leave = vi.fn();
+    const props = { initialDirty: true, onSave: save, onDiscard: discard, onNavigate: leave };
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <DirtyGuardProvider>
+            <GuardHarness {...props} />
+            <GuardHarness {...props} />
+          </DirtyGuardProvider>
+        </AntApp>
+      </ConfigProvider>,
+    );
+    // Act
+    const [leaveButton] = screen.getAllByRole('button', { name: 'Leave' });
+    if (!leaveButton) throw Error('Missing leave action');
+    fireEvent.click(leaveButton);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(discard).toHaveBeenCalledTimes(action === 'Discard all' ? 2 : 0);
+    expect(save).toHaveBeenCalledTimes(action === 'Save all' ? 2 : 0);
+    expect(leave).toHaveBeenCalledTimes(leaves ? 1 : 0);
+  });
+  // A stale save must not proceed or reset a newer blocked departure.
+  it('keeps the newest blocker live across an earlier save', async () => {
+    // Arrange
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          element: <DataRouterRootLayout />,
+          children: [
+            {
+              path: '/files/:token',
+              element: <DirtyFilePage onSave={() => pending} onDiscard={vi.fn()} />,
+            },
+            { path: '*', element: <div /> },
+          ],
+        },
+      ],
+      { initialEntries: ['/files/a'] },
+    );
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <RouterProvider router={router} />
+        </AntApp>
+      </ConfigProvider>,
+    );
+    // Act
+    await act(async () => {
+      await router.navigate('/first');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 });
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    await act(async () => {
+      await router.navigate('/second');
+    });
+    await act(async () => finish(true));
+    // Assert
+    expect(router.state.location.pathname).toBe('/files/a');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/second'));
   });
 
   // DirtyGuardProvider degrades gracefully inside legacy MemoryRouter tests without a data router.

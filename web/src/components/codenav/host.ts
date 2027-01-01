@@ -1,8 +1,13 @@
 import { createContext, type RefObject, useContext, useImperativeHandle, useState } from 'react';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
+import type { PlainCodeRange } from '../../state/navigationHistory';
 import type { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import type { CodeNavigation, CodePosition } from './types';
-
+/** Persist only logical editor coordinates, never the surrounding API payload. */
+export function toCodePosition(pos: CodePosition): PlainCodeRange {
+  const { line, character, end_line, end_character } = pos;
+  return { line, character, end_line, end_character };
+}
 /** An absent grant denotes the original inspection, including browser opens and diffs. */
 interface Stop {
   /** Only daemon-issued jump grants open another document. */

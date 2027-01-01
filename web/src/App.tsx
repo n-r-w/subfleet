@@ -7,6 +7,7 @@ import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
 import { DirtyGuardProvider } from './state/DirtyGuardContext';
+import { NavigationHistoryProvider } from './state/NavigationHistoryContext';
 import { retryRead } from './state/readFeedback';
 import { type ThemeMode, ThemeModeContext, useThemeMode } from './state/theme';
 
@@ -76,9 +77,11 @@ function MonitorShellRoute() {
 /** Root data-router layout hosting DirtyGuardProvider so useBlocker guards all SPA transitions. */
 function RootLayout() {
   return (
-    <DirtyGuardProvider>
-      <Outlet />
-    </DirtyGuardProvider>
+    <NavigationHistoryProvider>
+      <DirtyGuardProvider>
+        <Outlet />
+      </DirtyGuardProvider>
+    </NavigationHistoryProvider>
   );
 }
 

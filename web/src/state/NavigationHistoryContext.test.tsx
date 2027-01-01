@@ -1,0 +1,215 @@
+import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntApp, ConfigProvider } from 'antd';
+import { StrictMode } from 'react';
+import { createMemoryRouter, type Location, RouterProvider } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import * as client from '../api/client';
+import { toCodePosition } from '../components/codenav/host';
+import { useCodeNavigation } from '../components/codenav/useCodeNavigation';
+import { DirtyGuardProvider, useDirtyGuard } from './DirtyGuardContext';
+import { NavigationHistoryProvider, useNavigationHistory } from './NavigationHistoryContext';
+
+const snapshot = {
+  kind: 'file',
+  documentKey: 'file',
+  mode: 'raw',
+  scrollLeft: 10,
+  scrollTop: 42,
+} as const;
+const reveal = { kind: 'lines', lineStart: 4 } as const;
+beforeEach(() => sessionStorage.clear());
+function Probe({
+  report,
+}: {
+  report: (
+    history: ReturnType<typeof useNavigationHistory>,
+    lookup: ReturnType<typeof useCodeNavigation>,
+    register: ReturnType<typeof useDirtyGuard>['register'],
+  ) => void;
+}) {
+  const history = useNavigationHistory();
+  const lookup = useCodeNavigation(
+    { source: { token: 'a' }, revision: { expected_hash: 'hash' }, path: 'a.ts', onJump: vi.fn() },
+    undefined,
+    history.visitId,
+  );
+  report(history, lookup, useDirtyGuard().register);
+  return history.getLiveWorkbenchAnchors().showClose ? <button type="button">Close</button> : null;
+}
+async function mount(
+  initial: Partial<Location> = {
+    pathname: '/tasks/t',
+    search: '?panel=files',
+    hash: '#L4',
+    state: { extra: 1 },
+  },
+) {
+  let history!: ReturnType<typeof useNavigationHistory>;
+  let register!: ReturnType<typeof useDirtyGuard>['register'];
+  let lookup!: ReturnType<typeof useCodeNavigation>;
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <NavigationHistoryProvider getBrowserBounds={() => ({})}>
+            <DirtyGuardProvider>
+              <Probe
+                report={(value, active, subscribe) => {
+                  register = subscribe;
+                  history = value;
+                  lookup = active;
+                }}
+              />
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+      },
+    ],
+    { initialEntries: [initial] },
+  );
+  const navigate = vi.spyOn(router, 'navigate');
+  const view = render(
+    <StrictMode>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <RouterProvider router={router} />
+        </AntApp>
+      </ConfigProvider>
+    </StrictMode>,
+  );
+  const location = () => router.state.location;
+  await waitFor(() => expect(location().state?.nav?.visitId).toBeTruthy());
+  return {
+    nav: () => history,
+    register,
+    lookup: () => lookup,
+    navigate,
+    location,
+    unmount: view.unmount,
+    go: async (to: string | number, state?: unknown, replace = false) =>
+      act(async () => {
+        if (typeof to === 'number') await router.navigate(to);
+        else await router.navigate(to, { state, replace });
+      }),
+  };
+}
+// A new visit to the same file must invalidate outstanding editor requests.
+it('cancels a pending lookup on same-document push', async () => {
+  // Arrange
+  const { nav, go, lookup } = await mount({ pathname: '/files/a' });
+  const request = vi.spyOn(client, 'navigateCode').mockImplementation(() => new Promise(() => {}));
+  const view = new EditorView();
+  try {
+    const range = { line: 1, character: 2, end_line: 1, end_character: 3 };
+    // Act
+    act(() => lookup().findReferences?.(view, { range, left: 0, top: 0 }));
+    await go('/files/a', nav().buildPushState());
+    // Assert
+    expect(request.mock.calls[0]?.[2]?.aborted).toBe(true);
+  } finally {
+    view.destroy();
+    request.mockRestore();
+  }
+});
+// Only coordinates belong in the persisted origin.
+it('projects plain coordinates from a resolved symbol', () => {
+  const range = { line: 1, character: 2, end_line: 1, end_character: 3 };
+  const hit = { ...range, token: 'a' };
+  expect(toCodePosition(hit)).toEqual(range);
+});
+// Viewer controls must reflect the destination on its first render.
+it('renders Close immediately on arrival at a second inspection', async () => {
+  // Arrange
+  const { nav, go } = await mount({ pathname: '/tasks/t', search: '?grant=a' });
+  // Act
+  await go('/tasks/t?grant=b', nav().buildPushState());
+  // Assert
+  expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+});
+// Initial tagging must survive Strict Mode without duplicating history writes.
+it('seeds once and preserves pending reveals only until acknowledged', async () => {
+  // Arrange
+  const { nav, navigate, location, go } = await mount();
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(location()).toMatchObject({ hash: '#L4', search: '?panel=files', state: { extra: 1 } });
+  const state = nav().buildPushState(reveal, { extra: 2 });
+  // Act
+  await go('/tasks/t?grant=a', state);
+  await go('?grant=a&panel=files', nav().buildPreferenceReplaceState(location()), true);
+  expect(location().state).toEqual(state);
+  nav().acknowledgeReveal(state.nav.visitId);
+  await go('?grant=a&panel=changes', nav().buildPreferenceReplaceState(location()), true);
+  // Assert
+  expect(location().state).toEqual({ extra: 2, nav: { visitId: state.nav.visitId } });
+  expect(nav().getLiveWorkbenchAnchors().basePopOffset).toBe(1);
+});
+// Matching jumps save the departing selection; commands are not arrival state.
+it('commits origins and commands once and flushes active positions on pagehide', async () => {
+  // Arrange
+  const { nav, location, go, unmount } = await mount();
+  const fromVisitId = location().state.nav.visitId;
+  const state = nav().buildPushState();
+  const toVisitId = state.nav.visitId;
+  const run = vi.fn();
+  nav().stageCommand({ targetVisitId: toVisitId, run });
+  nav().stageJumpOrigin({ fromVisitId, toVisitId, snapshot });
+  // Act
+  await go('/tasks/t?grant=a', state);
+  expect(run).toHaveBeenCalledOnce();
+  await go(-1);
+  nav().stageCommand({ targetVisitId: toVisitId, run });
+  await go(1);
+  nav().registerActiveCapture(() => nav().positions.set(toVisitId, snapshot));
+  window.dispatchEvent(new Event('pagehide'));
+  unmount();
+  const restored = await mount(location());
+  // Assert
+  expect(run).toHaveBeenCalledOnce();
+  expect(restored.nav().positions.get(fromVisitId, 'file')).toEqual(snapshot);
+  expect(restored.nav().positions.get(toVisitId, 'file')).toEqual(snapshot);
+  expect(restored.nav().getLiveWorkbenchAnchors().basePopOffset).toBe(1);
+});
+// A blocked and cancelled symbol jump must leave the edited visit intact.
+it('drops staged origin and command on blocker cancellation', async () => {
+  // Arrange
+  const { register, nav, go } = await mount({ pathname: '/tasks/t', search: '?grant=a' });
+  const unregister = register({ isDirty: () => true, save: async () => false, discard: vi.fn() });
+  const state = nav().buildPushState();
+  const fromVisitId = nav().visitId;
+  const run = vi.fn();
+  nav().stageJumpOrigin({ fromVisitId, toVisitId: state.nav.visitId, snapshot });
+  nav().stageCommand({ targetVisitId: state.nav.visitId, run });
+  // Act
+  await go('/tasks/t?grant=b', state);
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(nav().visitId).toBe(fromVisitId);
+  unregister();
+  await go('/tasks/t?grant=b', state);
+  // Assert
+  expect(nav().positions.get(fromVisitId, 'file')).toBeUndefined();
+  expect(run).not.toHaveBeenCalled();
+});
+// A different transition cancels staged work and replacement drops obsolete snapshots.
+it('abandons mismatched origins and never runs a replace command', async () => {
+  // Arrange
+  const { nav, go, location } = await mount();
+  const fromVisitId = location().state.nav.visitId;
+  const next = nav().buildPushState();
+  nav().stageJumpOrigin({ fromVisitId, toVisitId: next.nav.visitId, snapshot });
+  // Act
+  await go('/tasks/t?grant=a', nav().buildPushState());
+  expect(nav().positions.get(fromVisitId, 'file')).toBeUndefined();
+  const old = location().state.nav.visitId;
+  nav().positions.set(old, snapshot);
+  const replacement = nav().buildSemanticReplaceState();
+  const run = vi.fn();
+  nav().stageCommand({ targetVisitId: replacement.nav.visitId, run });
+  await go('/tasks/t', replacement, true);
+  // Assert
+  expect(run).not.toHaveBeenCalled();
+  expect(nav().positions.get(old, 'file')).toBeUndefined();
+  expect(nav().trail.entries).toHaveLength(2);
+});
