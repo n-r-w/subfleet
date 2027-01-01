@@ -146,6 +146,8 @@ const (
 
 // FileInspectView contains metadata and optionally the bounded text preview.
 type FileInspectView struct {
+	// ReadOnly marks grants that cannot be used to save the document.
+	ReadOnly bool
 	// HomePath is the daemon host's home directory for path display.
 	HomePath mo.Option[string]
 	// HostUser is the daemon's OS username when known.
