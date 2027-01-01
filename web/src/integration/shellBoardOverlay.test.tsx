@@ -10,6 +10,34 @@ describe('Workspace board shell', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => window.history.replaceState(null, '', '/'));
 
+  // Activating the already displayed task dismisses Board without changing the visit.
+  it('keeps the active visit when a board card targets the current URL', async () => {
+    // Arrange
+    const target = { ...boardTask, id: task.id, title: task.title };
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/board'))
+        return Response.json(board([lane(target)], { counts: { ...board().counts, unstaged: 1 } }));
+      if (url.pathname.endsWith('/work-stages')) return Response.json({ stages });
+      if (url.pathname.endsWith('/outcomes'))
+        return Response.json({ outcomes_cut: 'boot:1', outcomes: [] });
+      if (url.pathname.endsWith('/orch-alpha')) return Response.json(detail);
+      return Response.json(page);
+    });
+    const { router } = browse(`/tasks/${task.id}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board' }));
+    const overlay = within(screen.getByRole('region', { name: 'Workspace board' }));
+    const card = await overlay.findByRole('link', { name: target.title });
+    const before = router.state.location;
+    // Act
+    fireEvent.click(card);
+    // Assert
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Workspace board' })).toBeNull(),
+    );
+    expect(router.state.location).toBe(before);
+  });
+
   // The overlay covers and preserves its workspace while nested controls get Escape first.
   it('covers the workspace and restores focus only after the nested control closes', async () => {
     // Arrange an idle workspace.

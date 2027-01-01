@@ -45,9 +45,20 @@ describe('SessionHeader compact layout', () => {
     vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
     try {
       const { rerender } = render(
-        <SessionHeader session={makeDetail({ memory_ref: memoryRef })} />,
+        <SessionHeader
+          session={makeDetail({ memory_ref: memoryRef })}
+          onClose={vi.fn()}
+          actions={<button type="button">Stop</button>}
+          findControl={<button type="button">Find</button>}
+        />,
         { wrapper: App },
       );
+      // Assert session tools precede the root dismissal action.
+      const copy = screen.getByRole('button', { name: 'Copy reference' });
+      const find = screen.getByRole('button', { name: 'Find' });
+      expect(screen.getByRole('button', { name: 'Stop' })).toAppearBefore(find);
+      expect(find).toAppearBefore(copy);
+      expect(copy).toAppearBefore(screen.getByRole('button', { name: 'Close' }));
       // Act on the utility button.
       fireEvent.click(screen.getByRole('button', { name: 'Copy reference' }));
       // Assert the pasted value is the exact reference.

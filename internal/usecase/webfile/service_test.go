@@ -216,8 +216,16 @@ func TestMarkdownSelfLinks(t *testing.T) {
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	const path, rel = "/repo/doc.md", "doc.md"
 	const source = "[self](doc.md) [lines](./doc.md#L2-L4) [other](other.md)"
-	target := web.FileBrowserTarget{Kind: web.TargetKindProject, ProjectKey: "p", TaskID: "", WorktreeID: mo.None[string]()}
-	resolver.EXPECT().ResolveProjectFile(t.Context(), gomock.Any(), rel).Return(ResolvedProjectFile{Root: "/repo", Path: path}, nil)
+	target := web.FileBrowserTarget{
+		Kind:       web.TargetKindProject,
+		ProjectKey: "p",
+		TaskID:     "",
+		WorktreeID: mo.None[string](),
+	}
+	resolver.EXPECT().ResolveProjectFile(t.Context(), gomock.Any(), rel).Return(ResolvedProjectFile{
+		Root: "/repo",
+		Path: path,
+	}, nil)
 	resolver.EXPECT().ResolveHostFile(t.Context(), gomock.Any(), path).Return(path, nil)
 	reader.EXPECT().IsDenied(path).Return(false).AnyTimes()
 	reader.EXPECT().IsDenied("/repo/other.md").Return(false).Times(2)
@@ -226,7 +234,9 @@ func TestMarkdownSelfLinks(t *testing.T) {
 		{Target: target, Scope: web.OpenFileHost, Path: path},
 	} {
 		reader.EXPECT().Open(t.Context(), path).Return(HostFile{
-			Path: path, Size: int64(len(source)), Content: seekable(source),
+			Path:    path,
+			Size:    int64(len(source)),
+			Content: seekable(source),
 		}, nil)
 		// Act by opening the document and resolving its links.
 		view, err := svc.OpenBrowserFile(t.Context(), req)

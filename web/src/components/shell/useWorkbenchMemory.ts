@@ -44,6 +44,7 @@ export interface ConversationFindState {
 
 /** Current transcript navigation, whether opened directly or by a search hit. */
 interface MemoryView {
+  /** Whether returning to this conversation restores a reading position. */ hasSavedPosition?: () => boolean;
   /** Stable managed conversation identity ('task:<id>' or 'session:<id>'), or undefined when unmanaged. */
   conversationKey?: string;
   /** Whether the normal transcript has loaded and navigation is possible. */
@@ -98,7 +99,24 @@ export function useWorkbenchMemory(view: MemoryView) {
     }
   }, [findState, conversationKey]);
 
-  const jump = findOpen ? activeFind?.request : routeRequest;
+  const appliedTokensRef = useRef(new Set<number>());
+  // Decide once per arrival; recording a successful seek must not cancel its own reveal.
+  const [landing, setLanding] = useState(routeRequest);
+  const lastToken = useRef(routeRequest?.token);
+  useLayoutEffect(() => {
+    if (lastToken.current === routeRequest?.token) return;
+    lastToken.current = routeRequest?.token;
+    setLanding(
+      routeRequest && appliedTokensRef.current.has(routeRequest.token) && view.hasSavedPosition?.()
+        ? undefined
+        : routeRequest,
+    );
+  }, [routeRequest, view.hasSavedPosition]);
+  const jump = findOpen
+    ? activeFind?.request
+    : landing?.token === routeRequest?.token
+      ? landing
+      : undefined;
 
   // Keep the intent pending until the normal archived chat or subagent window exists.
   const arrival = useQuery({
@@ -123,6 +141,9 @@ export function useWorkbenchMemory(view: MemoryView) {
         : undefined,
     [arrival.data, notice, jump, expired],
   );
+  useLayoutEffect(() => {
+    if (accepted && !findOpen) appliedTokensRef.current.add(accepted.token);
+  }, [accepted, findOpen]);
   const availability = useQuery({
     queryKey: [...memoryKey, 'summary'],
     queryFn: ({ signal }) => fetchMemoryAvailability(signal),

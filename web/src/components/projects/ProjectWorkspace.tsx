@@ -105,14 +105,17 @@ export default function ProjectWorkspace({
     onAction: () => closeOverflow.current?.(),
   });
   if (!project) {
-    if (!summary.error) return summary.isPending ? <Spin /> : null;
+    if (!summary.error) return preview ?? (summary.isPending ? <Spin /> : null);
     return (
-      <div role="alert">
-        {summary.error.message}{' '}
-        <Button type="text" size="small" onClick={() => summary.refetch()}>
-          {labels.retry}
-        </Button>
-      </div>
+      <>
+        {preview}
+        <div role="alert">
+          {summary.error.message}{' '}
+          <Button type="text" size="small" onClick={() => summary.refetch()}>
+            {labels.retry}
+          </Button>
+        </div>
+      </>
     );
   }
   const checkouts = main ? [main, ...worktrees] : worktrees;

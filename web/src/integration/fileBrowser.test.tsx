@@ -72,6 +72,7 @@ describe('Workbench Files', () => {
     fireEvent.click(folder);
     fireEvent.click(await row('main.go'));
     // Assert the stage identifies the file by its project path and retains the absolute tooltip.
+    await screen.findByRole('region', { name: 'Inspection' });
     expect(await stage().findByTitle(`${base}/src/main.go`)).toHaveTextContent(/^src\/main\.go$/);
     expect(screen.queryByRole('tablist', { name: 'Chat and file preview' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'File reference' })).toBeNull();
@@ -336,7 +337,7 @@ describe('Workbench Files', () => {
     // Act by opening and immediately selecting the same row again.
     await openFile('main.go');
     expect(stage().getByRole('button', { name: 'Back' })).toBeVisible();
-    expect(stage().queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(stage().getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(await row('main.go'));
     await act(async () => complete(Response.json(inspect('main.go'))));
 
@@ -465,7 +466,8 @@ describe('Workbench Files', () => {
     expect(write).toHaveBeenLastCalledWith('src/page.html#L1');
     fireEvent.contextMenu(await line(1), { button: 2 });
     await screen.findByRole('menuitem', { name: /Select all/ });
-    // Act by switching back to Preview.
+    // Act by pressing outside the floating menu to switch back to Preview.
+    fireEvent.mouseDown(stage().getByText('Preview', { exact: true }));
     fireEvent.click(stage().getByText('Preview', { exact: true }));
     // Assert the refreshed preview replaces the selection and menu.
     await waitFor(() =>
@@ -928,7 +930,8 @@ describe('Workbench Files', () => {
     // Act by clicking the already-open file row in Files to toggle its preview closed.
     fireEvent.click(revisitedMain);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
-    expect(await row('main.go')).not.toHaveAttribute('aria-current');
+    fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+    expect(await row('main.go')).not.toHaveAttribute('aria-current', 'true');
   });
 
   // At narrow widths Open in Files from Diff opens FileViewer without covering it with the Files drawer, while positioning Project Files.

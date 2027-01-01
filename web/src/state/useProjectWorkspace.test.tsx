@@ -30,7 +30,6 @@ function workspace(summary: Response, inventory: () => Response, worktreeId?: st
     exposed: true,
     worktreeId,
     resetCheckout: vi.fn(),
-    clearHostedReview: vi.fn(),
     purgeScopes: vi.fn(),
   };
   const wrapper = ({ children }: PropsWithChildren) => (
@@ -54,7 +53,6 @@ it.each([404, 200])('leaves a confirmed missing project (HTTP %s)', async (statu
   const work = workspace(summary, () => Response.json(mainOnly));
   // Assert dismissal and scoped cleanup rather than clearing other workspace state.
   await waitFor(() => expect(work.result.current.location.pathname).toBe('/'));
-  expect(work.clearHostedReview).toHaveBeenCalledOnce();
   const match = work.purgeScopes.mock.calls[0]?.[0];
   expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p' }))).toBe(true);
   expect(match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' }))).toBe(
@@ -90,7 +88,6 @@ it.each([200, 503])(
     );
     if (status === 200) {
       await waitFor(() => expect(work.resetCheckout).toHaveBeenCalledOnce());
-      expect(work.clearHostedReview).toHaveBeenCalledOnce();
       const match = work.purgeScopes.mock.calls[0]?.[0];
       expect(
         match?.(workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId: 'w' })),

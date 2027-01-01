@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Modal } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+
 import {
   ApiError,
   getProject,
@@ -55,8 +55,7 @@ export default function LaunchDialog({
   homePath,
   preset,
   close,
-  dismiss,
-  destination,
+  openCreatedTask,
   recovered,
 }: {
   work: Workbench;
@@ -69,9 +68,7 @@ export default function LaunchDialog({
   /** Closes this modal and clears transient launch feedback. */
   close: () => void;
   /** Dismisses project navigation on successful chat creation. */
-  dismiss: () => void;
-  /** Destination shared by normal admission and receipt recovery. */
-  destination: (id: string) => string;
+  openCreatedTask: (id: string) => void;
   /** Recovery link for an admitted task following a lost response. */
   recovered?: React.ReactNode;
 }) {
@@ -156,7 +153,7 @@ export default function LaunchDialog({
 
   const field = work.errors.create instanceof ApiError ? work.errors.create.field : undefined;
   const busy = checking || provision.running;
-  const navigate = useNavigate();
+
   const { refetch } = options;
 
   const refreshSnapshot = useCallback(async () => {
@@ -206,10 +203,7 @@ export default function LaunchDialog({
 
   function admit(id: string) {
     if (configuration) remember(configuration);
-    close();
-    work.acknowledgeCreation();
-    dismiss();
-    void navigate(destination(id));
+    openCreatedTask(id);
   }
 
   return (

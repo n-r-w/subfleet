@@ -57,8 +57,10 @@ interface JumpOrigin {
   /** Captured departing viewport. */
   snapshot: EntryPosition;
 }
-/** Transient work tied to one successful push. */
-interface PushCommand {
+/** Transient work tied to one committed transition. */
+interface VisitCommand {
+  /** Close may explicitly traverse or replace; ordinary commands require a push. */
+  action?: 'PUSH' | 'POP' | 'REPLACE';
   /** Only this visit can execute the command. */
   targetVisitId: string;
   /** Apply the post-navigation action. */
@@ -84,7 +86,9 @@ function createSession(
   let current = location;
   const consumedReveals = new Set<string>();
   let origin: JumpOrigin | undefined;
-  let command: PushCommand | undefined;
+  let command:
+    | (VisitCommand & { /** Visit staging the transition. */ fromVisitId: string })
+    | undefined;
   let capture: (() => void) | undefined;
   function mirror() {
     try {
@@ -114,7 +118,13 @@ function createSession(
       for (const id of consumedReveals) if (!live.has(id)) consumedReveals.delete(id);
       mirror();
       if (!arrival) return;
-      const run = action === 'PUSH' && command?.targetVisitId === to ? command?.run : undefined;
+      const run =
+        command &&
+        command.fromVisitId === from &&
+        action === (command.action ?? 'PUSH') &&
+        command.targetVisitId === to
+          ? command.run
+          : undefined;
       clearPending();
       run?.();
     },
@@ -130,8 +140,9 @@ function createSession(
       stageJumpOrigin(value: JumpOrigin) {
         origin = value;
       },
-      stageCommand(value: PushCommand) {
-        command = value;
+      stageCommand(value: VisitCommand) {
+        const fromVisitId = trail.entries[trail.cursor]?.visitId;
+        command = fromVisitId ? { ...value, fromVisitId } : undefined;
       },
       registerActiveCapture(fn: () => void) {
         capture = fn;

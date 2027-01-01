@@ -12,9 +12,9 @@ import type {
   WebMemorySearchHit,
   WebMemorySearchResponse,
 } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
 import { memoryJump } from '../../state/memoryJump';
 import { memoryKey } from '../../state/memoryQueries';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { nextReadSequence } from '../../state/readSequence';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath } from '../../utils/format';
@@ -206,14 +206,15 @@ export default function GlobalSearchOverlay({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const { confirmNavigation } = useDirtyGuard();
+  const history = useNavigationHistory();
   function onHit(hit: WebMemorySearchHit) {
     const task = `/tasks/${encodeURIComponent(hit.task_id)}`;
     const path = hit.session_id ? `${task}/sessions/${encodeURIComponent(hit.session_id)}` : task;
-    confirmNavigation(() => {
-      onSelect();
-      void navigate(path, { state: { memoryJump: memoryJump(hit, nextReadSequence()) } });
+    const state = history.buildPushState(undefined, {
+      memoryJump: memoryJump(hit, nextReadSequence()),
     });
+    history.stageCommand({ targetVisitId: state.nav.visitId, run: onSelect });
+    void navigate(path, { state });
   }
   const results = useRef<HTMLElement>(null);
   const normalizedGroups = useMemo(

@@ -188,7 +188,10 @@ func (s *Service) buildInspectView(
 }
 
 // documentLinks resolves local Markdown file references and issues bounded grants for allowed targets.
-func (s *Service) documentLinks(origin web.FileOrigin, currentPath, currentToken, markdown string) []web.TranscriptFileLink {
+func (s *Service) documentLinks(
+	origin web.FileOrigin,
+	currentPath, currentToken, markdown string,
+) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
 	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown), filepath.Dir(currentPath), s.homeDir) {
 		// Keep the opening scope for lexical self-links without probing symlink aliases.

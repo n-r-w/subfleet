@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   type MonitorRemoval,
   type WebFileResponse,
   type WorkspaceTarget,
   workspaceTargetKey,
 } from '../api/types';
-import type { FileTarget } from './sourceFiles';
 import { useStoredValue } from './usePreference';
 
 /** The two independent lists in the Files inspector. */
@@ -53,35 +52,6 @@ export interface HostFilesState {
   scrollTop: number;
 }
 
-/** A preview location opened from Files or nested from a Markdown link. */
-export type BrowserPreviewEntry = {
-  /** Label while inspection is pending. */
-  name: string;
-  /** Identifies this navigation, including repeated opens of the same path. */
-  requestId: number;
-  /** Identifies scroll memory for a location within the stack. */
-  scrollKey: string;
-} & (
-  | {
-      /** A root preview opened from a browser listing. */
-      kind: 'browser';
-      /** Server-side path resolution scope. */
-      scope: 'project' | 'host';
-      /** Navigation path in that scope. */
-      path: string;
-    }
-  | {
-      /** A Markdown file link opened from the current preview. */
-      kind: 'nested';
-      /** Grant supplied by the rendered Markdown link. */
-      token: string;
-      /** Incoming jump locator, not a selected line. */
-      lineStart?: number;
-      /** End of the incoming jump locator. */
-      lineEnd?: number;
-    }
-);
-
 /** Browser navigation remembered independently for each workspace. */
 export interface WorkspaceFilesState {
   /** Active file browser mode. */
@@ -90,14 +60,6 @@ export interface WorkspaceFilesState {
   project: ProjectFilesState;
   /** Host view state. */
   host: HostFilesState;
-}
-
-/** Active preview stack bound to the workspace from which it was opened. */
-interface ActivePreview {
-  /** Workspace owning the transient preview. */
-  scopeKey: string;
-  /** Root and successive nested preview locations. */
-  stack: BrowserPreviewEntry[];
 }
 
 /** Empty state for workspaces that have not interacted with Files. */
@@ -123,8 +85,6 @@ const initialFiles: WorkspaceFilesState = {
 /** Storage identity and size bound for host navigation shortcuts. */
 const recentKey = 'subfleet:recent-fs-folders';
 const maxRecent = 12;
-// Title shown when a nested link has no usable filename.
-const fallbackPreviewName = 'File preview';
 
 /** Reads valid unique absolute host folders from a persisted shortcut list. */
 function readRecent(raw: string): string[] {
@@ -213,30 +173,11 @@ export function isWorkspaceFileQuery(
   return typeof family === 'string' && workspaceFamilies.has(family) && matches(key);
 }
 
-/** Owns workspace-local Files navigation and transient browser previews. */
+/** Owns workspace-local Files navigation. */
 export function useFileBrowser(target?: WorkspaceTarget) {
   const scopeKey = target && workspaceTargetKey(target);
   const [scopes, setScopes] = useState(() => new Map<string, WorkspaceFilesState>());
-  const [preview, setPreview] = useState<ActivePreview>();
   const [recent, setRecent] = useStoredValue(recentKey, [], readRecent, JSON.stringify);
-  const [previewPositions] = useState(() => new Map<string, number>());
-  // Never reuse a query or position identity after an explicit open or close.
-  const sequence = useRef(0);
-
-  // A departed owner must not revive its old preview when revisited.
-  const previewStack = scopeKey && preview?.scopeKey === scopeKey ? preview.stack : [];
-  useEffect(() => {
-    setPreview((current) => (current?.scopeKey === scopeKey ? current : undefined));
-  }, [scopeKey]);
-
-  useEffect(() => {
-    if (!previewPositions.size) return;
-    // The viewer's last scroll write happens on unmount, before this cleanup.
-    const activeKeys = new Set(previewStack.map((entry) => entry.scrollKey));
-    for (const key of previewPositions.keys())
-      if (!activeKeys.has(key)) previewPositions.delete(key);
-  }, [previewStack, previewPositions]);
-
   const state = (scopeKey && scopes.get(scopeKey)) || initialFiles;
 
   function update(change: (old: WorkspaceFilesState) => WorkspaceFilesState) {
@@ -252,21 +193,10 @@ export function useFileBrowser(target?: WorkspaceTarget) {
       const next = new Map([...old].filter(([id]) => !matches(id)));
       return next.size === old.size ? old : next;
     });
-    setPreview((old) => (old && matches(old.scopeKey) ? undefined : old));
   }
   function remember(path: string) {
     if (recent[0] !== path)
       setRecent([path, ...recent.filter((entry) => entry !== path)].slice(0, maxRecent));
-  }
-  function newLocation(name: string) {
-    const requestId = ++sequence.current;
-    return { name, requestId, scrollKey: String(requestId) };
-  }
-  function open(scope: 'project' | 'host', path: string, name: string) {
-    if (!scopeKey) return;
-    clearProjectSelection();
-    const location = newLocation(name);
-    setPreview({ scopeKey, stack: [{ ...location, kind: 'browser', scope, path }] });
   }
   function clearProjectSelection() {
     update((old) =>
@@ -296,55 +226,13 @@ export function useFileBrowser(target?: WorkspaceTarget) {
       };
     });
   }
-  function openNested(target: FileTarget) {
-    if (!scopeKey) return;
-    const name =
-      target.rawTarget
-        ?.split('/')
-        .at(-1)
-        ?.replace(/#L\d+(?:-L?\d+)?$/, '') || fallbackPreviewName;
-    const location = newLocation(name);
-    setPreview((old) => {
-      const current = old?.scopeKey === scopeKey ? old.stack : [];
-      return {
-        scopeKey,
-        stack: [
-          ...current,
-          {
-            ...location,
-            kind: 'nested',
-            token: target.token,
-            lineStart: target.lineStart,
-            lineEnd: target.lineEnd,
-          },
-        ],
-      };
-    });
-  }
-
   return {
     state,
-    previewStack,
     update,
-    previewPositions,
     recent,
     remember,
-    open,
-    openNested,
     revealProjectFile,
     clearProjectSelection,
     purgeScopes,
-    purgeToken: (token: string) =>
-      setPreview((old) =>
-        old?.stack.some((entry) => entry.kind === 'nested' && entry.token === token)
-          ? undefined
-          : old,
-      ),
-    close: () => setPreview(undefined),
-    back: () =>
-      setPreview((old) => {
-        if (!old || old.scopeKey !== scopeKey) return undefined;
-        return old.stack.length > 1 ? { ...old, stack: old.stack.slice(0, -1) } : undefined;
-      }),
   };
 }

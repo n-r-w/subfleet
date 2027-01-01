@@ -2,12 +2,15 @@ import { Text } from '@codemirror/state';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp, ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router';
+import { type Ref, useImperativeHandle, useState } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../../state/NavigationHistoryContext';
+import { useReview } from '../../state/useReview';
 import { browse, detail, page, StubEventSource, task } from '../../test/shell';
-import { BrowserFilePreview } from '../fileviewer/BrowserFilePreview';
+import { CenterInspectionStage } from '../fileviewer/CenterInspectionStage';
 import { file } from '../fileviewer/FileViewer.testHelpers';
 import { FindShortcutProvider } from '../find/FindShortcutContext';
 import type { CodeLocation, CodeNavigation, CodePosition } from './types';
@@ -31,16 +34,33 @@ const draft = '  x=> x';
 
 /** Exercise host actions separately from pointer hit testing. */
 function Surface({
+  handleRef,
+  savedPosition,
   navigation,
   navigationReveal,
   editable,
   onDocChange,
 }: {
+  handleRef: Ref<unknown>;
+  savedPosition?: { originRange?: CodePosition };
   navigation?: CodeNavigation;
   navigationReveal?: CodePosition;
   editable: boolean;
   onDocChange?: (doc: Text) => void;
 }) {
+  const [restored, setRestored] = useState<CodePosition>();
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      snapshot: () => ({ scrollLeft: 0, scrollTop: 0 }),
+      capturePosition: () => ({ editorScrollLeft: 0, uncollapsedBlocks: [] }),
+      getChunkMetrics: () => [],
+      restorePosition: (_blocks: unknown, position?: { originRange?: CodePosition }) =>
+        setRestored(position?.originRange),
+      getView: () => null,
+    }),
+    [],
+  );
   const revision = navigation?.revision;
   return (
     <>
@@ -48,7 +68,11 @@ function Surface({
         {revision && ('content' in revision ? revision.content.toString() : revision.expected_hash)}
       </output>
       <output data-testid="source">{JSON.stringify(navigation?.source)}</output>
-      <output data-testid="position">{navigationReveal?.character}</output>
+      <output data-testid="position">
+        {navigationReveal?.character ??
+          savedPosition?.originRange?.character ??
+          restored?.character}
+      </output>
       {editable && (
         <button type="button" onClick={() => onDocChange?.(Text.of([draft]))}>
           Edit
@@ -164,7 +188,7 @@ it.each(['embedded', 'standalone'])(
     fireEvent.click(screen.getByText('External'));
     // Assert the host reveals a read-only destination.
     await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('external'));
-    expect(screen.getByTestId('position')).toHaveTextContent('2');
+    await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('2'));
     expect(screen.queryByText('Edit')).toBeNull();
     expect(screen.getByLabelText('Read only')).toBeInTheDocument();
     // Act by returning through the host's navigation controls.
@@ -179,22 +203,40 @@ it.each(['embedded', 'standalone'])(
     } else fireEvent.keyDown(window, { key: 'Escape' });
     // Assert the original working position is restored.
     await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'));
-    expect(screen.getByTestId('position')).toHaveTextContent('6');
+    await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('6'));
   },
 );
 
+/** Files owner with a real route-backed viewer. */
+function Stage() {
+  return (
+    <CenterInspectionStage
+      review={useReview('one')}
+      filesTarget={{ kind: 'task', taskId: 'one' }}
+    />
+  );
+}
 /** Files previews use the inspected grant, and Back protects a dirty jump destination. */
 it('returns through the original browser request only after discard', async () => {
   // Arrange
-  const close = vi.fn();
-  const entry = {
-    kind: 'browser',
-    scope: 'project',
-    path: file.name,
-    name: file.name,
-    requestId: 1,
-    scrollKey: 'root',
-  } as const;
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/tasks/one',
+        element: (
+          <NavigationHistoryProvider storage={null}>
+            <DirtyGuardProvider>
+              <FindShortcutProvider>
+                <Stage />
+              </FindShortcutProvider>
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
+        ),
+      },
+    ],
+    { initialEntries: [`/tasks/one?browse=project&path=${file.name}`] },
+  );
   vi.stubGlobal('fetch', async (input: string) => {
     if (input.endsWith('/open')) return Response.json(file);
     if (input.endsWith('/files/peer'))
@@ -203,22 +245,9 @@ it('returns through the original browser request only after discard', async () =
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <AntApp>
-          <DirtyGuardProvider>
-            <FindShortcutProvider>
-              <BrowserFilePreview
-                target={{ kind: 'task', taskId: 'one' }}
-                stack={[entry]}
-                positions={new Map()}
-                onClose={close}
-                onBack={vi.fn()}
-                onOpenNested={vi.fn()}
-              />
-            </FindShortcutProvider>
-          </DirtyGuardProvider>
-        </AntApp>
-      </MemoryRouter>
+      <AntApp>
+        <RouterProvider router={router} />
+      </AntApp>
     </QueryClientProvider>,
   );
   // Act
@@ -232,8 +261,8 @@ it('returns through the original browser request only after discard', async () =
   fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
   // Assert the browser returns to the original location without closing.
   await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('file'));
-  expect(screen.getByTestId('position')).toHaveTextContent('6');
-  expect(close).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('6'));
+  expect(router.state.location.search).toContain('browse=project');
 });
 
 /** Same-document jumps preserve the live draft, while crossing files asks first. */
@@ -253,11 +282,11 @@ it('keeps a changed draft through a same-file round trip and a cancelled exit', 
   fireEvent.click(screen.getByText('Edit'));
   fireEvent.click(screen.getByText('Local'));
   // Assert the destination is revealed.
-  expect(screen.getByTestId('position')).toHaveTextContent('2');
+  await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('2'));
   // Act by returning within the same editor.
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert the draft and original position survived the round trip.
-  expect(screen.getByTestId('position')).toHaveTextContent('6');
+  await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('6'));
   expect(screen.getByTestId('revision').textContent).toBe(draft);
   // Act by cancelling a jump out of the dirty editor.
   fireEvent.click(screen.getByText('External'));

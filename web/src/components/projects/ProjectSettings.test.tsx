@@ -5,6 +5,7 @@ import { createMemoryRouter, MemoryRouter, Outlet, RouterProvider } from 'react-
 import { expect, it, vi } from 'vitest';
 import type { WorktreeGitStatus } from '../../api/types';
 import { DirtyGuardProvider } from '../../state/DirtyGuardContext';
+import { NavigationHistoryProvider } from '../../state/NavigationHistoryContext';
 import { ProjectSettingsView as ProjectSettings } from '../../test/projectSettings';
 
 // A same-project panel switch retains drafts; browser Back offers to save them.
@@ -18,9 +19,11 @@ it('saves project drafts on departure but not during panel navigation', async ()
     [
       {
         element: (
-          <DirtyGuardProvider>
-            <Outlet />
-          </DirtyGuardProvider>
+          <NavigationHistoryProvider storage={null}>
+            <DirtyGuardProvider>
+              <Outlet />
+            </DirtyGuardProvider>
+          </NavigationHistoryProvider>
         ),
         children: [
           {

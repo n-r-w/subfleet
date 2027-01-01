@@ -1,21 +1,37 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Spin } from 'antd';
+import { Button, Spin } from 'antd';
 import type { ComponentProps } from 'react';
-import { lazy, Suspense, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
+import { useLocation } from 'react-router';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
-import { useDirtyGuard } from '../../state/DirtyGuardContext';
-import { buildDiffRoute, diffViewKey } from '../../state/diffRoute';
+import { buildDiffRoute } from '../../state/diffRoute';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { navigationDocumentKey } from '../../state/navigationHistory';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { ThemeMode } from '../../state/theme';
 import type { Review } from '../../state/useReview';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
+import type { TreeScope } from '../changes/ChangesToolbar';
 import type HostedReviewViewComponent from '../changes/HostedReviewView';
+import { buildReviewContext } from '../changes/reviewPair';
 import type { useCheckout } from '../changes/useCheckout';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
+import type { BrowserRequest } from './FileViewer';
 
-import { BrowserFilePreview, type BrowserPreviewProps, LazyFileViewer } from './BrowserFilePreview';
+/** Defer source rendering until a file is opened. */
+const LazyFileViewer = lazy(() =>
+  import('./FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
+);
+/** Recovery labels for unavailable inspections. */
+const unavailable = {
+  hosted: 'Hosted review is unavailable for this checkout.',
+  file: 'File unavailable.',
+  diff: 'The diff selection is unavailable.',
+  denied: 'This checkout is no longer available.',
+  retry: 'Retry',
+};
 
 /** Hosted review loads separately from file and patch inspection. */
 const HostedReviewView = lazy(() => import('../changes/HostedReviewView'));
@@ -27,9 +43,6 @@ const DiffView = lazy(() =>
 
 /** Titles available before the inspection chunks load. */
 const titles = { stage: 'Inspection', file: 'File viewer', diff: 'Diff', hosted: 'Hosted review' };
-
-/** Browser arguments excluding context supplied by the stage. */
-type BrowserStageProps = Omit<BrowserPreviewProps, 'registeredBase' | 'onLoadedPath'>;
 
 /** Checkout context used to resolve and page a comparison. */
 interface StageDiff {
@@ -71,19 +84,6 @@ function readOrigin(
     : undefined;
 }
 
-/** Resolves the active inspection from the current route and transient viewer state. */
-export function centerSurface(
-  review: Pick<Review, 'files' | 'path'>,
-  hosted: boolean,
-  browser: boolean,
-  diff: boolean,
-) {
-  if (hosted) return 'hosted';
-  if (review.files.length) return 'link';
-  if (browser) return 'browser';
-  if (review.path && diff) return 'diff';
-}
-
 /** Hosts one inspection inline while its parent workspace remains mounted. */
 export function CenterInspectionStage({
   review,
@@ -91,7 +91,10 @@ export function CenterInspectionStage({
   sessionId,
   gitFilesTarget,
   registeredBase,
-  browser,
+  filesTarget,
+  revokedToken,
+  denied,
+  scope,
   diff,
   hosted,
   onLoadedPath,
@@ -110,12 +113,15 @@ export function CenterInspectionStage({
   gitFilesTarget?: WorkspaceTarget;
   /** Registered working directory enabling relative-path copy buttons. */
   registeredBase?: string;
-  /** Active preview opened from the Files panel, if any. */
-  browser?: BrowserStageProps;
+  /** Owner for browser requests, including non-Git directories. */
+  filesTarget?: WorkspaceTarget;
+  /** Grant invalidated by the workspace monitor. */ revokedToken?: string;
+  /** The linked checkout no longer exists. */ denied?: boolean;
+  /** Effective branch comparison. */ scope?: TreeScope;
   /** Active checkout context for rendering git diffs inside this stage. */
   diff?: StageDiff;
-  /** Optional independently hosted review form. */
-  hosted?: ComponentProps<typeof HostedReviewViewComponent>;
+  /** Shell-owned drafts survive navigation away from the review form. */
+  hosted?: Pick<ComponentProps<typeof HostedReviewViewComponent>, 'drafts' | 'updateDraft'>;
   /** Reports the loaded absolute file path for active-row highlighting in Files. */
   onLoadedPath?: (path?: string) => void;
   /** Whether the visible stage can own keyboard shortcuts. */
@@ -127,15 +133,12 @@ export function CenterInspectionStage({
   /** Toggles full-width inspection. */
   onToggleFocus?: () => void;
 }) {
-  const { confirmNavigation } = useDirtyGuard();
-  const [positions] = useState(() => new Map<string, number>());
-  const [sameFileLocator, setSameFileLocator] = useState<{
-    key: string;
-    lineStart?: number;
-    lineEnd?: number;
-  }>();
+  const history = useNavigationHistory();
+  const documentKey = navigationDocumentKey(useLocation());
+  // Bind POST identity to the browser locator, not a hash or a visit.
+  const requests = useRef(new Map<string, BrowserRequest>());
   const client = useQueryClient();
-  const { query, files } = review;
+  const { query, files, inspection } = review;
   const origin = readOrigin(query, taskId, sessionId);
   const key = JSON.stringify([origin, files]);
 
@@ -162,153 +165,148 @@ export function CenterInspectionStage({
   const visible = useWorkspaceVisible();
   const { data, error } = useQuery({
     queryKey: ['fileLocation', key],
-    enabled: visible && exposed !== false && files.length > 0,
+    enabled: !denied && visible && exposed !== false && files.length > 0,
     queryFn: ({ signal }) => resolve(signal),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
   });
 
-  const selection =
-    review.diffSelection && diff
-      ? { ...review.diffSelection, baseDir: registeredBase, uncommitted: diff.uncommitted }
-      : undefined;
-  const mode = centerSurface(review, !!hosted, !!browser?.stack.length, !!diff);
-  const loadedIdentity =
-    mode === 'link' ? key : mode === 'browser' ? browser?.stack.at(-1)?.requestId : undefined;
   useLayoutEffect(() => {
-    if (loadedIdentity === undefined) return;
-    return () => onLoadedPath?.(undefined);
-  }, [loadedIdentity, onLoadedPath]);
-
-  const nested = files.length > 1;
-  const linkBack = () => confirmNavigation(nested ? review.back : review.closeFiles);
-  const linkClose = nested ? () => confirmNavigation(review.closeFiles) : undefined;
+    if (documentKey) return () => onLoadedPath?.(undefined);
+  }, [documentKey, onLoadedPath]);
+  if (!inspection) return null;
+  const actions = { onBack: review.back, onClose: review.closeToRoot };
   const focus = { focusExpanded, canToggleFocus, onToggleFocus };
-  const linkFallbackNavigation = (
+  const kind =
+    inspection.kind === 'diff' || inspection.kind === 'hosted' ? inspection.kind : 'file';
+  const navigation = (
     <ViewHeader
-      className="sf-viewer-header"
-      heading={<strong>{titles.file}</strong>}
-      onBack={linkBack}
-      onClose={linkClose}
+      className={kind === 'file' ? 'sf-viewer-header' : undefined}
+      heading={<strong>{titles[kind]}</strong>}
+      {...actions}
     />
   );
-  const diffNavigation = (
-    <ViewHeader
-      heading={<strong>{titles.diff}</strong>}
-      onBack={() => confirmNavigation(() => review.closeDiff())}
-    />
+  const fallback = (message?: string, retry?: () => void) => (
+    <>
+      {navigation}
+      <div className="sf-empty-pad">
+        {message ? (
+          <div role="alert">
+            {message} {retry && <Button onClick={retry}>{unavailable.retry}</Button>}
+          </div>
+        ) : (
+          <Spin />
+        )}
+      </div>
+    </>
   );
-  const hostedNavigation = hosted && (
-    <ViewHeader heading={<strong>{titles.hosted}</strong>} onBack={hosted.close} />
-  );
-  if (!mode) return null;
-
+  function content(inspection: NonNullable<Review['inspection']>) {
+    if (denied) return fallback(unavailable.denied);
+    if (inspection.kind === 'hosted') {
+      if (!diff || !hosted) return fallback(unavailable.hosted);
+      const { checkout, target } = diff;
+      if (!checkout.isError && (checkout.isPending || checkout.isLoading)) return fallback();
+      const context = buildReviewContext(target, checkout.data, scope ?? {}, {
+        root: inspection.root,
+        remote: inspection.remote,
+        source_branch: inspection.sourceBranch,
+        target_branch: inspection.targetBranch,
+      });
+      if (checkout.isError || !context)
+        return fallback(
+          checkout.error?.message ?? unavailable.hosted,
+          () => void checkout.refresh(),
+        );
+      return (
+        <HostedReviewView
+          key={`${workspaceTargetKey(target)}:${history.visitId}`}
+          {...hosted}
+          context={context}
+          close={review.back}
+          onClose={review.closeToRoot}
+          onPairChange={review.updateHostedPair}
+        />
+      );
+    }
+    if (inspection.kind === 'diff') {
+      if (!diff) return fallback(unavailable.diff);
+      const selection = {
+        ...inspection.selection,
+        baseDir: registeredBase,
+        uncommitted: diff.uncommitted,
+      };
+      return (
+        <DiffView
+          {...diff}
+          {...focus}
+          {...actions}
+          selection={selection}
+          exposed={exposed}
+          onJump={review.jumpSymbol}
+          selectDiff={review.diff}
+          onOpenStandalone={() =>
+            window.open(
+              buildDiffRoute(diff.target, { ...selection, base: diff.listBase ?? selection.base }),
+              '_blank',
+              'noopener,noreferrer',
+            )
+          }
+        />
+      );
+    }
+    const common = {
+      ...focus,
+      ...actions,
+      presentation: 'embedded' as const,
+      exposed,
+      gitFilesTarget,
+      registeredBase,
+      onLoadedPath,
+      revokedToken,
+      onNavigateFile: review.nestedFile,
+      onJump: review.jumpSymbol,
+    };
+    if (inspection.kind === 'browser') {
+      if (!filesTarget) return fallback(unavailable.file);
+      const { scope, path } = inspection;
+      const identity = JSON.stringify([workspaceTargetKey(filesTarget), scope, path]);
+      let browserRequest = requests.current.get(identity);
+      if (!browserRequest) {
+        browserRequest = { target: filesTarget, scope, path, requestId: requests.current.size + 1 };
+        requests.current.set(identity, browserRequest);
+      }
+      return <LazyFileViewer key={documentKey} {...common} browserRequest={browserRequest} />;
+    }
+    if (inspection.kind === 'grant')
+      return (
+        <LazyFileViewer
+          key={documentKey}
+          {...common}
+          token={inspection.token}
+          lineStart={inspection.lineStart}
+          lineEnd={inspection.lineEnd}
+        />
+      );
+    if (!data) return fallback(error?.message);
+    return (
+      <LazyFileViewer
+        key={documentKey}
+        {...common}
+        token={data.token}
+        lineStart={data.line_start}
+        lineEnd={data.line_end}
+        recoverGrant={async (signal) => (await resolve(signal, true)).token}
+      />
+    );
+  }
   return (
     <section className="sf-center-stage" aria-label={titles.stage}>
-      {mode === 'link' &&
-        (data ? (
-          <ChunkErrorBoundary key={key} navigation={linkFallbackNavigation}>
-            <Suspense fallback={<ChunkLoading navigation={linkFallbackNavigation} />}>
-              <LazyFileViewer
-                presentation="embedded"
-                exposed={exposed}
-                positions={positions}
-                scrollKey={key}
-                {...focus}
-                token={data.token}
-                lineStart={
-                  sameFileLocator?.key === key ? sameFileLocator.lineStart : data.line_start
-                }
-                lineEnd={sameFileLocator?.key === key ? sameFileLocator.lineEnd : data.line_end}
-                gitFilesTarget={gitFilesTarget}
-                registeredBase={registeredBase}
-                onLoadedPath={onLoadedPath}
-                onClose={linkClose}
-                onBack={linkBack}
-                onNavigateFile={(next) => {
-                  if (next.token === data.token) {
-                    // Stay on the mounted file for same-token jumps so live unsaved edits are preserved.
-                    setSameFileLocator({
-                      key,
-                      lineStart: next.lineStart,
-                      lineEnd: next.lineEnd,
-                    });
-                    return;
-                  }
-                  confirmNavigation(() => review.nestedFile(next));
-                }}
-                recoverGrant={async (signal) => (await resolve(signal, true)).token}
-              />
-            </Suspense>
-          </ChunkErrorBoundary>
-        ) : (
-          <>
-            {linkFallbackNavigation}
-            <div className="sf-empty-pad">
-              {error ? <div role="alert">{error.message}</div> : <Spin />}
-            </div>
-          </>
-        ))}
-      {mode === 'browser' && browser && (
-        <BrowserFilePreview
-          {...browser}
-          {...focus}
-          gitFilesTarget={gitFilesTarget}
-          exposed={exposed}
-          registeredBase={registeredBase}
-          onLoadedPath={onLoadedPath}
-        />
-      )}
-      {mode === 'hosted' && hosted && (
-        <ChunkErrorBoundary
-          key={workspaceTargetKey(hosted.context.target)}
-          navigation={hostedNavigation}
-        >
-          <Suspense fallback={<ChunkLoading navigation={hostedNavigation} />}>
-            <HostedReviewView {...hosted} />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-      {mode === 'diff' && diff && (
-        <ChunkErrorBoundary
-          key={selection && diffViewKey(diff.target, selection)}
-          navigation={diffNavigation}
-          errorTitle="The diff preview could not be loaded."
-        >
-          <Suspense fallback={<ChunkLoading navigation={diffNavigation} />}>
-            {selection ? (
-              <DiffView
-                {...diff}
-                {...focus}
-                selection={selection}
-                exposed={exposed}
-                selectDiff={(nextRoot, nextPath, scope) =>
-                  confirmNavigation(() => review.diff(nextRoot, nextPath, scope))
-                }
-                onBack={() => confirmNavigation(() => review.closeDiff())}
-                onOpenStandalone={() =>
-                  window.open(
-                    buildDiffRoute(diff.target, {
-                      ...selection,
-                      base: diff.listBase ?? selection.base,
-                    }),
-                    '_blank',
-                    'noopener,noreferrer',
-                  )
-                }
-              />
-            ) : (
-              <>
-                {diffNavigation}
-                <div role="alert" className="sf-empty-pad">
-                  The diff selection is unavailable.
-                </div>
-              </>
-            )}
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
+      <ChunkErrorBoundary key={documentKey} navigation={navigation}>
+        <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+          {content(inspection)}
+        </Suspense>
+      </ChunkErrorBoundary>
     </section>
   );
 }

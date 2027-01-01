@@ -264,7 +264,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'aria-current',
       'true',
     );
-    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
     expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
@@ -901,7 +901,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const sessionPane = await screen.findByLabelText('Session detail');
     expect(within(sessionPane).getByRole('button', { name: 'Back' })).toBeVisible();
     expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
-    expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
+    expect(within(sessionPane).getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 
@@ -980,7 +980,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
       within(diffPane).getByRole('button', { name: 'Previous file' }),
     );
-    expect(within(diffPane).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(within(diffPane).getByRole('button', { name: 'Close' })).toBeVisible();
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
       const surfaces = diffPane.querySelectorAll('.sf-diff-surface');
@@ -1017,9 +1017,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(files).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Session detail')).toBe(activeSession);
 
-    // Act and assert: Back from the selected subagent returns to the chat, not a replaced diff.
+    // Back restores the preceding comparison.
     fireEvent.click(within(activeSession).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
-    expect(screen.queryByLabelText('Diff')).toBeNull();
+    expect(await screen.findByLabelText('Diff')).toBeVisible();
   });
 });

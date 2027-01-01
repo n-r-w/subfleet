@@ -213,3 +213,32 @@ it('abandons mismatched origins and never runs a replace command', async () => {
   expect(nav().positions.get(old, 'file')).toBeUndefined();
   expect(nav().trail.entries).toHaveLength(2);
 });
+
+// A targeted close may traverse history or replace a cold inspection exactly once.
+it('runs explicit close commands only on the matching traversal', async () => {
+  // Arrange
+  const { nav, go } = await mount();
+  const targetVisitId = nav().visitId;
+  await go('/tasks/t?grant=a', nav().buildPushState());
+  const run = vi.fn();
+  // Act
+  nav().stageCommand({ targetVisitId, action: 'POP', run });
+  await go(-1);
+  await go(1);
+  await go(-1);
+  // Assert
+  expect(run).toHaveBeenCalledOnce();
+  // Act
+  await go(1);
+  nav().stageCommand({ targetVisitId, action: 'POP', run });
+  await go('/tasks/t?grant=b', nav().buildPushState());
+  await go(-1);
+  await go(-1);
+  expect(run).toHaveBeenCalledOnce();
+  await go(1);
+  const state = nav().buildSemanticReplaceState();
+  nav().stageCommand({ targetVisitId: state.nav.visitId, action: 'REPLACE', run });
+  await go('/tasks/t', state, true);
+  // Assert
+  expect(run).toHaveBeenCalledTimes(2);
+});

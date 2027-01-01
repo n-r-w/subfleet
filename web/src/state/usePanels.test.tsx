@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { usePanels } from './usePanels';
 
@@ -51,4 +51,25 @@ it('opens the Inspector explicitly without undoing a later manual closure', () =
 
   // Assert that the latest manual preference wins.
   expect(reopened.result.current.activity.visible).toBe(false);
+});
+
+// A narrow inspection is visible even if the drawer was open on its earlier visit.
+it('suppresses an Activity source when traversal returns to an inspection', () => {
+  // Arrange
+  vi.stubGlobal('innerWidth', 720);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { result } = renderHook(
+    () => ({ panels: usePanels(!!useLocation().search), navigate: useNavigate() }),
+    { wrapper: Router },
+  );
+  act(() => void result.current.navigate('/tasks/t?grant=file'));
+  act(() => result.current.panels.activity.open());
+  expect(result.current.panels.overlay).toBe('Activity');
+  // Act
+  act(() => void result.current.navigate('/tasks/t'));
+  act(() => void result.current.navigate(-1));
+  // Assert
+  expect(result.current.panels.overlay).toBeUndefined();
 });

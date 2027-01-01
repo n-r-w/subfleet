@@ -40,6 +40,7 @@ export function SessionHeader({
   actions,
   findControl,
   onBack,
+  onClose,
   ...info
 }: Omit<SessionInfoProps, 'session'> & {
   /** Currently resolved session, absent during initial loading. */
@@ -50,6 +51,7 @@ export function SessionHeader({
   findControl?: ReactNode;
   /** Returns to the previously reviewed pane. */
   onBack?: () => void;
+  /** Return directly to the owning task. */ onClose?: () => void;
 }) {
   const title = session?.description || session?.agent;
   const reference = session?.memory_ref;
@@ -67,23 +69,24 @@ export function SessionHeader({
         )
       }
       heading={title && <strong title={title}>{title}</strong>}
-      tools={actions}
-      lifecycle={
-        reference ? (
+      onClose={onClose}
+      tools={
+        actions || findControl || reference ? (
           <>
+            {actions}
             {findControl}
-            <CopyButton
-              key={reference}
-              text={reference}
-              actionLabel={COPY_REFERENCE}
-              icon={<LinkOutlined />}
-              successMessage={REFERENCE_COPIED}
-              payload
-            />
+            {reference && (
+              <CopyButton
+                key={reference}
+                text={reference}
+                actionLabel={COPY_REFERENCE}
+                icon={<LinkOutlined />}
+                successMessage={REFERENCE_COPIED}
+                payload
+              />
+            )}
           </>
-        ) : (
-          findControl
-        )
+        ) : undefined
       }
       metadata={session && <SessionInfo {...info} session={session} />}
     />

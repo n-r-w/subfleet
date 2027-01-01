@@ -1,5 +1,6 @@
-import { lazy } from 'react';
-import { Link } from 'react-router';
+import { lazy, useLayoutEffect, useRef } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { taskDestination } from '../../state/useReview';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
 import { ProjectDialogBoundary } from '../projects/ProjectDialogs';
@@ -38,13 +39,33 @@ export function Launch({
     work.report('create');
     work.setLaunchPreset(undefined);
   }
+  const history = useNavigationHistory();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const latest = useRef(work);
+  useLayoutEffect(() => {
+    latest.current = work;
+  }, [work]);
+  function openCreatedTask(id: string) {
+    const dest = destination(id);
+    const run = () => {
+      if (latest.current.local.created === id) latest.current.acknowledgeCreation();
+      close();
+      dismiss();
+    };
+    if (dest === location.pathname + location.search) return run();
+    const state = history.buildPushState();
+    history.stageCommand({ targetVisitId: state.nav.visitId, run });
+    void navigate(dest, { state });
+  }
   const recovered = work.local.created && (
     <Link
       to={destination(work.local.created)}
-      onClick={() => {
-        close();
-        work.acknowledgeCreation();
-        dismiss();
+      onClick={(event) => {
+        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+          return;
+        event.preventDefault();
+        if (work.local.created) openCreatedTask(work.local.created);
       }}
     >
       {openCreated}
@@ -66,8 +87,7 @@ export function Launch({
             homePath={homePath}
             preset={preset}
             close={close}
-            dismiss={dismiss}
-            destination={destination}
+            openCreatedTask={openCreatedTask}
             recovered={recovered || undefined}
           />
         </ProjectDialogBoundary>

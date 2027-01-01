@@ -220,7 +220,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       '/api/v1/web/files/img/content',
     );
     expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
-    expect(stage.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
     const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
     viewer().scrollTop = 320;
     fireEvent.click(stage.getByText('next.md'));
@@ -243,7 +243,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await stage.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(320);
     expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
-    expect(stage.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
     expect(scroll.scrollTop).toBe(15);
     expect(report).toBeInTheDocument();
   });

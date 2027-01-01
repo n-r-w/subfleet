@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../api/client';
 import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
@@ -11,6 +11,7 @@ import {
   worktreeCountsQuery,
   worktreeStatusQuery,
 } from '../components/projects/worktreeOverview';
+import { useNavigationHistory } from './NavigationHistoryContext';
 import { isWorkspaceFileQuery } from './useFileBrowser';
 import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
@@ -22,12 +23,11 @@ interface ProjectWorkspaceOptions {
   worktreeId?: string;
   /** Whether project checkout labels are visible. */
   exposed: boolean;
-  /** Removes affected browser state and closes any affected preview. */
+  /** Removes affected tree and host browsing state. */
   purgeScopes: (matches: (key: string) => boolean) => void;
   /** Replaces the checkout selection with main. */
   resetCheckout: () => void;
-  /** Closes the hosted review for the affected checkout or project. */
-  clearHostedReview: () => void;
+  /** Keep a denied inspection reachable until dismissal. */ hasActiveInspection?: boolean;
 }
 
 /** A single authoritative roster for header selection, Inspector and worktree management. */
@@ -55,6 +55,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   const { projectKey, worktreeId } = options;
   const client = useQueryClient();
   const navigate = useNavigate();
+  const history = useNavigationHistory();
   const key = projectKey ?? '';
   const visible = useWorkspaceVisible();
   const summary = useQuery({
@@ -95,16 +96,23 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     summary.fetchStatus === 'idle' &&
     ((summary.isSuccess && !registered) ||
       (summary.error instanceof ApiError && summary.error.status === 404));
+  // A monitor deletion is authoritative even before the next inventory read.
+  const [removedCheckout, setRemovedCheckout] = useState<string>();
   const checkoutGone =
-    !!worktreeId &&
-    summary.isSuccess &&
-    registered &&
-    counts.isSuccess &&
-    counts.isFetchedAfterMount &&
-    counts.fetchStatus === 'idle' &&
-    !counts.data.worktrees.some((tree) => isSelectableWorktree(tree) && tree.id === worktreeId);
+    (!!worktreeId && !!target && removedCheckout === workspaceTargetKey(target)) ||
+    (!!worktreeId &&
+      summary.isSuccess &&
+      registered &&
+      counts.isSuccess &&
+      counts.isFetchedAfterMount &&
+      counts.fetchStatus === 'idle' &&
+      !counts.data.worktrees.some((tree) => isSelectableWorktree(tree) && tree.id === worktreeId));
   // Scope cleanup to the confirmed target, even when it is no longer being viewed.
-  function purge(affected: WorkspaceTarget, wholeProject: boolean) {
+  function purge(
+    affected: WorkspaceTarget,
+    wholeProject: boolean,
+    keepInspection = options.hasActiveInspection,
+  ) {
     const affectedKey = workspaceTargetKey(affected);
     const matches = (key: string) =>
       key === affectedKey || (wholeProject && key.startsWith(`${affectedKey}:`));
@@ -121,9 +129,9 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
       (!wholeProject && worktreeId !== affected.worktreeId)
     )
       return;
-    options.clearHostedReview();
-    if (wholeProject) void navigate('/', { replace: true });
-    else options.resetCheckout();
+    if (wholeProject)
+      void navigate('/', { replace: true, state: history.buildSemanticReplaceState() });
+    else if (!keepInspection) options.resetCheckout();
   }
   /** Reconciles a confirmed deletion without relying on a follow-up summary. */
   function purgeProject(key: string) {
@@ -133,8 +141,9 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   useEffect(() => {
     if (!projectKey) return;
     if (projectGone) reconcile({ kind: 'project', projectKey }, true);
-    else if (checkoutGone) reconcile({ kind: 'project', projectKey, worktreeId }, false);
-  }, [projectKey, worktreeId, projectGone, checkoutGone]);
+    else if (checkoutGone)
+      reconcile({ kind: 'project', projectKey, worktreeId }, false, options.hasActiveInspection);
+  }, [projectKey, worktreeId, projectGone, checkoutGone, options.hasActiveInspection]);
 
   const previousMissing = useRef<{ projectKey: string; ids: Set<string | undefined> }>(undefined);
   useEffect(() => {
@@ -167,6 +176,7 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
   }, [client, inventory, projectKey]);
 
   return {
+    checkoutGone,
     summary,
     roster,
     counts,
@@ -178,7 +188,12 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
     target,
     launch,
     purgeProject,
-    purgeCheckout: (projectKey: string, worktreeId: string) =>
-      purge({ kind: 'project', projectKey, worktreeId }, false),
+    purgeCheckout: (key: string, id: string) => {
+      if (key === projectKey && id === worktreeId)
+        setRemovedCheckout(
+          workspaceTargetKey({ kind: 'project', projectKey: key, worktreeId: id }),
+        );
+      else purge({ kind: 'project', projectKey: key, worktreeId: id }, false);
+    },
   };
 }
