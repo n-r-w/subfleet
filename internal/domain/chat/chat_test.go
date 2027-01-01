@@ -12,6 +12,44 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestFaultOverlay preserves independently committed controls and terminal attribution.
+func TestFaultOverlay(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	var state State
+	state.ID, state.Version, state.Status = "task", execution.Version{
+		AttemptID: 2,
+		Revision:  3,
+	}, Released
+	state.Stopping, state.Controls.SteeringRevision, state.Queue = true, 8, []Message{{}}
+	state.Outcome, state.StoppedBy = mo.Some(execution.Stopped), mo.Some("user")
+	fault := Fault{
+		ID:         state.ID,
+		Version:    state.Version,
+		Diagnostic: "storage",
+	}
+	// Act
+	got, ok := fault.Overlay(state)
+	// Assert
+	require.True(t, ok)
+	want := state
+	want.Status, want.Blocked, want.Diagnostic = Failed, true, fault.Diagnostic
+	require.Equal(t, want, got)
+	stale := state
+	stale.Version.AttemptID++
+	revised := state
+	revised.Version.Revision++
+	different := state
+	different.ID = "other"
+	for _, other := range []State{{}, stale, revised, different} {
+		unchanged, matched := fault.Overlay(other)
+		require.False(t, matched)
+		require.Equal(t, other, unchanged)
+	}
+	_, matched := (Fault{}).Overlay(State{})
+	require.False(t, matched)
+}
+
 // TestPauseQueue checks the item guard independently of live handle availability.
 func TestPauseQueue(t *testing.T) {
 	t.Parallel()
@@ -383,6 +421,7 @@ func TestSendReadiness(t *testing.T) {
 			Version:             execution.Version{},
 			Delivery:            "",
 			Outcome:             mo.None[execution.Outcome](),
+			StoppedBy:           mo.None[string](),
 			Diagnostic:          "",
 			Controls:            Controls{},
 			Queue:               []Message{{}},

@@ -135,7 +135,7 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], decide ChatDecision) error {
 	var committed ManagedChange
 	var priorSteering int64
-	receipt, _, err := a.manager.managed.services.Store.ChangeChat(
+	res, err := a.manager.managed.services.Store.ChangeChat(
 		ctx,
 		a.id,
 		mo.None[chat.Intent](),
@@ -159,7 +159,7 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 		a.storageFault(ctx, err)
 	}
 	if err == nil && committed.Record.State.ID != "" {
-		a.publishCommit(committed, receipt, priorSteering)
+		a.publishCommit(committed, res, priorSteering)
 	}
 	a.reconcileBackground()
 	a.reconcileStartupStatus()
@@ -167,7 +167,7 @@ func (a *chatActor) applyTarget(ctx context.Context, target mo.Option[string], d
 }
 
 // publishCommit keeps prose notifications separate from execution and writer-side placements.
-func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSteering int64) {
+func (a *chatActor) publishCommit(c ManagedChange, res ChangeResult, priorSteering int64) {
 	if c.FinishInput != "" {
 		clear(a.openBlocks)
 		// Emit the settled turn's frozen launch identity before adopting any queued follow-up record.
@@ -175,13 +175,10 @@ func (a *chatActor) publishCommit(c ManagedChange, receipt chat.Receipt, priorSt
 	}
 	previousAttempt := a.record.State.Version.AttemptID
 	a.record = c.Following.OrElse(c.Record)
+	a.record.State = res.State
 	a.manager.invalidateSuggestion(a.id, c.FinishInput != "" || a.record.State.Version.AttemptID > previousAttempt)
-	a.record.State.Version.Revision++
-	steeringChanged := receipt.CommittedSteeringRevision > priorSteering
-	if steeringChanged {
-		a.record.State.Controls.SteeringRevision = receipt.CommittedSteeringRevision
-	}
-	a.manager.notifyInitialTitle(a.id, receipt)
+	steeringChanged := res.State.Controls.SteeringRevision > priorSteering
+	a.manager.notifyInitialTitle(a.id, res.Receipt)
 	if !c.OutputOnly || c.Title != "" || c.Following.IsSome() || steeringChanged {
 		a.manager.live.ExecutionCommitted(a.id)
 	} else if c.Event != "" {

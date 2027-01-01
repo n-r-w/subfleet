@@ -14,7 +14,22 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
+
+// decidedResult models the writer's revision and successor choice for actor tests.
+func decidedResult(before ManagedRecord, c ManagedChange, receipt chat.Receipt) ChangeResult {
+	state := before.State
+	if c.Record.State.ID != "" {
+		state = c.Following.OrElse(c.Record).State
+		state.Version.Revision++
+	}
+	return ChangeResult{
+		State:    state,
+		Receipt:  receipt,
+		Replayed: false,
+	}
+}
 
 // TestManagedStartupStatus verifies that only an active Starting handle publishes and retires startup status.
 func TestManagedStartupStatus(t *testing.T) {
@@ -54,9 +69,9 @@ func TestManagedStartupStatus(t *testing.T) {
 	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(actor.record)
-			return chat.Receipt{}, c.Record.State.ID != "", err
+			return decidedResult(actor.record, c, chat.Receipt{}), err
 		},
 	)
 	publisher.EXPECT().ExecutionCommitted(actor.id)
@@ -99,9 +114,9 @@ func TestCheckReadySkipsStoppingChat(t *testing.T) {
 	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(actor.record)
-			return chat.Receipt{}, c.Record.State.ID != "", err
+			return decidedResult(actor.record, c, chat.Receipt{}), err
 		},
 	)
 
@@ -172,9 +187,9 @@ func TestManagedBackgroundProgress(t *testing.T) {
 	store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(actor.record)
-			return chat.Receipt{}, c.Record.State.ID != "", err
+			return decidedResult(actor.record, c, chat.Receipt{}), err
 		},
 	).
 		Times(2)
@@ -235,9 +250,9 @@ func TestBackgroundProgressRetirement(t *testing.T) {
 				}
 				apply := func(
 					_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-				) (chat.Receipt, bool, error) {
+				) (ChangeResult, error) {
 					c, err := decide(actor.record)
-					return chat.Receipt{}, c.Record.State.ID != "", err
+					return decidedResult(actor.record, c, chat.Receipt{}), err
 				}
 				store.EXPECT().ChangeChat(ctx, actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 					DoAndReturn(apply).Times(reads)
@@ -470,6 +485,42 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.Equal(t, execution.Preparing, ready.Record.State.Delivery)
 }
 
+// TestFaultConflict retains a same-version Stop hold in the command conflict.
+func TestFaultConflict(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	var r ManagedRecord
+	r.State.ID, r.State.Controls.Paused, r.State.Controls.SteeringRevision = "task", true, 5
+	r.State.Version.Revision = 3
+	ctrl := gomock.NewController(t)
+	svc := New(nil, nil, nil, nil, nil, newPublisher(t), nil)
+	store := NewMockManagedRepository(ctrl)
+	signals := NewMockChatSignals(ctrl)
+	svc.managed.services.Signals = signals
+	svc.managed.services.Store = store
+	store.EXPECT().ChangeChat(t.Context(), r.State.ID, gomock.Any(), mo.None[string](), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+		) (ChangeResult, error) {
+			_, err := decide(r)
+			return ChangeResult{}, err
+		})
+	signals.EXPECT().
+		ChatFaults().
+		Return(map[string]chat.Fault{"task": {ID: "task", Version: r.State.Version, Diagnostic: "storage"}})
+	var intent chat.Intent
+	intent.Kind, intent.Target = chat.Send, r.State.ID
+	// Act
+	_, err := svc.CommandChat(t.Context(), intent, chat.Request{})
+	// Assert
+	var conflict workbench.ConflictError
+	require.ErrorAs(t, err, &conflict)
+	current := conflict.Current.MustGet()
+	require.True(t, current.Controls.Paused)
+	require.True(t, current.Blocked)
+	require.Equal(t, r.State.Controls, current.Controls)
+}
+
 // TestStartingSend reserves one attempt on the opening actor without allowing an early native write.
 func TestStartingSend(t *testing.T) {
 	t.Parallel()
@@ -671,6 +722,8 @@ func TestStopAfterDispatchKeepsProvisionalChatResumable(t *testing.T) {
 	stopped := stopChat(sent.Record, nil, mo.None[string]()).Record
 
 	// Assert possible delivery is uncertain while the provisional chat stays openable and sendable.
+	require.Equal(t, mo.Some("user"), stopped.State.StoppedBy)
+	require.True(t, begin(stopped, []chat.Message{{}}, false).State.StoppedBy.IsNone())
 	require.Equal(t, execution.Uncertain, stopped.State.Delivery)
 	require.False(t, stopped.State.Blocked)
 	require.True(t, stopped.State.CanOpen())
@@ -970,7 +1023,11 @@ func TestPromptAdmission(t *testing.T) {
 	actor.epoch = 1
 	store.EXPECT().
 		ChangeChat(t.Context(), actor.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
-		Return(chat.Receipt{}, false, err)
+		Return(ChangeResult{
+			State:    chat.State{},
+			Receipt:  chat.Receipt{},
+			Replayed: false,
+		}, err)
 	barrier := NewBarrierEvent(GuidedInputSent, 1).ForAttempt(1)
 	// Act through the same acknowledgement channel used by the waiting driver.
 	actor.respond(t.Context(), barrier)

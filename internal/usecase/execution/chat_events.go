@@ -415,6 +415,7 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c.Record.State.Status = chat.Ready
 	c.Record.State.ClosedToCorrections = true
 	c.Record.State.Outcome = turn.Outcome
+	c.Record.State.StoppedBy = mo.None[string]()
 	c.Event = execution.TurnFinished
 	c.FinishInput = chat.Done
 	c.Item.AttemptID = id
@@ -565,6 +566,7 @@ func holdUnsentAttempt(
 	v.LaunchFailed = false
 	v.Delivery = ""
 	v.Outcome = mo.None[execution.Outcome]()
+	v.StoppedBy = mo.None[string]()
 	v.ClosedToCorrections = true
 	c.Revoke = false
 	c.Event = ""
@@ -611,6 +613,7 @@ func failChat(r ManagedRecord, cause error) ManagedChange {
 		v.Delivery = chat.FinalizeDelivery(v.Delivery, false, refused || unsent)
 		v.ClosedToCorrections = true
 		v.Outcome = mo.Some(execution.Failed)
+		v.StoppedBy = mo.None[string]()
 		c.FinishInput = chat.Failed
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID

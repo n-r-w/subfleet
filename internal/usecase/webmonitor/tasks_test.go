@@ -737,6 +737,7 @@ func navigationRow(
 		Status:              status,
 		Delivery:            "",
 		Outcome:             outcome,
+		StoppedBy:           mo.None[string](),
 		Diagnostic:          "",
 		Blocked:             false,
 		ClosedToCorrections: false,

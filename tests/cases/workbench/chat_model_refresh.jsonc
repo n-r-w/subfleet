@@ -58,6 +58,7 @@
     {"id":"refresh-released","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/models/refresh","path_params":{"task":"{{steps.create-codex.response.body.task_id}}"}},
       // Assert Released chat updates via stateless probe, clears live-only flags, and does not spawn a full session.
       "expect_mode":"partial","expect":{"status":200,"body":{"status":"released","controls":{"provisional":true,"can_refresh_models":true,"steer":false,"commands":[],"models":[{"model":"fixture","thinking":["high","low"],"images":true},{"model":"probed-released","thinking":["low"],"images":false}]}}}},
+    {"id":"released-revision","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT revision FROM managed_conversations WHERE owner='{{steps.create-codex.response.body.task_id}}'"},"expect":{"rows":[{"revision":"{{steps.refresh-released.response.body.revision}}"}]}},
     {"id":"released-cache","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT catalog_json FROM managed_orchestrator_state WHERE configuration='coding'","format":"column"},
       "expect":{"values":[{"$contains":"probed-released"}]}},
     {"id":"no-session-spawned-on-released","kind":"verify","handler":"ObserveManagedCodexWire","request":{},

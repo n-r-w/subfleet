@@ -392,13 +392,12 @@ func (mr *MockManagedRepositoryMockRecorder) ActiveChats(arg0 any) *gomock.Call 
 }
 
 // ChangeChat mocks base method.
-func (m *MockManagedRepository) ChangeChat(arg0 context.Context, arg1 string, arg2 mo.Option[chat.Intent], arg3 mo.Option[string], arg4 ChatDecision) (chat.Receipt, bool, error) {
+func (m *MockManagedRepository) ChangeChat(arg0 context.Context, arg1 string, arg2 mo.Option[chat.Intent], arg3 mo.Option[string], arg4 ChatDecision) (ChangeResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ChangeChat", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(chat.Receipt)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret0, _ := ret[0].(ChangeResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // ChangeChat indicates an expected call of ChangeChat.
@@ -468,14 +467,12 @@ func (mr *MockManagedRepositoryMockRecorder) ReconcileOrchestrators(ctx, targets
 }
 
 // ReserveChat mocks base method.
-func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Intent, arg2 Reservation, arg3 string) (chat.Receipt, bool, bool, error) {
+func (m *MockManagedRepository) ReserveChat(arg0 context.Context, arg1 chat.Intent, arg2 Reservation, arg3 string) (ReserveResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReserveChat", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(chat.Receipt)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(bool)
-	ret3, _ := ret[3].(error)
-	return ret0, ret1, ret2, ret3
+	ret0, _ := ret[0].(ReserveResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // ReserveChat indicates an expected call of ReserveChat.
@@ -535,10 +532,10 @@ func (mr *MockChatSignalsMockRecorder) CallCommitted(arg0 any) *gomock.Call {
 }
 
 // ChatFaults mocks base method.
-func (m *MockChatSignals) ChatFaults() map[string]chat.State {
+func (m *MockChatSignals) ChatFaults() map[string]chat.Fault {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ChatFaults")
-	ret0, _ := ret[0].(map[string]chat.State)
+	ret0, _ := ret[0].(map[string]chat.Fault)
 	return ret0
 }
 
@@ -585,7 +582,7 @@ func (mr *MockChatSignalsMockRecorder) PublishBackgroundProgress(owner, epoch, a
 }
 
 // PublishChatFault mocks base method.
-func (m *MockChatSignals) PublishChatFault(arg0 chat.State) {
+func (m *MockChatSignals) PublishChatFault(arg0 chat.Fault) {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "PublishChatFault", arg0)
 }

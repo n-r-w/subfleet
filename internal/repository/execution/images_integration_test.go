@@ -48,7 +48,7 @@ func TestManagedImagePersistence(t *testing.T) {
 		Data:  data,
 	}
 	// Act by committing the upload with its pending message and reading it from both repositories.
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		ctx,
 		"owner",
 		mo.None[chat.Intent](),

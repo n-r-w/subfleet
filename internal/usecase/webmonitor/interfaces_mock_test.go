@@ -592,10 +592,10 @@ func (mr *MockSessionSourceMockRecorder) BackgroundProgress(owner, epoch, attemp
 }
 
 // ChatFaults mocks base method.
-func (m *MockSessionSource) ChatFaults() map[string]chat.State {
+func (m *MockSessionSource) ChatFaults() map[string]chat.Fault {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ChatFaults")
-	ret0, _ := ret[0].(map[string]chat.State)
+	ret0, _ := ret[0].(map[string]chat.Fault)
 	return ret0
 }
 

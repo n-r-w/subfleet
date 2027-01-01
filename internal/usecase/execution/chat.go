@@ -98,7 +98,7 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 		run = mo.Some(services.Workflows.PrepareWorkflow(def))
 	}
 	proof := services.Bindings.IssueBinding()
-	receipt, replayed, registered, err := services.Store.ReserveChat(ctx, i, Reservation{
+	res, err := services.Store.ReserveChat(ctx, i, Reservation{
 		Configuration: in.Configuration,
 		Origin:        in.Origin,
 		Project:       in.Project,
@@ -106,19 +106,19 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 		Settings:      settings,
 		Run:           run,
 	}, proof.Verifier)
-	if err != nil || replayed {
+	if err != nil || res.Replayed {
 		proof.Retire()
-		return receipt, err
+		return res.Receipt, err
 	}
-	if registered {
+	if res.Registered {
 		s.live.NotifyWorkspaceChanged()
 	}
 	initialSettings := int64(0)
 	if in.LaunchOverride.IsSome() {
 		initialSettings = 1
 	}
-	s.startChat(ctx, receipt.TaskID, receipt.Epoch, proof, initialSettings)
-	return receipt, nil
+	s.startChat(ctx, res.State, proof, initialSettings)
+	return res.Receipt, nil
 }
 
 // change constructs a no-op ManagedChange initialized with the current record snapshot.
@@ -169,7 +169,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	var proof ManagedProof
 	var prepared, dispatch bool
 	var initialSettings int64
-	receipt, replayed, err := m.services.Store.ChangeChat(
+	res, err := m.services.Store.ChangeChat(
 		ctx,
 		i.Target,
 		mo.Some(i.ForCorrection(req.CorrectionID)),
@@ -203,21 +203,21 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 			return c, nil
 		},
 	)
-	if err != nil || replayed {
+	if err != nil || res.Replayed {
 		if proof.Retire != nil {
 			proof.Retire()
 		}
-		return receipt, err
+		return res.Receipt, err
 	}
 	s.invalidateSuggestion(i.Target, prepared)
 	s.cancelInitialTitle(i)
 	if proof.Retire != nil {
-		s.startChat(ctx, i.Target, receipt.Epoch, proof, initialSettings)
+		s.startChat(ctx, res.State, proof, initialSettings)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		wakeChat(a, receipt, prepared || dispatch)
+		wakeChat(a, res.Receipt, prepared || dispatch)
 	}
-	return receipt, nil
+	return res.Receipt, nil
 }
 
 // checkCommand prevents a new generation from replacing one whose lifecycle close is unverified.
@@ -283,17 +283,17 @@ func needsDispatch(r chat.Receipt) bool {
 // must finish releasing its process before another can open the same native ID.
 func (s *Service) startChat(
 	ctx context.Context,
-	id string,
-	epoch int64,
+	state chat.State,
 	proof ManagedProof,
 	initialSettings int64,
 ) {
 	m := &s.managed
+	id := state.ID
 	prior := m.handles[id]
 	a := &chatActor{
 		manager:                s,
 		id:                     id,
-		epoch:                  epoch,
+		epoch:                  state.Epoch,
 		proof:                  proof,
 		events:                 make(chan DriverEvent),
 		deltas:                 chatDeltas{},
@@ -321,6 +321,7 @@ func (s *Service) startChat(
 		stopErr:                nil,
 		cancelWork:             nil,
 	}
+	a.record.State = state
 	m.handles[id] = a
 	s.live.ExecutionCommitted(id)
 	s.actors.Go(func() {
@@ -377,7 +378,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 		if inspectErr != nil {
 			return inspectErr
 		}
-		_, _, err = m.services.Store.ChangeChat(
+		_, err = m.services.Store.ChangeChat(
 			ctx,
 			id,
 			mo.None[chat.Intent](),
@@ -419,7 +420,7 @@ func (m *managedRuntime) recoverChat(r ManagedRecord, removal error) (ManagedCha
 // removedDuringRecovery checks filesystem liveness outside the writer transaction.
 func (s *Service) removedDuringRecovery(ctx context.Context, id string) (removal, readErr error) {
 	var record ManagedRecord
-	_, _, err := s.managed.services.Store.ChangeChat(ctx, id, mo.None[chat.Intent](),
+	_, err := s.managed.services.Store.ChangeChat(ctx, id, mo.None[chat.Intent](),
 		mo.None[string](),
 		func(r ManagedRecord) (ManagedChange, error) {
 			record = r
@@ -444,7 +445,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	for _, pending := range m.pending {
 		var proof ManagedProof
 		var initialSettings int64
-		receipt, _, err := m.services.Store.ChangeChat(
+		res, err := m.services.Store.ChangeChat(
 			ctx,
 			pending.ID,
 			mo.None[chat.Intent](),
@@ -466,7 +467,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 			return err
 		}
 		if proof.Retire != nil {
-			s.startChat(ctx, pending.ID, receipt.Epoch, proof, initialSettings)
+			s.startChat(ctx, res.State, proof, initialSettings)
 		}
 	}
 	m.pending = nil
@@ -487,12 +488,10 @@ func releaseChat(r ManagedRecord) ManagedChange {
 // storageFault pins a persistence failure onto the actor and notifies fault observers.
 func (a *chatActor) storageFault(ctx context.Context, err error) {
 	a.fault = err
-	v := a.record.State
-	v.ID = a.id
-	v.Epoch = a.epoch
-	v.Status = chat.Failed
-	v.Blocked = true
-	v.Diagnostic = err.Error()
-	a.manager.managed.services.Signals.PublishChatFault(v)
+	a.manager.managed.services.Signals.PublishChatFault(chat.Fault{
+		ID:         a.id,
+		Version:    a.record.State.Version,
+		Diagnostic: err.Error(),
+	})
 	slog.ErrorContext(ctx, "managed conversation storage failed", "task", a.id, "epoch", a.epoch, "error", err)
 }

@@ -328,7 +328,7 @@ func taskSliceQuery(streamPhases bool) string {
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  coalesce(started_act.created_at_ms,` + diagnosticCallStart + `),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
- case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
+ CASE WHEN m.outcome='stopped' THEN i.stopped_by ELSE json_extract(x.payload_json,'$.stopped_by') end,
  m.id,coalesce(o.physical_cwd,''),coalesce(m.owner=a.task_id AND o.archived_at_ms IS NULL,0),
  coalesce(t.attempt_id,m.attempt_id,0),
  coalesce(a.call_id,m.item_id,''),coalesce(w.attempt_id,0),

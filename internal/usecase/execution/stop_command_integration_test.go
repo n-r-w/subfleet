@@ -55,7 +55,7 @@ func TestStopBufferedCommand(t *testing.T) {
 				Digest: "create",
 			}
 			cwd := t.TempDir()
-			opened, _, _, err := repo.ReserveChat(ctx, create, uc.Reservation{
+			opened, err := repo.ReserveChat(ctx, create, uc.Reservation{
 				Configuration: "Review",
 				Settings:      uc.ManagedSettings{},
 				Run:           mo.None[workflow.Run](),
@@ -83,18 +83,18 @@ func TestStopBufferedCommand(t *testing.T) {
 			command := chat.Intent{
 				ID:     "command",
 				Kind:   chat.Native,
-				Target: opened.TaskID,
+				Target: opened.Receipt.TaskID,
 				Digest: "command",
 			}
 			stop := chat.Intent{
 				ID:     "stop",
 				Kind:   branch.Stop,
-				Target: opened.TaskID,
+				Target: opened.Receipt.TaskID,
 				Digest: "stop",
 			}
 
 			// Act with a completed worker job that the actor has not picked up yet.
-			uc.StopWithBufferedCommand(t, s, opened, command, stop, tc.result)
+			uc.StopWithBufferedCommand(t, s, opened.Receipt, command, stop, tc.result)
 
 			// Assert the command receipt and the Stop member agree on definitive replies only.
 			_, receipt, err := reads.ReadReceipt(ctx, command.ID)

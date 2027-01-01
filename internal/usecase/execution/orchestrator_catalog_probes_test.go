@@ -297,12 +297,12 @@ func TestStaleDiscoveryInputsDoNotPollutePublishedCatalog(t *testing.T) {
 			ChangeChat(gomock.Any(), "task-old-env", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 			DoAndReturn(func(
 				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-			) (chat.Receipt, bool, error) {
+			) (ChangeResult, error) {
 				c, err := decide(oldRec)
 				if err == nil && c.Record.State.ID != "" {
 					oldRec = c.Record
 				}
-				return chat.Receipt{}, false, err
+				return decidedResult(oldRec, c, chat.Receipt{}), err
 			}).Times(2)
 		live.EXPECT().ExecutionCommitted("task-old-env").Times(1)
 
@@ -426,9 +426,9 @@ func TestStaleDiscoveryInputsDoNotPollutePublishedCatalog(t *testing.T) {
 			gomock.Any(), "task-stale-refresh", mo.None[chat.Intent](), mo.None[string](), gomock.Any(),
 		).DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(staleReadyRec)
-			return chat.Receipt{}, c.Record.State.ID != "", err
+			return decidedResult(staleReadyRec, c, chat.Receipt{}), err
 		}).Times(1)
 		actor.finishRefreshJob(t.Context(), nil)
 		res := <-reply

@@ -94,10 +94,10 @@ func TestChatApplyPublication(t *testing.T) {
 				DoAndReturn(
 					func(
 						_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-					) (chat.Receipt, bool, error) {
-						_, err := decide(r)
+					) (ChangeResult, error) {
+						c, err := decide(r)
 						require.NoError(t, err)
-						return chat.Receipt{}, false, tc.result
+						return decidedResult(r, c, chat.Receipt{}), tc.result
 					},
 				)
 			// Assert the expected lane, with no publication for a rejected write.

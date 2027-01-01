@@ -98,7 +98,7 @@ func (s *Service) releaseCheckoutChat(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	_, _, err := m.services.Store.ChangeChat(
+	_, err := m.services.Store.ChangeChat(
 		ctx,
 		id,
 		mo.None[chat.Intent](),

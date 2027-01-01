@@ -99,12 +99,13 @@ func (s *Service) ReserveChat(
 	i chat.Intent,
 	r uc.Reservation,
 	verifier string,
-) (receipt chat.Receipt, replayed, registered bool, err error) {
+) (uc.ReserveResult, error) {
 	settings, encodeErr := json.Marshal(r.Settings)
 	if encodeErr != nil {
-		return chat.Receipt{}, false, false, encodeErr
+		return uc.ReserveResult{}, encodeErr
 	}
-	receipt, replayed, err = s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
+	var registered bool
+	result, err := s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
 		id, promoted, reserveErr := reserveManagedOwner(ctx, tx, r)
 		registered = promoted
 		if reserveErr != nil {
@@ -116,12 +117,12 @@ func (s *Service) ReserveChat(
 		}
 		origin := r.Origin
 		const create = `INSERT INTO managed_chats(orchestrator_id,configuration,controls) VALUES(?,?,?)`
-		if _, err = tx.ExecContext(ctx, create, id, r.Configuration, controlsJSON); err != nil {
+		if _, err := tx.ExecContext(ctx, create, id, r.Configuration, controlsJSON); err != nil {
 			return chat.State{}, err
 		}
 		const reserve = `INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status)
  VALUES(?,?,1,0,?)`
-		if _, err = tx.ExecContext(ctx, reserve, id, string(settings), chat.Starting); err != nil {
+		if _, err := tx.ExecContext(ctx, reserve, id, string(settings), chat.Starting); err != nil {
 			return chat.State{}, err
 		}
 		if run, ok := r.Run.Get(); ok {
@@ -146,6 +147,7 @@ func (s *Service) ReserveChat(
 			Status:              chat.Starting,
 			Delivery:            "",
 			Outcome:             mo.None[execution.Outcome](),
+			StoppedBy:           mo.None[string](),
 			Diagnostic:          "",
 			Blocked:             false,
 			ClosedToCorrections: false,
@@ -157,7 +159,12 @@ func (s *Service) ReserveChat(
 			LaunchFailed:        false,
 		}, bindErr
 	})
-	return receipt, replayed, err == nil && registered, err
+	return uc.ReserveResult{
+		Receipt:    result.Receipt,
+		State:      result.State,
+		Replayed:   result.Replayed,
+		Registered: err == nil && registered,
+	}, err
 }
 
 // reserveManagedOwner verifies and persists the project and checkout in the same writer transaction.
@@ -210,7 +217,7 @@ func (s *Service) ChangeChat(
 	i mo.Option[chat.Intent],
 	target mo.Option[string],
 	decide uc.ChatDecision,
-) (chat.Receipt, bool, error) {
+) (uc.ChangeResult, error) {
 	return s.change(ctx, i, func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
 		r, err := readChat(ctx, tx, id)
 		if err != nil {
@@ -352,6 +359,7 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
  o.git_common_dir,o.worktree_id,coalesce(w.path,''),coalesce(w.status=?,0),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(nullif(a.delivery,'` + returnedAttemptSentinel + `'),''),nullif(a.outcome,'` + returnedAttemptSentinel + `'),
+ CASE WHEN a.outcome='` + returnedAttemptSentinel + `' THEN NULL ELSE a.stopped_by END,
  EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
 		string(delegation.ToolEffect) + `' WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
@@ -369,7 +377,7 @@ func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived 
 			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &v.LaunchFailed,
 			&r.GitCommonDir, &r.WorktreeID,
 			&r.WorktreePath, &r.WorktreeRemoved,
-			&r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
+			&r.Queued, &selection, &v.Delivery, &v.Outcome, &v.StoppedBy, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown
 	}
@@ -553,7 +561,8 @@ func persistAttempt(
 	v := r.State
 	id := v.ID
 	if returned {
-		const markReturned = `UPDATE managed_attempts SET delivery=?,outcome=?,closed_to_corrections=1 WHERE owner=? AND id=?`
+		const markReturned = `UPDATE managed_attempts
+ SET delivery=?,outcome=?,stopped_by=NULL,closed_to_corrections=1 WHERE owner=? AND id=?`
 		_, err := tx.ExecContext(
 			ctx,
 			markReturned,
@@ -572,13 +581,16 @@ func persistAttempt(
 	if v.Version.AttemptID > prev.Version.AttemptID {
 		return insertAttemptTx(ctx, tx, id, r)
 	}
-	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome || v.ClosedToCorrections != prev.ClosedToCorrections {
-		const update = `UPDATE managed_attempts SET delivery=?,outcome=?,closed_to_corrections=? WHERE owner=? AND id=?`
+	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome || v.StoppedBy != prev.StoppedBy ||
+		v.ClosedToCorrections != prev.ClosedToCorrections {
+		const update = `UPDATE managed_attempts
+ SET delivery=?,outcome=?,stopped_by=?,closed_to_corrections=? WHERE owner=? AND id=?`
 		if _, err := tx.ExecContext(
 			ctx,
 			update,
 			v.Delivery,
 			v.Outcome,
+			v.StoppedBy,
 			v.ClosedToCorrections,
 			id,
 			v.Version.AttemptID,
@@ -618,13 +630,15 @@ func insertAttemptTx(ctx context.Context, tx *sql.Tx, id string, r uc.ManagedRec
 	}
 	// Both a standalone claim and a settlement successor carry post-claim controls on their new record.
 	queueRevision := mo.TupleToOption(v.Controls.QueueRevision, r.Queued)
-	const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection,queue_revision) VALUES(?,?,?,?,?,?)`
+	const create = `INSERT INTO managed_attempts(owner,id,delivery,stopped_by,queued,selection,queue_revision)
+ VALUES(?,?,?,?,?,?,?)`
 	if _, err = tx.ExecContext(
 		ctx,
 		create,
 		id,
 		v.Version.AttemptID,
 		v.Delivery,
+		v.StoppedBy,
 		r.Queued,
 		string(selection),
 		queueRevision,

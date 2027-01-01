@@ -250,14 +250,37 @@ type (
 	// ChatDecision runs against the current writer snapshot without external I/O.
 	ChatDecision func(ManagedRecord) (ManagedChange, error)
 
+	// ReserveResult distinguishes fresh registration from receipt replay.
+	ReserveResult struct {
+		// State seeds the actor on fresh admission only.
+		State chat.State
+		// Receipt identifies the original operation.
+		Receipt chat.Receipt
+		// Replayed suppresses duplicate launches.
+		Replayed bool
+		// Registered signals a committed workspace registration.
+		Registered bool
+	}
+
+	// ChangeResult carries the writer snapshot for no-ops and committed conversation and controls for writes.
+	ChangeResult struct {
+		// State excludes post-receipt correction reloads and is unused on replay.
+		State chat.State
+		// Receipt carries the operation coordinates.
+		Receipt chat.Receipt
+		// Replayed indicates receipt-only resolution.
+		Replayed bool
+	}
+
 	// ManagedRepository serializes chat changes with receipt and activity writes.
 	ManagedRepository interface {
+		// ReserveChat admits a new conversation and any workspace registration atomically.
 		ReserveChat(
 			context.Context,
 			chat.Intent,
 			Reservation,
 			string,
-		) (receipt chat.Receipt, replayed, registered bool, err error)
+		) (ReserveResult, error)
 		// ChangeChat loads the optional correction target in the writer snapshot before deciding.
 		ChangeChat(
 			context.Context,
@@ -265,7 +288,7 @@ type (
 			mo.Option[chat.Intent],
 			mo.Option[string],
 			ChatDecision,
-		) (chat.Receipt, bool, error)
+		) (ChangeResult, error)
 		ReadImage(context.Context, string, string) ([]byte, error)
 		ActiveChats(context.Context) ([]string, error)
 		// ReconcileOrchestrators reconciles durable per-orchestrator catalog and default state in one transaction.
@@ -301,8 +324,10 @@ type ChatSignals interface {
 	// ClearStartupStatus removes the owning epoch's startup progress without clearing a newer handle.
 	ClearStartupStatus(owner string, epoch int64)
 	CallCommitted(string)
-	PublishChatFault(chat.State)
-	ChatFaults() map[string]chat.State
+	// PublishChatFault pins an unresolved failure to a conversation version.
+	PublishChatFault(chat.Fault)
+	// ChatFaults returns unresolved failures keyed by conversation.
+	ChatFaults() map[string]chat.Fault
 	SubscribeHistory(string) (<-chan struct{}, func())
 }
 

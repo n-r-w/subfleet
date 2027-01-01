@@ -109,7 +109,7 @@ func (s *Service) FenceLifecycleWork(ctx context.Context, tx *sql.Tx, work *life
 		Target: id,
 		Digest: "",
 	}
-	_, _, err := changeTx(ctx, tx, mo.Some(intent), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
+	_, err := changeTx(ctx, tx, mo.Some(intent), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
 		record, err := readChat(ctx, tx, id)
 		if err != nil {
 			return chat.State{}, err

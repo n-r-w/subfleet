@@ -143,7 +143,7 @@ func lineageFacts(ctx context.Context, tx *sql.Tx, root branch.Node) ([]stopNode
 // Fence claims the operation in the same writer decision as exclusions and the queue hold.
 func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scope) (chat.Receipt, branch.Scope, error) {
 	var current branch.Scope
-	receipt, _, err := s.change(ctx, mo.Some(i), func(tx *sql.Tx, r *chat.Receipt) (chat.State, error) {
+	result, err := s.change(ctx, mo.Some(i), func(tx *sql.Tx, r *chat.Receipt) (chat.State, error) {
 		scope, state, e := review(ctx, tx, reviewed.Target)
 		current = scope
 		if e != nil {
@@ -159,7 +159,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 		current, admitted, e = fenceScope(ctx, tx, i.ID, scope, state, scope.Target.Session == "", r)
 		return admitted, e
 	})
-	return receipt, current, err
+	return result.Receipt, current, err
 }
 
 // fenceScope writes the common stop admission records and holds the managed queue if requested.

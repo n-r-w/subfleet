@@ -140,7 +140,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	}
 	r.Disposition = branch.Stopped
 	var settled bool
-	receipt, _, err := m.services.Store.ChangeChat(
+	res, err := m.services.Store.ChangeChat(
 		ctx,
 		n.ID,
 		mo.None[chat.Intent](),
@@ -155,7 +155,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		r.Retained = true
 	} else {
 		s.invalidateSuggestion(n.ID, settled)
-		s.notifyInitialTitle(n.ID, receipt)
+		s.notifyInitialTitle(n.ID, res.Receipt)
 	}
 	if stopErr := joinDistinct(err, cause); stopErr != nil {
 		return stopErr
@@ -166,7 +166,11 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		}
 	}
 	if r.Disposition == branch.Stopped {
-		r.StoppedBy = mo.Some(branch.User)
+		if n.Action != "" || n.Preparing {
+			r.StoppedBy = mo.Some(branch.User)
+		} else {
+			r.StoppedBy = res.State.StoppedBy
+		}
 	}
 	return nil
 }
@@ -302,9 +306,11 @@ func (a *chatActor) release(ctx context.Context) {
 				return failChat(r, closeErr), nil
 			}); err == nil && a.forceClosing {
 				// Project the close fence on the settled revision, without blocking ordinary launch failures.
-				v := a.record.State
-				v.Blocked = true
-				a.manager.managed.services.Signals.PublishChatFault(v)
+				a.manager.managed.services.Signals.PublishChatFault(chat.Fault{
+					ID:         a.id,
+					Version:    a.record.State.Version,
+					Diagnostic: a.record.State.Diagnostic,
+				})
 			}
 		}
 		return
@@ -373,6 +379,7 @@ func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string
 			c.Item.Diagnostic = v.Diagnostic
 		}
 		v.Outcome = mo.Some(execution.Stopped)
+		v.StoppedBy = mo.Some(branch.User)
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
 		c.Item.InterruptedAnswerID = interruptedAnswerID

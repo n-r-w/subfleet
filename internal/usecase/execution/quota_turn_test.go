@@ -81,11 +81,11 @@ func TestManagedChatTurnSettlementNotifiesQuotaBeforeAdoptingFollowing(t *testin
 		ChangeChat(t.Context(), "chat-1", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			change, err := decide(current)
 			require.NoError(t, err)
 			require.Equal(t, chat.Done, change.FinishInput)
-			return chat.Receipt{}, false, nil
+			return decidedResult(current, change, chat.Receipt{}), nil
 		})
 
 	// Act by applying the committed turn settlement with a queued follow-up record.
@@ -144,19 +144,19 @@ func TestManagedChatNonSettlingAndFailedCommitsSkipQuotaNotification(t *testing.
 			ChangeChat(t.Context(), "chat-2", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 			DoAndReturn(func(
 				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-			) (chat.Receipt, bool, error) {
-				_, err := decide(current)
+			) (ChangeResult, error) {
+				c, err := decide(current)
 				require.NoError(t, err)
-				return chat.Receipt{}, false, nil
+				return decidedResult(current, c, chat.Receipt{}), nil
 			}),
 		store.EXPECT().
 			ChangeChat(t.Context(), "chat-2", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 			DoAndReturn(func(
 				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-			) (chat.Receipt, bool, error) {
-				_, err := decide(current)
+			) (ChangeResult, error) {
+				c, err := decide(current)
 				require.NoError(t, err)
-				return chat.Receipt{}, false, commitErr
+				return decidedResult(current, c, chat.Receipt{}), commitErr
 			}),
 	)
 

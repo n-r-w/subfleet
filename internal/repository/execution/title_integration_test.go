@@ -32,7 +32,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 
 	reserve := func(opID, verifier string) string {
 		t.Helper()
-		rec, _, _, err := repo.ReserveChat(ctx, chat.Intent{
+		rec, err := repo.ReserveChat(ctx, chat.Intent{
 			ID:     opID,
 			Kind:   chat.Create,
 			Target: "",
@@ -62,7 +62,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 			Run:        mo.None[workflow.Run](),
 		}, verifier)
 		require.NoError(t, err)
-		return rec.TaskID
+		return rec.Receipt.TaskID
 	}
 
 	managedChange := func(r executionuc.ManagedRecord, title string) executionuc.ManagedChange {
@@ -84,7 +84,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 	taskID := reserve("op-create-1", "v1")
 
 	// Act by creating attempt 1 as refused, then acknowledging attempt 2.
-	rec1, _, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
+	rec1, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Status = chat.Working
 			r.State.Version.AttemptID = 1
@@ -93,9 +93,9 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 			return managedChange(r, ""), nil
 		})
 	require.NoError(t, err)
-	require.Zero(t, rec1.InitialTitleAttempt)
+	require.Zero(t, rec1.Receipt.InitialTitleAttempt)
 
-	_, _, err = repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
+	_, err = repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Status = chat.Ready
 			r.State.Delivery = execution.Refused
@@ -104,7 +104,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	rec2, _, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
+	rec2, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Status = chat.Working
 			r.State.Version.AttemptID = 2
@@ -114,9 +114,9 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 			return managedChange(r, ""), nil
 		})
 	require.NoError(t, err)
-	require.Zero(t, rec2.InitialTitleAttempt)
+	require.Zero(t, rec2.Receipt.InitialTitleAttempt)
 
-	ackRec, _, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
+	ackRec, err := repo.ChangeChat(ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Delivery = execution.Acknowledged
 			return managedChange(r, ""), nil
@@ -124,7 +124,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 	require.NoError(t, err)
 
 	// Assert attempt 2 won the fallback title and set title_source='fallback'.
-	require.Equal(t, int64(2), ackRec.InitialTitleAttempt)
+	require.Equal(t, int64(2), ackRec.Receipt.InitialTitleAttempt)
 	var title, source string
 	var revBefore int64
 	require.NoError(t, db.Reader.QueryRowContext(
@@ -160,7 +160,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 
 	// Arrange a second chat with fallback title, then manually rename it to the exact same text.
 	sameTextID := reserve("op-create-2", "v2")
-	_, _, err = repo.ChangeChat(ctx, sameTextID, mo.None[chat.Intent](), mo.None[string](),
+	_, err = repo.ChangeChat(ctx, sameTextID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Status = chat.Working
 			r.State.Version.AttemptID = 1
@@ -169,7 +169,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 			return managedChange(r, ""), nil
 		})
 	require.NoError(t, err)
-	_, _, err = repo.ChangeChat(ctx, sameTextID, mo.None[chat.Intent](), mo.None[string](),
+	_, err = repo.ChangeChat(ctx, sameTextID, mo.None[chat.Intent](), mo.None[string](),
 		func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 			r.State.Delivery = execution.Acknowledged
 			return managedChange(r, ""), nil
@@ -177,7 +177,7 @@ func TestChatTitleProvenanceAndCAS(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by manually renaming to the identical fallback text and then racing ApplyGeneratedTitle.
-	_, _, err = repo.ChangeChat(ctx, sameTextID, mo.Some(chat.Intent{
+	_, err = repo.ChangeChat(ctx, sameTextID, mo.Some(chat.Intent{
 		ID:     "op-rename-same",
 		Kind:   chat.Rename,
 		Target: sameTextID,

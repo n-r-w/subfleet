@@ -99,7 +99,7 @@ func TestOrchestratorStateMigrationRoundTrip(t *testing.T) {
 	require.Equal(t, "idle", sessionStatus)
 	repo := store.New(db, workflowrepo.New(db))
 	var migratedRec executionuc.ManagedRecord
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		"orch-legacy-launch",
 		mo.None[chat.Intent](),
@@ -537,7 +537,7 @@ func TestManagedChatSeedingHoldAndInspectionHydration(t *testing.T) {
 	}), orchRow.DefaultSelection)
 
 	var loaded executionuc.ManagedRecord
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -562,7 +562,7 @@ func TestManagedChatSeedingHoldAndInspectionHydration(t *testing.T) {
 	require.EqualValues(t, 1, loaded.State.Controls.SettingsRevision)
 
 	// Act by creating a Preparing attempt, then marking it returned and persisting launch_failed=true.
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.Some(chat.Intent{
@@ -581,7 +581,7 @@ func TestManagedChatSeedingHoldAndInspectionHydration(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -723,7 +723,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 		Catalog:        newerCatalog,
 		ObservedAtMS:   2000,
 	}))
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -752,7 +752,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 
 	// Assert the rebind persisted the newer cached catalog onto provisional capabilities.
 	var afterMatch executionuc.ManagedRecord
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -791,7 +791,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 		},
 		ObservedAtMS: 3000,
 	}))
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -806,7 +806,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 
 	// Assert binding mismatch kept the chat's prior fallback inventory instead of overlaying the mismatched catalog.
 	var afterMismatch executionuc.ManagedRecord
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -825,7 +825,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 
 	// Act by removing the cached orchestrator state row and rebinding once more.
 	require.NoError(t, repo.ReconcileOrchestrators(t.Context(), nil))
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -840,7 +840,7 @@ func TestManagedChatRebindOverlaysCachedCatalog(t *testing.T) {
 
 	// Assert missing cache row also preserves the chat's prior fallback inventory.
 	var afterMissing executionuc.ManagedRecord
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		t.Context(),
 		receipt.TaskID,
 		mo.None[chat.Intent](),
@@ -868,7 +868,7 @@ func reserveTestCodexChat(
 ) chat.Receipt {
 	t.Helper()
 	cwd := t.TempDir()
-	receipt, replayed, _, err := repo.ReserveChat(
+	receipt, err := repo.ReserveChat(
 		t.Context(),
 		chat.Intent{
 			ID:     operationID,
@@ -903,6 +903,6 @@ func reserveTestCodexChat(
 		"verifier-1",
 	)
 	require.NoError(t, err)
-	require.False(t, replayed)
-	return receipt
+	require.False(t, receipt.Replayed)
+	return receipt.Receipt
 }

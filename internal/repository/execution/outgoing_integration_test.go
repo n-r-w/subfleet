@@ -44,7 +44,7 @@ func TestOutgoingWriter(t *testing.T) {
 		{ID: "part-a", MediaType: "image/png", Size: 22, Width: 2, Height: 1},
 	}
 	// Act by reserving an image-only starting attempt and replaying the submitted intent.
-	receipt, _, err := repo.ChangeChat(
+	receipt, err := repo.ChangeChat(
 		ctx,
 		owner,
 		mo.Some(send),
@@ -56,15 +56,17 @@ func TestOutgoingWriter(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	duplicate, replay, err := repo.ChangeChat(ctx, owner, mo.Some(send), mo.None[string](), nil)
+	duplicate, err := repo.ChangeChat(ctx, owner, mo.Some(send), mo.None[string](), nil)
 	// Assert the replay refers to the same committed placement and original server time before native delivery.
 	require.NoError(t, err)
-	require.True(t, replay)
-	require.Positive(t, receipt.PlacementCursor)
-	require.Equal(t, receipt.PlacementCursor, duplicate.PlacementCursor)
-	require.Equal(t, receipt.AcceptedAtMS, duplicate.AcceptedAtMS)
-	require.True(t, receipt.AcceptedAtMS.IsSome())
-	require.Equal(t, execution.Preparing, duplicate.Delivery)
+	require.True(t, duplicate.Replayed)
+	require.Positive(t, receipt.State.Version.Revision)
+	require.Zero(t, duplicate.State)
+	require.Positive(t, receipt.Receipt.PlacementCursor)
+	require.Equal(t, receipt.Receipt.PlacementCursor, duplicate.Receipt.PlacementCursor)
+	require.Equal(t, receipt.Receipt.AcceptedAtMS, duplicate.Receipt.AcceptedAtMS)
+	require.True(t, receipt.Receipt.AcceptedAtMS.IsSome())
+	require.Equal(t, execution.Preparing, duplicate.Receipt.Delivery)
 	// Assert the independent GET reader also returns the immutable parts in submission order.
 	_, lookedUp, err := reads.ReadReceipt(ctx, send.ID)
 	require.NoError(t, err)
@@ -74,7 +76,7 @@ func TestOutgoingWriter(t *testing.T) {
 	// Arrange the original reply's acknowledgment before admitting corrections.
 	change := func(decide uc.ChatDecision) {
 		t.Helper()
-		_, _, err := repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), decide)
+		_, err := repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), decide)
 		require.NoError(t, err)
 	}
 	change(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
@@ -100,7 +102,7 @@ func TestOutgoingWriter(t *testing.T) {
 		Target: owner,
 		Digest: "edit",
 	}
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		ctx,
 		owner,
 		mo.Some(hold.ForCorrection(second.OperationID)),
@@ -116,7 +118,7 @@ func TestOutgoingWriter(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		ctx,
 		owner,
 		mo.Some(hold.ForCorrection(first.OperationID)),
@@ -136,7 +138,7 @@ func TestOutgoingWriter(t *testing.T) {
 		return c, nil
 	}
 	change(grant)
-	_, _, err = repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), grant)
+	_, err = repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), grant)
 	require.ErrorIs(t, err, uc.ErrStaleHandle)
 	change(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
 		r.State.ClosedToCorrections = true
@@ -197,7 +199,7 @@ func TestSteeringReadinessRevision(t *testing.T) {
 	require.NoError(t, err)
 	update := func(decide uc.ChatDecision) {
 		t.Helper()
-		_, _, err := repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), decide)
+		_, err := repo.ChangeChat(ctx, owner, mo.None[chat.Intent](), mo.None[string](), decide)
 		require.NoError(t, err)
 	}
 	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
@@ -244,8 +246,49 @@ func TestSteeringReadinessRevision(t *testing.T) {
 	// Assert the prose commit does not invalidate Steering continuations.
 	update(func(r uc.ManagedRecord) (uc.ManagedChange, error) {
 		require.Equal(t, ready.State.Controls.SteeringRevision, r.State.Controls.SteeringRevision)
+		ready = r
 		return uc.ManagedChange{}, nil
 	})
+
+	// Act by closing the target with a retained correction and claiming the successor together.
+	committed, err := repo.ChangeChat(
+		ctx,
+		owner,
+		mo.None[chat.Intent](),
+		mo.None[string](),
+		func(r uc.ManagedRecord) (uc.ManagedChange, error) {
+			r.State.Status = chat.Ready
+			r.State.ClosedToCorrections = true
+			r.State.Outcome = mo.Some(execution.Completed)
+			c := writerChange(r)
+			c.FinishInput = chat.Done
+			c.Event = execution.TurnFinished
+			c.Item.AttemptID = r.State.Version.AttemptID
+			r.Messages = []chat.Message{r.State.NewMessage("follow-up", nil)}
+			r.State.Version.AttemptID++
+			r.State.Status, r.State.Delivery = chat.Working, execution.Preparing
+			r.State.ClosedToCorrections = false
+			r.State.Outcome = mo.None[execution.Outcome]()
+			r.Queued = true
+			c.Following = mo.Some(r)
+			return c, nil
+		},
+	)
+	// Assert the returned successor has both writer increments and matches a fresh snapshot.
+	require.NoError(t, err)
+	require.Equal(t, ready.State.Version.AttemptID+1, committed.State.Version.AttemptID)
+	require.Equal(t, ready.State.Version.Revision+1, committed.State.Version.Revision)
+	require.Equal(t, ready.State.Controls.SteeringRevision+1, committed.State.Controls.SteeringRevision)
+	observed, err := repo.ChangeChat(
+		ctx,
+		owner,
+		mo.None[chat.Intent](),
+		mo.None[string](),
+		func(uc.ManagedRecord) (uc.ManagedChange, error) { return uc.ManagedChange{}, nil },
+	)
+	require.NoError(t, err)
+	require.Equal(t, observed.State.Version, committed.State.Version)
+	require.Equal(t, observed.State.Controls.SteeringRevision, committed.State.Controls.SteeringRevision)
 }
 
 // TestSafeReturnWriter suppresses a whole undispatched claim while preserving its identities and the later editor.
@@ -266,7 +309,7 @@ func TestSafeReturnWriter(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by claiming the eligible prefix and returning it before the native write boundary.
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		ctx,
 		owner,
 		mo.None[chat.Intent](),
@@ -281,7 +324,7 @@ func TestSafeReturnWriter(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	_, _, err = repo.ChangeChat(
+	_, err = repo.ChangeChat(
 		ctx,
 		owner,
 		mo.None[chat.Intent](),
@@ -344,9 +387,9 @@ func admitWriterCorrection(t *testing.T, repo *store.Service, owner, id string) 
 		c.NewCorrection = mo.Some(correction)
 		return c, nil
 	}
-	receipt, _, err := repo.ChangeChat(t.Context(), owner, mo.Some(intent), mo.None[string](), decision)
+	receipt, err := repo.ChangeChat(t.Context(), owner, mo.Some(intent), mo.None[string](), decision)
 	require.NoError(t, err)
-	return receipt
+	return receipt.Receipt
 }
 
 // writerChange initializes the writer's change contract before setting test evidence.

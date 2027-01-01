@@ -87,7 +87,7 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 		},
 		WorktreeID: mo.None[string](),
 	}
-	_, _, _, err = launch.ReserveChat(ctx, chat.Intent{
+	_, err = launch.ReserveChat(ctx, chat.Intent{
 		ID:     "create",
 		Kind:   chat.Create,
 		Target: "",

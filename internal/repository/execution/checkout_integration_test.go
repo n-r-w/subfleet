@@ -158,7 +158,7 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	}
 
 	// Act and assert that creating is rejected before the explicit-project promotion commits.
-	_, _, _, err = repo.ReserveChat(ctx, creation, reservation, "verifier")
+	_, err = repo.ReserveChat(ctx, creation, reservation, "verifier")
 	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	var explicit bool
 	require.NoError(
@@ -170,13 +170,21 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	// Arrange a ready checkout, then admit the launch and verify its persisted binding.
 	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='ready' WHERE id='wt'")
 	require.NoError(t, err)
-	created, replay, _, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
+	created, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
 	require.NoError(t, err)
-	require.False(t, replay)
+	require.False(t, created.Replayed)
+	require.Equal(t, created.Receipt.TaskID, created.State.ID)
+	require.Equal(t, int64(1), created.State.Version.Revision)
+	again, err := repo.ReserveChat(ctx, creation, reservation, "unused")
+	require.NoError(t, err)
+	require.True(t, again.Replayed)
+	require.False(t, again.Registered)
+	require.Equal(t, created.Receipt.OperationID, again.Receipt.OperationID)
+	require.Zero(t, again.State)
 	var binding string
 	require.NoError(
 		t,
-		db.Reader.QueryRowContext(ctx, "SELECT worktree_id FROM orchestrators WHERE id=?", created.TaskID).
+		db.Reader.QueryRowContext(ctx, "SELECT worktree_id FROM orchestrators WHERE id=?", created.Receipt.TaskID).
 			Scan(&binding),
 	)
 	require.Equal(t, "wt", binding)
@@ -223,10 +231,10 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 		request := chat.Intent{
 			ID:     kind,
 			Kind:   kind,
-			Target: created.TaskID,
+			Target: created.Receipt.TaskID,
 			Digest: kind,
 		}
-		_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(request), mo.None[string](), decide)
+		_, err = repo.ChangeChat(ctx, created.Receipt.TaskID, mo.Some(request), mo.None[string](), decide)
 		require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
 	}
 
@@ -239,12 +247,12 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	cancel := chat.Intent{
 		ID:     chat.CancelEdit,
 		Kind:   chat.CancelEdit,
-		Target: created.TaskID,
+		Target: created.Receipt.TaskID,
 		Digest: chat.CancelEdit,
 	}
-	_, replay, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(cancel), mo.None[string](), noChange)
+	canceled, err := repo.ChangeChat(ctx, created.Receipt.TaskID, mo.Some(cancel), mo.None[string](), noChange)
 	require.NoError(t, err)
-	require.False(t, replay)
+	require.False(t, canceled.Replayed)
 
 	// Arrange durable removal without a temporary guard, then assert execution is rejected but reads remain possible.
 	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='removed',removed_at_ms=1 WHERE id='wt'")
@@ -252,12 +260,12 @@ func TestManagedCheckoutAdmission(t *testing.T) {
 	open := chat.Intent{
 		ID:     "open",
 		Kind:   chat.Open,
-		Target: created.TaskID,
+		Target: created.Receipt.TaskID,
 		Digest: "open",
 	}
-	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(open), mo.None[string](), noChange)
+	_, err = repo.ChangeChat(ctx, created.Receipt.TaskID, mo.Some(open), mo.None[string](), noChange)
 	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
-	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.None[chat.Intent](), mo.None[string](), noChange)
+	_, err = repo.ChangeChat(ctx, created.Receipt.TaskID, mo.None[chat.Intent](), mo.None[string](), noChange)
 	require.NoError(t, err)
 }
 

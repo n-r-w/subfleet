@@ -69,9 +69,9 @@ func TestSteeringWorkerKeepsAuthorizedSlot(t *testing.T) {
 	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.Some(head.ID), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
-			_, err := decide(r)
-			return chat.Receipt{}, false, err
+		) (ChangeResult, error) {
+			c, err := decide(r)
+			return decidedResult(r, c, chat.Receipt{}), err
 		})
 
 	// Act on a scheduling wake before the provider worker has returned.
@@ -102,12 +102,12 @@ func TestStopDrainsSubmissionRefusal(t *testing.T) {
 	store.EXPECT().ChangeChat(t.Context(), a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(a.record)
 			if c.Record.State.ID != "" {
 				commits = append(commits, c)
 			}
-			return chat.Receipt{}, c.Record.State.ID != "", err
+			return decidedResult(a.record, c, chat.Receipt{}), err
 		},
 	).
 		Times(3)
@@ -163,13 +163,13 @@ func TestSteeringWaitEndsWithTarget(t *testing.T) {
 				DoAndReturn(
 					func(
 						_ context.Context, _ string, _ mo.Option[chat.Intent], target mo.Option[string], decide ChatDecision,
-					) (chat.Receipt, bool, error) {
+					) (ChangeResult, error) {
 						current := a.record
 						if target.IsSome() {
 							current.TargetCorrection = mo.Some(head)
 						}
 						c, err := decide(current)
-						return chat.Receipt{}, c.Record.State.ID != "", err
+						return decidedResult(current, c, chat.Receipt{}), err
 					},
 				).
 				MinTimes(1).
@@ -301,10 +301,10 @@ func TestManagedSteeringUncertain(t *testing.T) {
 					DoAndReturn(
 						func(
 							_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-						) (chat.Receipt, bool, error) {
+						) (ChangeResult, error) {
 							c, err := decide(a.record)
 							check(c)
-							return chat.Receipt{}, err == nil, err
+							return decidedResult(a.record, c, chat.Receipt{}), err
 						}).
 					Times(times)
 			}

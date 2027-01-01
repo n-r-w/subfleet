@@ -235,6 +235,9 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 			ManagedAgent:   selectedDef,
 			LaunchOverride: mo.None[chat.Selection](),
 		}
+		var original, got chat.Receipt
+		original.OperationID, original.TaskID, original.Epoch = "op-1", "chat-1", 2
+		retired := false
 		reserveEntered, finishReserve := make(chan struct{}), make(chan struct{})
 		releaseReserve := sync.OnceFunc(func() { close(finishReserve) })
 		defer releaseReserve()
@@ -243,7 +246,7 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 		bindings.EXPECT().IssueBinding().Return(ManagedProof{
 			Proof:                "p",
 			Verifier:             "v",
-			Retire:               func() {},
+			Retire:               func() { retired = true },
 			RetryProof:           nil,
 			Ready:                nil,
 			ListedTools:          nil,
@@ -251,10 +254,15 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 			SetAutomaticDelivery: nil,
 		})
 		store.EXPECT().ReserveChat(gomock.Any(), gomock.Any(), gomock.Any(), "v").DoAndReturn(
-			func(context.Context, chat.Intent, Reservation, string) (chat.Receipt, bool, bool, error) {
+			func(context.Context, chat.Intent, Reservation, string) (ReserveResult, error) {
 				close(reserveEntered)
 				<-finishReserve
-				return chat.Receipt{}, true, false, nil
+				return ReserveResult{
+					Receipt:    original,
+					State:      chat.State{},
+					Replayed:   true,
+					Registered: false,
+				}, nil
 			},
 		)
 
@@ -274,7 +282,8 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 		// Act by starting CreateChat until it blocks inside ReserveChat, then invoking SweepManagedAgents.
 		created := make(chan error, 1)
 		go func() {
-			_, err := service.CreateChat(t.Context(), chat.Intent{
+			var err error
+			got, err = service.CreateChat(t.Context(), chat.Intent{
 				ID:     "op-1",
 				Kind:   chat.Create,
 				Target: "",
@@ -312,6 +321,9 @@ func TestSweepWaitsForInFlightCreateChat(t *testing.T) {
 
 		// Assert CreateChat finished and SweepManagedAgents queried durable references afterward.
 		require.NoError(t, <-created)
+		require.Equal(t, original, got)
+		require.True(t, retired)
+		require.Empty(t, service.managed.handles)
 		require.NoError(t, <-sweepErr)
 		require.Len(t, readCalled, 1)
 		require.Equal(t, []driver.AgentReference{durableRef}, <-swept)
