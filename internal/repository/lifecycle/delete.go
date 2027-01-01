@@ -15,31 +15,23 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
 
-// AdmitDelete guards the exact roots before process teardown. Empty selection targets the whole fleet.
-func (s *Service) AdmitDelete(
-	ctx context.Context,
-	selection uc.Selection,
-	archivedOnly, stop, requireEmpty bool,
-) (uc.Admission, error) {
-	filter := selectAll
-	if archivedOnly {
-		filter = selectArchived
-	}
-	return s.admit(ctx, selection, filter, stop, requireEmpty)
-}
-
 // FinalizeDelete revalidates the drained roots and deletes their frozen ownership graph on the writer.
-func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, archivedOnly bool) (uc.Deleted, error) {
+func (s *Service) FinalizeDelete(
+	ctx context.Context,
+	admitted uc.Admission,
+	decide func(uc.FinalizeDeleteSnapshot) ([]string, error),
+) (uc.Deleted, error) {
 	var deleted uc.Deleted
 	projectKey := mo.None[string]()
 	if admitted.DeleteProjectRecord {
 		projectKey = admitted.ProjectKey
 	}
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		if err := revalidateProjectDeletion(ctx, tx, admitted); err != nil {
+		snap, err := s.deleteSnapshot(ctx, tx, admitted)
+		if err != nil {
 			return err
 		}
-		ids, validateErr := s.deletableRoots(ctx, tx, admitted, archivedOnly)
+		ids, validateErr := decide(snap)
 		if validateErr != nil {
 			return validateErr
 		}
@@ -114,47 +106,42 @@ func deletionDirectories(
 	return candidates, rows.Err()
 }
 
-// deletableRoots filters the admission by current archive status, group membership, and drain state.
-func (s *Service) deletableRoots(
+// deleteSnapshot captures project expansion and current group assignments on the writer.
+func (s *Service) deleteSnapshot(
 	ctx context.Context,
 	tx *sql.Tx,
-	admitted uc.Admission,
-	archivedOnly bool,
-) ([]string, error) {
-	var memberships map[string][]string
-	var projectKeys map[string]string
-	if admitted.Groups.Active() {
-		var err error
-		memberships, err = workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
+	a uc.Admission,
+) (uc.FinalizeDeleteSnapshot, error) {
+	snap := uc.FinalizeDeleteSnapshot{
+		Roots:      nil,
+		ProjectIDs: nil,
+	}
+	var err error
+	if a.DeleteProjectRecord {
+		snap.ProjectIDs, err = projectRootIDs(ctx, tx, a.ProjectKey.OrEmpty())
 		if err != nil {
-			return nil, err
-		}
-		projectKeys, err = rootProjectKeys(ctx, tx, admitted.IDs)
-		if err != nil {
-			return nil, err
+			return snap, err
 		}
 	}
-	ids := make([]string, 0, len(admitted.IDs))
-	for _, id := range admitted.IDs {
-		r, err := lookupRoot(ctx, tx, id)
-		if err != nil {
-			return nil, err
-		}
-		if archivedOnly && !r.archived {
-			continue
-		}
-		if admitted.Groups.Active() {
-			key, ok := projectKeys[id]
-			if !ok || !admitted.Groups.Matches(memberships[key]) {
-				continue
-			}
-		}
-		if drainErr := s.ensureDrained(ctx, tx, r); drainErr != nil {
-			return nil, drainErr
-		}
-		ids = append(ids, id)
+	snap.Roots, err = s.finalRoots(ctx, tx, a.IDs)
+	if err != nil || !a.Groups.Active() {
+		return snap, err
 	}
-	return ids, nil
+	groups, err := workspacetx.LoadProjectGroupMembershipsTx(ctx, tx)
+	if err != nil {
+		return snap, err
+	}
+	keys, err := rootProjectKeys(ctx, tx, a.IDs)
+	if err != nil {
+		return snap, err
+	}
+	for i := range snap.Roots {
+		r := &snap.Roots[i]
+		if key, ok := keys[r.ID]; ok {
+			r.Groups = mo.Some(groups[key])
+		}
+	}
+	return snap, nil
 }
 
 // rootProjectKeys resolves canonical project keys for the admitted root IDs inside the final writer transaction.

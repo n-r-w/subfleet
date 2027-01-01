@@ -108,13 +108,13 @@ func TestDeleteManagedGraph(t *testing.T) {
 		Groups:           projectgroup.Filter{},
 		ScopeFingerprint: mo.None[string](),
 	}
-	admitted, err := repo.AdmitDelete(ctx, selection, false, false, false)
+	admitted, err := uc.AdmitDelete(ctx, repo, selection, false, false, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"orch-1"}, admitted.IDs)
 
 	// Act by using SQLite to model a launch reservation that escaped the drain.
 	writeDeleteFixture(t, db, `INSERT INTO launch_reservations(id,owner,name) VALUES ('launch','orch-3','starting')`)
-	_, err = repo.FinalizeDelete(ctx, admitted, false)
+	_, err = uc.FinalizeDelete(ctx, repo, admitted, false)
 
 	// Assert that deletion refuses to discard live launch and recovery evidence.
 	require.ErrorIs(t, err, branch.ErrFenced)
@@ -129,7 +129,7 @@ func TestDeleteManagedGraph(t *testing.T) {
 
 	// Act once drain has removed the launch reservation.
 	writeDeleteFixture(t, db, `DELETE FROM launch_reservations WHERE id='launch'`)
-	result, err := repo.FinalizeDelete(ctx, admitted, false)
+	result, err := uc.FinalizeDelete(ctx, repo, admitted, false)
 
 	// Assert exact nested identities, all dependent tables empty, valid constraints, and unchanged sequences.
 	require.NoError(t, err)
@@ -153,12 +153,13 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
  UPDATE sessions SET status='running',outcome=NULL WHERE id='sf-2';`)
 	execution := store.New(db, nil)
 	repo := lifecycle.New(db, execution)
-	scope, err := execution.InspectBranch(ctx, branch.Target{
+	svc := stopService(execution)
+	scope, err := svc.InspectBranch(ctx, branch.Target{
 		Task:    "orch-1",
 		Session: "sf-2",
 	})
 	require.NoError(t, err)
-	_, dispatch, err := execution.Fence(ctx, chat.Intent{
+	_, dispatch, err := svc.Fence(ctx, chat.Intent{
 		ID:     "branch-stop",
 		Kind:   branch.Stop,
 		Target: "sf-2",
@@ -176,14 +177,14 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 	}
 
 	// Act and assert neither lifecycle mutation admits a concurrent drain or leaves a guard behind.
-	_, err = repo.AdmitArchive(ctx, selection, true)
+	_, err = uc.AdmitArchive(ctx, repo, selection, true)
 	require.ErrorIs(t, err, branch.ErrFenced)
-	_, err = repo.AdmitDelete(ctx, selection, false, true, false)
+	_, err = uc.AdmitDelete(ctx, repo, selection, false, true, false)
 	require.ErrorIs(t, err, branch.ErrFenced)
 
 	// Act after the interrupt has finished with a retained resource.
 	member := dispatch.Members[0]
-	require.NoError(t, execution.FinishMember(ctx, member, branch.Result{
+	require.NoError(t, execution.FinishStopMember(ctx, member, branch.Result{
 		ID:          member.ID,
 		Name:        member.Name,
 		Attempt:     member.Attempt,
@@ -191,8 +192,8 @@ func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
 		StoppedBy:   mo.None[string](),
 		Diagnostic:  mo.Some("interrupt failed"),
 		Retained:    true,
-	}))
-	admitted, err := repo.AdmitArchive(ctx, selection, true)
+	}, classifyDrain))
+	admitted, err := uc.AdmitArchive(ctx, repo, selection, true)
 
 	// Assert completed failure is retryable and the root can be guarded again.
 	require.NoError(t, err)

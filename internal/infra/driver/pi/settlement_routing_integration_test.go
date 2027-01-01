@@ -169,6 +169,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hi",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 		require.Eventually(t, done.Load, 15*time.Second, 10*time.Millisecond)

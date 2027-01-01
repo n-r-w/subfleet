@@ -77,6 +77,8 @@ type State struct {
 	Delivery execution.Attempt
 	// Outcome holds the terminal outcome once the latest attempt settles.
 	Outcome mo.Option[execution.Outcome]
+	// StoppedBy identifies the requester only for a stopped attempt.
+	StoppedBy mo.Option[string]
 	// Diagnostic preserves the latest failure or lifecycle detail text.
 	Diagnostic string
 	// Blocked reports that continuity is lost and the conversation cannot resume or accept sends.
@@ -149,6 +151,39 @@ func (s State) HasWork() bool {
 	return s.Status == Starting || s.InFlight() || s.Active.IsSome() || s.Compaction.IsSome()
 }
 
+// StopPreparing marks a managed launch in a Stop snapshot.
+func (s State) StopPreparing() bool { return s.Status == Starting }
+
+// HasStoppableWork excludes launches with neither input nor compaction.
+func (s State) HasStoppableWork() bool {
+	return s.HasWork() && (!s.StopPreparing() || s.Delivery == execution.Preparing || s.Compaction.IsSome())
+}
+
+// NeedsRelease includes idle handles that may still be resident.
+func (s State) NeedsRelease() bool { return s.HasWork() || s.Status == Ready }
+
+// RetainedCleared reports verified managed cleanup after restore.
+func (s State) RetainedCleared() bool { return s.Status == Failed || s.Status == Released }
+
+// Fault pins a live failure to the last observed conversation.
+type Fault struct {
+	// ID identifies the managed chat.
+	ID string
+	// Version fences the failure to its attempt and revision.
+	Version execution.Version
+	// Diagnostic explains why execution is blocked.
+	Diagnostic string
+}
+
+// Overlay preserves independent writer changes at the same version.
+func (f Fault) Overlay(state State) (State, bool) {
+	if f.ID == "" || f.ID != state.ID || f.Version != state.Version {
+		return state, false
+	}
+	state.Status, state.Blocked, state.Diagnostic = Failed, true, f.Diagnostic
+	return state, true
+}
+
 // Title bounds the first nonblank line to a generous word-aware limit without altering the message.
 func (m Message) Title() string {
 	const imageTitle = "Image"
@@ -210,8 +245,6 @@ type Receipt struct {
 	AdmissionCursor, PlacementCursor int64
 	// QueueRevision accompanies an initial pending Queue commit.
 	QueueRevision int64
-	// CommittedSteeringRevision identifies writer-side changes for execution publication.
-	CommittedSteeringRevision int64
 	// InitialTitleAttempt records the attempt ID that first persisted a fallback title in this commit.
 	// This internal commit fact is never persisted in managed_operations or exposed to clients.
 	InitialTitleAttempt int64

@@ -14,7 +14,11 @@ import (
 
 // InspectBranch reads current authoritative membership for Fleet.
 func (s *Service) InspectBranch(ctx context.Context, target branch.Target) (branch.Scope, error) {
-	return s.managed.services.Stops.InspectBranch(ctx, target)
+	snapshot, err := s.managed.services.Stops.ReadBranchSnapshot(ctx, target)
+	if err != nil {
+		return branch.Scope{}, err
+	}
+	return snapshot.review(target)
 }
 
 // Fence commits confirmed exclusions before starting cancellation.
@@ -29,7 +33,29 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 	if err := m.beforeCommand(ctx, i.Target); err != nil {
 		return chat.Receipt{}, branch.Scope{}, err
 	}
-	receipt, current, err := m.services.Stops.Fence(ctx, i, reviewed)
+	receipt, current, err := m.services.Stops.TransactStop(
+		ctx,
+		i,
+		reviewed.Target,
+		func(snapshot BranchSnapshot) (branch.Scope, branch.FencePlan, chat.State, error) {
+			current, err := snapshot.review(reviewed.Target)
+			if err != nil {
+				return current, branch.FencePlan{}, snapshot.State, err
+			}
+			// Return the current scope on guard rejection as well as a changed review.
+			if snapshot.GuardErr != nil {
+				return current, branch.FencePlan{}, snapshot.State, snapshot.GuardErr
+			}
+			if !reviewed.Covers(current) || len(current.Members) == 0 {
+				return current, branch.FencePlan{}, snapshot.State, branch.ErrChanged
+			}
+			plan := branch.PlanFence(current, snapshot.AlreadyStopping, current.Target.Session == "")
+			if plan.HoldRootQueue {
+				snapshot.State.HoldForStop()
+			}
+			return current, plan, snapshot.State, nil
+		},
+	)
 	if err == nil {
 		s.managedNotify(i.Target)
 	}
@@ -38,7 +64,20 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 
 // Outstanding identifies unfinished cancellations on daemon startup.
 func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
-	return s.managed.services.Stops.Outstanding(ctx)
+	return s.managed.services.Stops.ReconcileOutstandingStops(ctx, StopRecoveryDecision{
+		Clear: func(phase execution.Attempt, hasRuntime, hasOutcome bool, status string) bool {
+			var state chat.State
+			state.Status = status
+			return branch.CanClearStartupRetention(phase, hasRuntime, hasOutcome, state.RetainedCleared())
+		},
+		Release: branch.CanReleaseExclusions,
+	})
+}
+
+// settleStop evaluates each operation independently after a shared drain.
+func settleStop(members []branch.MemberStatus) (disposition string, settled, release bool) {
+	disposition, settled = branch.ClassifyOperation(members)
+	return disposition, settled, branch.CanReleaseExclusions(members)
 }
 
 // InterruptMember joins daemon shutdown independently of the caller or any sibling.
@@ -49,7 +88,7 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 	go func() {
 		defer s.actors.Done()
 		r, _ := s.dispatchStopMember(ctx, n, stopCommand)
-		if e := s.managed.services.Stops.FinishMember(ctx, n, r); e != nil {
+		if e := s.managed.services.Stops.FinishStopMember(ctx, n, r, settleStop); e != nil {
 			slog.ErrorContext(ctx, "persist stop disposition", "target", n.ID, "error", e)
 			return
 		}
@@ -140,7 +179,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	}
 	r.Disposition = branch.Stopped
 	var settled bool
-	receipt, _, err := m.services.Store.ChangeChat(
+	res, err := m.services.Store.ChangeChat(
 		ctx,
 		n.ID,
 		mo.None[chat.Intent](),
@@ -155,7 +194,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		r.Retained = true
 	} else {
 		s.invalidateSuggestion(n.ID, settled)
-		s.notifyInitialTitle(n.ID, receipt)
+		s.notifyInitialTitle(n.ID, res.Receipt)
 	}
 	if stopErr := joinDistinct(err, cause); stopErr != nil {
 		return stopErr
@@ -166,7 +205,11 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		}
 	}
 	if r.Disposition == branch.Stopped {
-		r.StoppedBy = mo.Some(branch.User)
+		if n.Action == "" && !n.Preparing && res.State.Outcome.OrEmpty() == execution.Stopped {
+			r.StoppedBy = res.State.StoppedBy
+		} else {
+			r.StoppedBy = mo.Some(branch.User)
+		}
 	}
 	return nil
 }
@@ -302,9 +345,11 @@ func (a *chatActor) release(ctx context.Context) {
 				return failChat(r, closeErr), nil
 			}); err == nil && a.forceClosing {
 				// Project the close fence on the settled revision, without blocking ordinary launch failures.
-				v := a.record.State
-				v.Blocked = true
-				a.manager.managed.services.Signals.PublishChatFault(v)
+				a.manager.managed.services.Signals.PublishChatFault(chat.Fault{
+					ID:         a.id,
+					Version:    a.record.State.Version,
+					Diagnostic: a.record.State.Diagnostic,
+				})
 			}
 		}
 		return
@@ -319,12 +364,10 @@ func (a *chatActor) release(ctx context.Context) {
 
 // drain runs native interruption while keeping the event stream serviced until completion.
 func (a *chatActor) drain(ctx context.Context) error {
-	limit, cancel := context.WithTimeout(ctx, releaseTimeout)
-	defer cancel()
 	result := make(chan workerResult, 1)
 	go func() {
 		var job workerResult
-		job.drained, job.err = a.handle.Interrupt(limit)
+		job.drained, job.err = interruptHandle(ctx, a.handle)
 		result <- job
 	}()
 	for {
@@ -373,6 +416,7 @@ func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string
 			c.Item.Diagnostic = v.Diagnostic
 		}
 		v.Outcome = mo.Some(execution.Stopped)
+		v.StoppedBy = mo.Some(branch.User)
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
 		c.Item.InterruptedAnswerID = interruptedAnswerID

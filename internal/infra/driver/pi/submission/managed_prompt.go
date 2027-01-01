@@ -97,7 +97,7 @@ func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.I
 	if err != nil {
 		return nativeCommand{}, err
 	}
-	return skill, t.managed.extension.Refresh(input.Context)
+	return skill, t.managed.extension.Refresh(input.CombinedGuidance())
 }
 
 // attach validates the native message's image count and preserves its attachment bytes and media types.

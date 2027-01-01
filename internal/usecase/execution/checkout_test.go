@@ -129,10 +129,10 @@ func TestQueuedDispatchAfterCheckoutLoss(t *testing.T) {
 	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			var err error
 			held, err = decide(claimed)
-			return chat.Receipt{}, false, err
+			return decidedResult(claimed, held, chat.Receipt{}), err
 		},
 	)
 
@@ -361,10 +361,10 @@ func TestManagedSteerAfterCheckoutLoss(t *testing.T) {
 	store.EXPECT().ChangeChat(ctx, a.id, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).DoAndReturn(
 		func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			var err error
 			changed, err = decide(a.record)
-			return chat.Receipt{}, false, err
+			return decidedResult(a.record, changed, chat.Receipt{}), err
 		},
 	)
 
@@ -421,12 +421,12 @@ func TestReleaseCheckoutClosesOnlyAdmittedHandle(t *testing.T) {
 		DoAndReturn(
 			func(
 				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-			) (chat.Receipt, bool, error) {
+			) (ChangeResult, error) {
 				c, err := decide(state)
 				if c.Record.State.ID != "" {
 					state = c.Record
 				}
-				return chat.Receipt{}, false, err
+				return decidedResult(state, c, chat.Receipt{}), err
 			},
 		).
 		Times(4)
@@ -561,8 +561,8 @@ func TestReleaseCheckoutClearsColdRetention(t *testing.T) {
 		SessionUsage:  mo.None[execution.SessionUsage](),
 	}, local)
 	views.EXPECT().ReadSessions(ctx, owner, local).Return([]delegation.View{view}, nil).Times(3)
-	stops.EXPECT().FinishMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),
-		gomock.Cond(func(r branch.Result) bool { return !r.Retained })).Return(nil)
+	stops.EXPECT().FinishStopMember(ctx, gomock.Cond(func(n branch.Node) bool { return n.ID == id }),
+		gomock.Cond(func(r branch.Result) bool { return !r.Retained }), gomock.Any()).Return(nil)
 
 	// Act and assert the selected retention is verified without launching or addressing any sibling.
 	require.NoError(t, svc.ReleaseCheckout(ctx, ws.CheckoutDrain{

@@ -153,16 +153,7 @@ func (s *Service) ListOutcomeRows(ctx context.Context) ([]webmonitor.OutcomeRow,
 
 // taskSessionsQuery walks only the requested task, retaining each direct session's project identity.
 func taskSessionsQuery() string {
-	return `WITH RECURSIVE task_session_tree(session_id,root_orchestrator_id,project_git_dir,project_dir) AS (
- SELECT s.id,o.id,coalesce(s.git_common_dir,''),
-        CASE WHEN coalesce(s.git_common_dir,'')<>'' THEN '' ELSE s.physical_cwd END
- FROM orchestrators o JOIN sessions s ON s.orchestrator_id=o.id
- WHERE o.id=? AND o.parent_session_id IS NULL
- UNION
- SELECT child_s.id,t.root_orchestrator_id,t.project_git_dir,t.project_dir
- FROM task_session_tree t JOIN orchestrators child_o ON child_o.parent_session_id=t.session_id
- JOIN sessions child_s ON child_s.orchestrator_id=child_o.id
- )
+	return `WITH RECURSIVE ` + taskroot.TaskSessionTreeCTE + `
  SELECT ` + webSessionBaseColumns() + webSessionLaunchColumns + viewrow.CurrentResult + `
  JOIN task_session_tree rt ON rt.session_id=s.id
  JOIN orchestrators so ON so.id=s.orchestrator_id
@@ -337,7 +328,7 @@ func taskSliceQuery(streamPhases bool) string {
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  coalesce(started_act.created_at_ms,` + diagnosticCallStart + `),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
- case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
+ CASE WHEN m.outcome='stopped' THEN i.stopped_by ELSE json_extract(x.payload_json,'$.stopped_by') end,
  m.id,coalesce(o.physical_cwd,''),coalesce(m.owner=a.task_id AND o.archived_at_ms IS NULL,0),
  coalesce(t.attempt_id,m.attempt_id,0),
  coalesce(a.call_id,m.item_id,''),coalesce(w.attempt_id,0),

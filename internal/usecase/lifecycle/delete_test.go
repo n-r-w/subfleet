@@ -53,9 +53,14 @@ func TestDeleteTask(t *testing.T) {
 		ScopeFingerprint: mo.None[string](),
 	}
 	gomock.InOrder(
-		store.EXPECT().AdmitDelete(t.Context(), selection, false, false, false).Return(admitted, nil),
+		store.EXPECT().Admit(t.Context(), AdmissionQuery{
+			Selection:    selection,
+			Filter:       FilterAll,
+			Stop:         false,
+			RequireEmpty: false,
+		}, gomock.Any()).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(nil),
-		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, false).Return(deleted, nil),
+		store.EXPECT().FinalizeDelete(gomock.Any(), admitted, gomock.Any()).Return(deleted, nil),
 		memory.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		drafts.EXPECT().PurgeTasks(context.WithoutCancel(t.Context()), deleted.TaskIDs),
 		execution.EXPECT().EvictDeleted(deleted.SessionIDs),
@@ -127,10 +132,17 @@ func TestDeleteBatchScope(t *testing.T) {
 			}
 			gomock.InOrder(
 				store.EXPECT().
-					AdmitDelete(ctx, selection, tc.archivedOnly, false, !tc.archivedOnly).
+					Admit(ctx, AdmissionQuery{
+						Selection:    selection,
+						Filter:       map[bool]Filter{true: FilterArchived, false: FilterAll}[tc.archivedOnly],
+						Stop:         false,
+						RequireEmpty: !tc.archivedOnly,
+					}, gomock.Any()).
 					Return(Admission{}, nil),
 				execution.EXPECT().ReleaseTasks(gomock.Any(), nil).Return(nil),
-				store.EXPECT().FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly).Return(deleted, nil),
+				store.EXPECT().
+					FinalizeDelete(gomock.Any(), Admission{}, gomock.Any()).
+					Return(deleted, nil),
 			)
 			if deleted.ProjectDeleted.IsSome() {
 				gomock.InOrder(
@@ -202,8 +214,18 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 	}
 	cause := errors.New("handle could not close")
 	gomock.InOrder(
-		store.EXPECT().AdmitDelete(ctx, selection, false, false, false).Return(Admission{}, conflict),
-		store.EXPECT().AdmitDelete(ctx, selection, false, true, false).Return(admitted, nil),
+		store.EXPECT().Admit(ctx, AdmissionQuery{
+			Selection:    selection,
+			Filter:       FilterAll,
+			Stop:         false,
+			RequireEmpty: false,
+		}, gomock.Any()).Return(Admission{}, conflict),
+		store.EXPECT().Admit(ctx, AdmissionQuery{
+			Selection:    selection,
+			Filter:       FilterAll,
+			Stop:         true,
+			RequireEmpty: false,
+		}, gomock.Any()).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(cause),
 		store.EXPECT().Abort(gomock.Any(), admitted).Return(nil),
 	)
@@ -232,13 +254,18 @@ func TestEmptyArchiveScopeDriftMapsToWebConflict(t *testing.T) {
 		IncludeUngrouped: false,
 	}
 	fp := mo.Some("fp-stale")
-	store.EXPECT().AdmitDelete(ctx, Selection{
-		Task:             "",
-		Project:          "",
-		RestoringIDs:     mo.None[[]string](),
-		Groups:           groups,
-		ScopeFingerprint: fp,
-	}, true, false, false).Return(Admission{}, ErrArchiveScopeChanged)
+	store.EXPECT().Admit(ctx, AdmissionQuery{
+		Selection: Selection{
+			Task:             "",
+			Project:          "",
+			RestoringIDs:     mo.None[[]string](),
+			Groups:           groups,
+			ScopeFingerprint: fp,
+		},
+		Filter:       FilterArchived,
+		Stop:         false,
+		RequireEmpty: false,
+	}, gomock.Any()).Return(Admission{}, ErrArchiveScopeChanged)
 
 	// Act by calling EmptyArchive with the stale fingerprint.
 	ids, err := svc.EmptyArchive(ctx, groups, fp)

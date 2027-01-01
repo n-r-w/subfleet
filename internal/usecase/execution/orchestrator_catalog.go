@@ -368,7 +368,7 @@ func (s *Service) RefreshChatModels(ctx context.Context, taskID string) (chat.St
 // readChatSnapshot reads the current durable ManagedRecord without mutating state.
 func (s *Service) readChatSnapshot(ctx context.Context, taskID string) (ManagedRecord, error) {
 	var snapshot ManagedRecord
-	_, _, err := s.managed.services.Store.ChangeChat(
+	_, err := s.managed.services.Store.ChangeChat(
 		ctx,
 		taskID,
 		mo.None[chat.Intent](),
@@ -484,13 +484,12 @@ func (s *Service) commitStatelessCatalog(
 	record ManagedRecord,
 	merged chat.CatalogSnapshot,
 ) (updated chat.State, committed bool, err error) {
-	_, _, err = s.managed.services.Store.ChangeChat(
+	res, err := s.managed.services.Store.ChangeChat(
 		ctx,
 		record.State.ID,
 		mo.None[chat.Intent](),
 		mo.None[string](),
 		func(cur ManagedRecord) (ManagedChange, error) {
-			updated = cur.State
 			// Discard if a live Ready transition or another epoch won while probing.
 			if cur.State.Epoch != record.State.Epoch || cur.State.Status != record.State.Status ||
 				cur.State.Stopping || cur.State.Blocked || len(merged.Models) == 0 {
@@ -511,12 +510,11 @@ func (s *Service) commitStatelessCatalog(
 				caps.Compact = false
 			}
 			c.Record.State.ApplyCapabilities(caps)
-			updated = c.Record.State
 			committed = true
 			return c, nil
 		},
 	)
-	return updated, committed, err
+	return res.State, committed, err
 }
 
 // statelessProbeTarget chooses a publication-bound key only when the chat matches the active discovery inputs.

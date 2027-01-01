@@ -55,6 +55,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "hello",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 
@@ -76,6 +77,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "overlap",
+		Frozen:    "",
 		Context:   "",
 	}, false)
 
@@ -125,6 +127,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -132,6 +135,7 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	emitUsageBoundary(t, coalescer, &st, &emitted)
@@ -234,6 +238,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
@@ -241,6 +246,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 
@@ -345,6 +351,7 @@ func TestSteerManagedWithImageHandsOverToCorrection(t *testing.T) {
 		Images:    nil,
 		AttemptID: 7,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "ctx",
 	}, false))
 	action := chat.Action{
@@ -430,6 +437,7 @@ func TestManagedOriginalAnswerContinuesAfterTargetClosure(t *testing.T) {
 		Images:    nil,
 		AttemptID: 9,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	st.Coalescer.Handle(jsontext.Value(
@@ -512,6 +520,7 @@ func TestSteerManagedRefusals(t *testing.T) {
 		Images:    nil,
 		AttemptID: 5,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	var ref executionuc.RefusalError
@@ -529,6 +538,7 @@ func TestSteerManagedRefusals(t *testing.T) {
 		Images:    nil,
 		AttemptID: 5,
 		Text:      "turn1",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	wrong := action

@@ -297,7 +297,9 @@ func TestManagedOpenLaunchOverrideAndFallback(t *testing.T) {
 			Env:       nil,
 			Settings:  []byte(`{}`),
 		}
-		prepared, err := svc.PrepareManaged(t.Context(), testManagedSettings(backend, "gpt-static", "low"), dir)
+		settings := testManagedSettings(backend, "gpt-static", "low")
+		settings.Choice.Instructions = "role"
+		prepared, err := svc.PrepareManaged(t.Context(), settings, dir)
 		require.NoError(t, err)
 
 		// Act by opening with LaunchOverride and submitting a turn.
@@ -314,6 +316,7 @@ func TestManagedOpenLaunchOverrideAndFallback(t *testing.T) {
 			Text:      "hello",
 			Images:    nil,
 			Trailing:  nil,
+			Frozen:    settings.Choice.Instructions,
 			Context:   "guidance",
 		}, false))
 
@@ -333,6 +336,9 @@ func TestManagedOpenLaunchOverrideAndFallback(t *testing.T) {
 
 		turnStarts := requestsByMethod(requests, framing.TurnStart)
 		require.Len(t, turnStarts, 1)
+		require.Equal(t, "role", threadStarts[0]["developerInstructions"])
+		additional := turnStarts[0]["additionalContext"].(map[string]any)
+		require.Equal(t, "guidance", additional["subfleet"].(map[string]any)["value"])
 		require.Equal(t, "gpt-5.4-mini", turnStarts[0]["model"])
 		require.Equal(t, "medium", turnStarts[0]["effort"])
 	})
@@ -374,6 +380,7 @@ func TestManagedOpenLaunchOverrideAndFallback(t *testing.T) {
 			Text:      "hello",
 			Images:    nil,
 			Trailing:  nil,
+			Frozen:    "",
 			Context:   "guidance",
 		}, false))
 
@@ -552,6 +559,7 @@ func TestManagedHandleRefreshCapabilities(t *testing.T) {
 		Text:      "hold-turn",
 		Images:    nil,
 		Trailing:  nil,
+		Frozen:    "",
 		Context:   "guidance",
 	}, false))
 	activeErr := refresher.RefreshCapabilities(t.Context())

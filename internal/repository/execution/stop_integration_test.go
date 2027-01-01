@@ -4,6 +4,7 @@ package execution_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -29,6 +30,128 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
+// stopService exercises interactive decisions against the real admission writer.
+func stopService(repo *store.Service) *uc.Service {
+	svc := uc.New(repo, nil, nil, nil, nil, nil, nil)
+	var services uc.ManagedServices
+	services.Stops = repo
+	svc.ConfigureManaged(services)
+	return svc
+}
+
+// classifyDrain supplies domain policy for directly injected repository drain outcomes.
+func classifyDrain(members []branch.MemberStatus) (string, bool, bool) {
+	disposition, settled := branch.ClassifyOperation(members)
+	return disposition, settled, branch.CanReleaseExclusions(members)
+}
+
+// TestStopRevalidation exercises review conflicts, overlapping drains and managed restore.
+func TestStopRevalidation(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle root with no work.
+	ctx := t.Context()
+	db, _ := openStores(t)
+	repo := store.New(db, nil)
+	svc := stopService(repo)
+	run := func(query string) {
+		t.Helper()
+		require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, query)
+			return err
+		}))
+	}
+	run(`UPDATE orchestrators SET physical_cwd='/project',managed_epoch=1 WHERE id='orch-1';
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'released');`)
+	target := branch.Target{
+		Task:    "orch-1",
+		Session: "",
+	}
+	intent := chat.Intent{
+		ID:     "root",
+		Kind:   branch.Stop,
+		Target: target.Task,
+		Digest: "review",
+	}
+	preview, err := svc.InspectBranch(ctx, target)
+	require.NoError(t, err)
+	// Act and assert neither empty nor expanded scopes are admitted.
+	_, _, err = svc.Fence(ctx, intent, preview)
+	require.ErrorIs(t, err, branch.ErrChanged)
+	child := reserveSession(t, repo)
+	_, current, err := svc.Fence(ctx, intent, preview)
+	require.ErrorIs(t, err, branch.ErrChanged)
+	require.Len(t, current.Members, 1)
+	require.Equal(t, child.ID, current.Members[0].ID)
+	// Arrange a different reviewed generation on the same session.
+	stale := current
+	stale.Members = []branch.Node{current.Members[0]}
+	stale.Members[0].Attempt--
+	// Act and assert conflict returns authoritative membership and a guard blocks even fresh confirmation.
+	_, conflict, err := svc.Fence(ctx, intent, stale)
+	require.ErrorIs(t, err, branch.ErrChanged)
+	require.Equal(t, current, conflict)
+	run("INSERT INTO task_lifecycle_guards(id) VALUES('orch-1')")
+	_, guarded, err := svc.Fence(ctx, intent, current)
+	require.ErrorIs(t, err, branch.ErrFenced)
+	require.Equal(t, current, guarded)
+	run("DELETE FROM task_lifecycle_guards")
+	// Arrange a child-only drain and a working root.
+	run(`UPDATE managed_conversations SET status='working',attempt_id=1;
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES('orch-1',1,'acknowledged');`)
+	childScope, err := svc.InspectBranch(ctx, branch.Target{
+		Task:    target.Task,
+		Session: child.ID,
+	})
+	require.NoError(t, err)
+	_, dispatch, err := svc.Fence(ctx, chat.Intent{
+		ID:     "child",
+		Kind:   branch.Stop,
+		Target: child.ID,
+		Digest: "child",
+	}, childScope)
+	require.NoError(t, err)
+	require.Len(t, dispatch.Members, 1)
+	preview, err = svc.InspectBranch(ctx, target)
+	require.NoError(t, err)
+	// Act and assert the receipt tracks both members but only the new root needs interruption.
+	receipt, root, err := svc.Fence(ctx, intent, preview)
+	require.NoError(t, err)
+	require.Len(t, receipt.Members, 2)
+	require.Len(t, root.Members, 1)
+	require.Equal(t, target.Task, root.Members[0].ID)
+	replay, again, err := svc.Fence(ctx, intent, preview)
+	require.NoError(t, err)
+	require.Equal(t, intent.ID, replay.OperationID)
+	require.Empty(t, again.Members)
+	intent.Digest = "changed"
+	_, _, err = svc.Fence(ctx, intent, preview)
+	require.ErrorIs(t, err, chat.ErrConflict)
+	// Act and assert only the nested exclusion is released after the shared drain.
+	var result branch.Result
+	result.Disposition = branch.Stopped
+	require.NoError(t, repo.FinishStopMember(ctx, dispatch.Members[0], result, classifyDrain))
+	remaining, err := svc.InspectBranch(ctx, childScope.Target)
+	require.NoError(t, err)
+	require.Equal(t, []string{"root"}, remaining.Operations)
+	// Act and assert restore cannot release a retained root until its generation is cleaned up.
+	result.Disposition, result.Retained = branch.Failed, true
+	require.NoError(t, repo.FinishStopMember(ctx, root.Members[0], result, classifyDrain))
+	_, err = svc.Outstanding(ctx)
+	require.NoError(t, err)
+	require.ErrorIs(t, repo.Fenced(ctx, target.Task), branch.ErrFenced)
+	// A newer generation cannot prove cleanup of the fenced handle.
+	run("UPDATE managed_conversations SET status='released'; UPDATE orchestrators SET managed_epoch=2")
+	_, err = svc.Outstanding(ctx)
+	require.NoError(t, err)
+	require.ErrorIs(t, repo.Fenced(ctx, target.Task), branch.ErrFenced)
+	run("UPDATE orchestrators SET managed_epoch=1")
+	pending, err := svc.Outstanding(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	require.NoError(t, repo.Fenced(ctx, target.Task))
+}
+
 // TestRetainedStop separates failed progress from admission, explicit retry and startup cleanup.
 func TestRetainedStop(t *testing.T) {
 	t.Parallel()
@@ -36,6 +159,7 @@ func TestRetainedStop(t *testing.T) {
 	ctx := t.Context()
 	db, writer := openStores(t)
 	repo, reads := store.New(db, nil), inspection.New(db.Reader)
+	svc := stopService(repo)
 	_, err := writer.ExecContext(
 		ctx,
 		`UPDATE orchestrators SET physical_cwd='/project',managed_epoch=1 WHERE id='orch-1';
@@ -49,7 +173,7 @@ func TestRetainedStop(t *testing.T) {
 	}
 	preview := func() branch.Scope {
 		t.Helper()
-		scope, e := repo.InspectBranch(ctx, target)
+		scope, e := svc.InspectBranch(ctx, target)
 		require.NoError(t, e)
 		return scope
 	}
@@ -62,7 +186,7 @@ func TestRetainedStop(t *testing.T) {
 			Target: target.Task,
 			Digest: mode,
 		}
-		_, admitted, e := repo.Fence(ctx, intent, preview())
+		_, admitted, e := svc.Fence(ctx, intent, preview())
 		require.NoError(t, e)
 		require.Len(t, admitted.Members, 1)
 		require.True(t, preview().Stopping)
@@ -87,11 +211,11 @@ func TestRetainedStop(t *testing.T) {
 		require.NoError(t, e)
 		var failure branch.Result
 		failure.Disposition, failure.Diagnostic, failure.Retained = branch.Failed, mo.Some("cleanup failed"), true
-		require.NoError(t, repo.FinishMember(ctx, member, failure))
+		require.NoError(t, repo.FinishStopMember(ctx, member, failure, classifyDrain))
 
 		// Act at startup while the resource is still present.
 		if mode != "unverified" {
-			pending, startupErr := repo.Outstanding(ctx)
+			pending, startupErr := svc.Outstanding(ctx)
 			require.NoError(t, startupErr)
 			require.Empty(t, pending)
 		}
@@ -110,7 +234,7 @@ func TestRetainedStop(t *testing.T) {
 		// Act with either a fresh Stop or verified cleanup before Fleet startup.
 		if mode == "retry" {
 			intent.ID = "explicit"
-			_, retry, retryErr := repo.Fence(ctx, intent, current)
+			_, retry, retryErr := svc.Fence(ctx, intent, current)
 			require.NoError(t, retryErr)
 			require.Equal(t, current.Members, retry.Members)
 			require.True(t, preview().Stopping)
@@ -121,12 +245,12 @@ func TestRetainedStop(t *testing.T) {
 		if mode == "retry" {
 			var result branch.Result
 			result.Disposition, result.StoppedBy = branch.Stopped, mo.Some(branch.User)
-			require.NoError(t, repo.FinishMember(ctx, member, result))
+			require.NoError(t, repo.FinishStopMember(ctx, member, result, classifyDrain))
 			_, retried, readErr := reads.ReadReceipt(ctx, intent.ID)
 			require.NoError(t, readErr)
 			require.Equal(t, branch.Completed, retried.Disposition)
 		} else {
-			pending, startupErr := repo.Outstanding(ctx)
+			pending, startupErr := svc.Outstanding(ctx)
 			require.NoError(t, startupErr)
 			require.Empty(t, pending)
 		}
@@ -184,7 +308,8 @@ func checkInterruptedCandidate(
 		Task:    "orch-1",
 		Session: view.ID,
 	}
-	scope, err := repo.InspectBranch(ctx, target)
+	svcStop := stopService(repo)
+	scope, err := svcStop.InspectBranch(ctx, target)
 	require.NoError(t, err)
 	intent := chat.Intent{
 		ID:     view.ID,
@@ -192,7 +317,7 @@ func checkInterruptedCandidate(
 		Target: view.ID,
 		Digest: "reviewed",
 	}
-	_, admitted, err := repo.Fence(ctx, intent, scope)
+	_, admitted, err := svcStop.Fence(ctx, intent, scope)
 	require.NoError(t, err)
 	require.Len(t, admitted.Members, 1)
 

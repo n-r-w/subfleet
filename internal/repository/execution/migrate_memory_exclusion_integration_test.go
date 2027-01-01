@@ -105,7 +105,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 
 	// Act by launching a managed chat in that project and replaying backfill.
 	launch := store.New(db, nil)
-	receipt, _, promoted, err := launch.ReserveChat(ctx,
+	receipt, err := launch.ReserveChat(ctx,
 		chat.Intent{
 			ID:     "memory-migration-launch",
 			Kind:   chat.Create,
@@ -126,7 +126,7 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 			WorktreeID: mo.None[string](),
 		}, "memory-migration-verifier")
 	require.NoError(t, err)
-	require.True(t, promoted)
+	require.True(t, receipt.Registered)
 	require.NoError(t, projects.BackfillProjects(ctx, []wsuc.BackfillProject{{Project: project, ResolvedMain: false}}))
 	// Assert registry and checkout readbacks preserve the name and policy after both writes.
 	saved, err = projects.GetProject(ctx, project.Key)
@@ -141,7 +141,11 @@ func TestMigration28MemoryExclusion(t *testing.T) {
 
 	// Act by looking up lifecycle metadata after archiving the launched chat.
 	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
-		_, updateErr := tx.ExecContext(ctx, `UPDATE orchestrators SET archived_at_ms=2 WHERE id=?`, receipt.TaskID)
+		_, updateErr := tx.ExecContext(
+			ctx,
+			`UPDATE orchestrators SET archived_at_ms=2 WHERE id=?`,
+			receipt.Receipt.TaskID,
+		)
 		return updateErr
 	}))
 	lifecycleService := lifeuc.New(lifecycle.New(db, nil), nil, nil, nil, nil, nil, nil)

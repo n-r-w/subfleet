@@ -342,7 +342,7 @@ func TestManagedSessionUsageRoundTrip(t *testing.T) {
 	runs := runstore.New(db)
 	repo := store.New(db, runs)
 	queries := inspection.New(db.Reader)
-	receipt, _, _, err := repo.ReserveChat(t.Context(), chat.Intent{
+	receipt, err := repo.ReserveChat(t.Context(), chat.Intent{
 		ID:     "op-create-usage",
 		Kind:   chat.Create,
 		Target: "",
@@ -378,7 +378,7 @@ func TestManagedSessionUsageRoundTrip(t *testing.T) {
 		var state chat.State
 		readErr := queries.WithReadSnapshot(t.Context(), func(snap webmonitor.SessionReadSnapshot) error {
 			record, found, taskErr := snap.ReadTask(t.Context(), webmonitor.TaskRead{
-				ID:     receipt.TaskID,
+				ID:     receipt.Receipt.TaskID,
 				Faults: nil,
 			})
 			require.True(t, found)
@@ -391,9 +391,9 @@ func TestManagedSessionUsageRoundTrip(t *testing.T) {
 	readExecChat := func() chat.State {
 		t.Helper()
 		var state chat.State
-		_, _, readErr := repo.ChangeChat(
+		_, readErr := repo.ChangeChat(
 			t.Context(),
-			receipt.TaskID,
+			receipt.Receipt.TaskID,
 			mo.None[chat.Intent](),
 			mo.None[string](),
 			func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
@@ -429,9 +429,9 @@ func TestManagedSessionUsageRoundTrip(t *testing.T) {
 			Cost:              mo.None[execution.SessionCost](),
 		}),
 	} {
-		_, _, changeErr := repo.ChangeChat(
+		_, changeErr := repo.ChangeChat(
 			t.Context(),
-			receipt.TaskID,
+			receipt.Receipt.TaskID,
 			mo.None[chat.Intent](),
 			mo.None[string](),
 			func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {

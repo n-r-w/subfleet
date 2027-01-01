@@ -64,6 +64,12 @@ type Node struct {
 	Active, Preparing bool
 }
 
+// OperationStatus describes an operation excluding the selected target.
+type OperationStatus struct {
+	// ID and Disposition identify the operation and its current progress.
+	ID, Disposition string
+}
+
 // Scope separates the interruption set from all identities excluded from admission.
 type Scope struct {
 	// Target is the root or child node whose subtree is being stopped.
@@ -76,6 +82,16 @@ type Scope struct {
 	Excluded, Operations []string
 	// Stopping reports whether a stop fence is already active on this scope.
 	Stopping bool
+}
+
+// ApplyOperations attaches exclusions, including those retained after failure.
+func (s *Scope) ApplyOperations(ops []OperationStatus) {
+	s.Operations = nil
+	s.Stopping = false
+	for _, op := range ops {
+		s.Operations = append(s.Operations, op.ID)
+		s.Stopping = s.Stopping || op.Disposition == Stopping
+	}
 }
 
 // Review follows the actual parent chain even across idle sessions.

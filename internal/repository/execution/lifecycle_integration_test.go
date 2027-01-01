@@ -69,6 +69,48 @@ func verifyArchivedReaders(
 	require.True(t, boundary.IsSome())
 }
 
+// TestManagedArchiveAdmission distinguishes an idle resident from an empty launch.
+func TestManagedArchiveAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle managed project.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	execution := store.New(db, nil)
+	repo := lifecycle.New(db, execution)
+	_, err := writer.ExecContext(ctx, `UPDATE orchestrators SET physical_cwd='/main',managed_epoch=1 WHERE id='orch-1';
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'ready');`)
+	require.NoError(t, err)
+	var selection uc.Selection
+	selection.Project = projectid.Key("", "/main")
+	// Act and assert idle teardown inspects residency without a Stop.
+	admission, err := uc.AdmitArchive(ctx, repo, selection, false)
+	require.NoError(t, err)
+	require.Len(t, admission.Members, 1)
+	require.False(t, admission.Members[0].Active)
+	require.NoError(t, execution.Fenced(ctx, "orch-1"))
+	require.NoError(t, repo.Abort(ctx, admission))
+	// Arrange a launch with no pending message or compaction.
+	_, err = writer.ExecContext(ctx, "UPDATE managed_conversations SET status='starting'")
+	require.NoError(t, err)
+	preview, err := stopService(execution).InspectBranch(ctx, branch.Target{
+		Task:    "orch-1",
+		Session: "",
+	})
+	require.NoError(t, err)
+	require.Empty(t, preview.Members)
+	// Act and assert confirmation rolls back the guard and a confirmed retry fences the launch.
+	_, err = uc.AdmitArchive(ctx, repo, selection, false)
+	var active uc.ActiveWorkError
+	require.ErrorAs(t, err, &active)
+	require.Equal(t, 1, active.RunningChats)
+	admission, err = uc.AdmitArchive(ctx, repo, selection, true)
+	require.NoError(t, err)
+	require.Len(t, admission.Members, 1)
+	require.True(t, admission.Members[0].Preparing)
+	require.ErrorIs(t, execution.Fenced(ctx, "orch-1"), branch.ErrFenced)
+}
+
 // TestProjectArchiveBatch verifies authoritative project membership, guard conflicts, and exact Undo.
 func TestProjectArchiveBatch(t *testing.T) {
 	t.Parallel()
@@ -105,7 +147,7 @@ func TestProjectArchiveBatch(t *testing.T) {
 	page, err := monitor.ListTasks(ctx, query)
 	require.NoError(t, err)
 	key := page.Tasks[0].Project.Key
-	summary, err := repo.ProjectSummary(ctx, key)
+	summary, err := uc.ReadSummary(ctx, repo, key)
 	require.NoError(t, err)
 	selected := uc.Selection{
 		Task:             "",
@@ -114,7 +156,7 @@ func TestProjectArchiveBatch(t *testing.T) {
 		Groups:           projectgroup.Filter{},
 		ScopeFingerprint: mo.None[string](),
 	}
-	admitted, err := repo.AdmitArchive(ctx, selected, false)
+	admitted, err := uc.AdmitArchive(ctx, repo, selected, false)
 	require.NoError(t, err)
 	// Assert counts ignore pagination and only active batch members were admitted.
 	require.EqualValues(t, 1, page.ArchivedCount)
@@ -126,7 +168,7 @@ func TestProjectArchiveBatch(t *testing.T) {
 	// Act by racing a restore with the admitted batch and then committing the batch.
 	_, err = repo.Restore(ctx, selected)
 	require.ErrorIs(t, err, branch.ErrFenced)
-	changed, err := repo.FinalizeArchive(ctx, admitted)
+	changed, err := uc.FinalizeArchive(ctx, repo, admitted)
 	// Assert the competing restore rolled back without touching a different archived member.
 	require.NoError(t, err)
 	require.Equal(t, admitted.IDs, changed)
@@ -139,7 +181,7 @@ func TestProjectArchiveBatch(t *testing.T) {
 	// Act by undoing precisely this archive.
 	selected.RestoringIDs = mo.Some(changed)
 	undone, err := repo.Restore(ctx, selected)
-	summary, readErr := repo.ProjectSummary(ctx, key)
+	summary, readErr := uc.ReadSummary(ctx, repo, key)
 	// Assert the older archived member stays archived.
 	require.NoError(t, err)
 	require.NoError(t, readErr)
@@ -182,12 +224,12 @@ func BenchmarkFinalizeProjectArchive(b *testing.B) {
 			}
 			for b.Loop() {
 				b.StopTimer()
-				admitted, err := repo.AdmitArchive(ctx, selection, false)
+				admitted, err := uc.AdmitArchive(ctx, repo, selection, false)
 				require.NoError(b, err)
 
 				// Act by finalizing the admitted project under the writer lock.
 				b.StartTimer()
-				changed, err := repo.FinalizeArchive(ctx, admitted)
+				changed, err := uc.FinalizeArchive(ctx, repo, admitted)
 				b.StopTimer()
 
 				// Assert the whole batch changed, then restore it for the next measurement.

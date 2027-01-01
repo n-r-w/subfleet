@@ -155,6 +155,7 @@ done
 			Images:    nil,
 			AttemptID: 1,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 
@@ -386,6 +387,7 @@ done
 			Images:    nil,
 			AttemptID: 3,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false))
 

@@ -60,9 +60,7 @@ func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResu
 			closeErr:  nil,
 		}
 		if interrupt && handle != nil {
-			drainCtx, stop := context.WithTimeout(ctx, releaseTimeout)
-			result.drained, result.err = handle.Interrupt(drainCtx)
-			stop()
+			result.drained, result.err = interruptHandle(ctx, handle)
 		}
 		if cancel != nil {
 			cancel()
@@ -90,7 +88,7 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 	// Loss anywhere in the retiring generation's observations is known before replay can settle a turn.
 	request.consumeOnCommit = request.canConsumeDelivery(a.stoppedBy, storageFault) &&
 		result.err == nil && result.closeErr == nil && !slices.ContainsFunc(observations, func(ev DriverEvent) bool {
-		return ev.HandleEpoch == current && isHandleLoss(ev)
+		return ev.HandleEpoch == current && ev.isHandleLoss()
 	})
 	var drainErr error
 	if storageFault == nil {
@@ -157,7 +155,7 @@ func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEve
 	for i := range events {
 		ev := &events[i]
 		if ev.HandleEpoch != epoch || !a.isStopObservation(*ev) ||
-			(isHandleLoss(*ev) && sameLoss(a.release.loss, ev.Cause)) {
+			(ev.isHandleLoss() && sameLoss(a.release.loss, ev.Cause)) {
 			continue
 		}
 		if err := a.applyCurrent(ctx, *ev); err != nil {
@@ -167,9 +165,11 @@ func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEve
 	return nil
 }
 
-// isHandleLoss reports whether the event carries a lost runtime or observation stream.
-func isHandleLoss(ev DriverEvent) bool {
-	return ev.Kind == ProcessExit || ev.Kind == ObservationLost
+// interruptHandle bounds native cancellation without owning actor retirement.
+func interruptHandle(ctx context.Context, handle AgentHandle) ([]DriverEvent, error) {
+	limit, cancel := context.WithTimeout(ctx, releaseTimeout)
+	defer cancel()
+	return handle.Interrupt(limit)
 }
 
 // sameLoss checks whether the actor and worker observed the same underlying fault.

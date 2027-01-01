@@ -75,6 +75,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			Images:    nil,
 			AttemptID: 1,
 			Text:      "hello",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -97,6 +98,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			Images:    nil,
 			AttemptID: 1,
 			Text:      "blocked",
+			Frozen:    "",
 			Context:   "",
 		}, false)
 
@@ -171,19 +173,13 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			// Arrange a resumed transport with a valid persisted Pi session header and peer handlers.
-			dir := t.TempDir()
-			sessionFile := filepath.Join(dir, "native-1.jsonl")
-			header := fmt.Sprintf(
-				`{"type":"session","id":"native-1","cwd":%q,"timestamp":"2026-01-01T00:00:00.000Z"}`+"\n",
-				dir,
-			)
-			require.NoError(t, os.WriteFile(sessionFile, []byte(header), 0o600))
+			req, sessionFile := savedResumeSession(t)
 			transport, events, cmds := newPipeTransport(t, true, func(cmd framing.Command) string {
 				switch cmd.Type {
 				case framing.CommandGetState:
 					return fmt.Sprintf(
 						`{"type":"response","command":"get_state","id":%q,"success":true,`+
-							`"data":{"sessionId":"native-1","sessionFile":%q,"messageCount":2,`+
+							`"data":{"sessionId":"native-1","sessionFile":%q,"messageCount":2,"isCompacting":false,`+
 							`"model":{"provider":"p","id":"m","contextWindow":128000}}}`,
 						cmd.ID,
 						sessionFile,
@@ -205,19 +201,10 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			})
 
 			// Act by confirming resume before starting the prompt barrier consumer.
-			require.NoError(t, ConfirmResume(t.Context(), transport, uc.LaunchRequest{
-				ID:          "sf-1",
-				Agent:       "worker",
-				Depth:       1,
-				Epoch:       3,
-				AttemptID:   2,
-				BackendID:   "native-1",
-				PhysicalCWD: dir,
-
-				SessionUsage: mo.None[execution.SessionUsage](),
-			}))
+			err := ConfirmResume(t.Context(), transport, req)
 
 			// Assert window capacity is cached and both context and cumulative snapshots were published.
+			require.NoError(t, err)
 			require.EqualValues(t, 128000, transport.window.Load())
 			require.Len(t, events, 2)
 			ctxEv := <-events
@@ -246,11 +233,14 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 2,
 				Text:      "resume turn",
+				Frozen:    "",
 				Context:   "",
 			}, false))
 
 			// Assert get_session_stats ran once during ConfirmResume and was not duplicated on SubmitPrompt.
-			require.Equal(t, []string{framing.CommandGetState, "get_session_stats", framing.CommandPrompt}, cmds())
+			require.Equal(t, []string{
+				framing.CommandGetState, "get_session_stats", framing.CommandPrompt,
+			}, cmds())
 		},
 	)
 
@@ -351,6 +341,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 3,
 				Text:      "recover turn",
+				Frozen:    "",
 				Context:   "",
 			}, true))
 			require.NoError(t, SubmitPrompt(t.Context(), transport, uc.Input{
@@ -358,6 +349,7 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 				Images:    nil,
 				AttemptID: 4,
 				Text:      "steady turn",
+				Frozen:    "",
 				Context:   "",
 			}, true))
 			require.NoError(t, stream.ObserveRecord(t.Context(), transport, pricedMsg))
@@ -376,6 +368,50 @@ func TestDelegatedPiRefreshSubmitAndResumeUsage(t *testing.T) {
 			require.InDelta(t, 0.82, secondUsage.Cost.MustGet().Amount, 1e-9)
 		},
 	)
+}
+
+// savedResumeSession creates a persisted Pi session matching the delegated launch.
+func savedResumeSession(t *testing.T) (uc.LaunchRequest, string) {
+	t.Helper()
+	dir := t.TempDir()
+	sessionFile := filepath.Join(dir, "native-1.jsonl")
+	header := fmt.Sprintf(
+		`{"type":"session","id":"native-1","cwd":%q,"timestamp":"2026-01-01T00:00:00.000Z"}`+"\n",
+		dir,
+	)
+	require.NoError(t, os.WriteFile(sessionFile, []byte(header), 0o600))
+	req := uc.LaunchRequest{
+		ID:          "sf-1",
+		Agent:       "worker",
+		Depth:       1,
+		Epoch:       3,
+		AttemptID:   2,
+		BackendID:   "native-1",
+		PhysicalCWD: dir,
+
+		SessionUsage: mo.None[execution.SessionUsage](),
+	}
+
+	return req, sessionFile
+}
+
+// TestCompactingResume refuses a busy session before requesting usage or sending a prompt.
+func TestCompactingResume(t *testing.T) {
+	t.Parallel()
+	// Arrange an otherwise resumable session undergoing compaction.
+	req, file := savedResumeSession(t)
+	transport, _, cmds := newPipeTransport(t, true, func(cmd framing.Command) string {
+		return fmt.Sprintf(
+			`{"type":"response","command":%q,"id":%q,"success":true,`+
+				`"data":{"sessionId":"native-1","sessionFile":%q,"messageCount":2,"isCompacting":true}}`,
+			cmd.Type, cmd.ID, file,
+		)
+	})
+	// Act on the cold resume.
+	err := ConfirmResume(t.Context(), transport, req)
+	// Assert the state check alone rejects the launch.
+	require.Error(t, err)
+	require.Equal(t, []string{framing.CommandGetState}, cmds())
 }
 
 // newPipeTransport wires an os.Pipe peer goroutine to Transport and Stream.Consume for RPC tests.

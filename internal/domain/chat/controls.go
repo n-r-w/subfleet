@@ -653,6 +653,12 @@ func (s *State) canClaim(resume bool) bool {
 	return !s.Controls.Paused
 }
 
+// HoldForStop pauses the root queue and invalidates outstanding steering requests.
+func (s *State) HoldForStop() {
+	s.Hold(nil)
+	s.Controls.SteeringRevision++
+}
+
 // Hold pauses Queue recovery and restores only definitely unsubmitted work.
 func (s *State) Hold(unsent []Message) []Message {
 	returned := slices.Clone(unsent)

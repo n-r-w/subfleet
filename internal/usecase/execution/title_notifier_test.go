@@ -40,9 +40,6 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 	actor.record = current
 	actor.openBlocks = map[string]struct{}{}
 
-	suggestions := NewMockSuggestionInvalidator(ctrl)
-	svc.ConfigureSuggestions(suggestions)
-	suggestions.EXPECT().Invalidate("chat-1")
 	var winningReceipt chat.Receipt
 	winningReceipt.InitialTitleAttempt = 2
 
@@ -51,33 +48,32 @@ func TestPublishCommitTriggersInitialTitle(t *testing.T) {
 		ChangeChat(t.Context(), "chat-1", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
-			_, err := decide(current)
+		) (ChangeResult, error) {
+			c, err := decide(current)
 			require.NoError(t, err)
-			return winningReceipt, false, nil
+			return decidedResult(current, c, winningReceipt), nil
 		})
 	store.EXPECT().
 		ChangeChat(t.Context(), "chat-1", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
-			_, err := decide(current)
+		) (ChangeResult, error) {
+			c, err := decide(current)
 			require.NoError(t, err)
-			return chat.Receipt{}, false, nil
+			return decidedResult(current, c, chat.Receipt{}), nil
 		})
 
-	// Act by applying one commit with InitialTitleAttempt=2 and one with InitialTitleAttempt=0.
-	firstErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
-		c := change(r)
-		c.FinishInput = chat.Done
-		return c, nil
-	})
-	secondErr := actor.apply(t.Context(), func(r ManagedRecord) (ManagedChange, error) {
+	// Act and assert the winning commit triggers the expected title attempt.
+	apply := func(r ManagedRecord) (ManagedChange, error) {
 		return change(r), nil
-	})
+	}
+	require.NoError(t, actor.apply(t.Context(), apply))
 
-	// Assert both commits succeed and TriggerInitialTitle fired only for the winning attempt.
-	require.NoError(t, firstErr)
+	// Act again without a winning attempt.
+	current = actor.record
+	secondErr := actor.apply(t.Context(), apply)
+
+	// Assert the second commit succeeds without another notification.
 	require.NoError(t, secondErr)
 }
 
@@ -105,13 +101,14 @@ func TestActorlessStopTriggersInitialTitle(t *testing.T) {
 		ChangeChat(t.Context(), "chat-stop", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			var record ManagedRecord
+			record.State.ID = "chat-stop"
 			record.State.Status = chat.Working
 			record.State.Version.AttemptID = 1
 			record.State.Epoch = 1
-			_, err := decide(record)
-			return winningReceipt, false, err
+			c, err := decide(record)
+			return decidedResult(record, c, winningReceipt), err
 		})
 
 	// Act by running stopManaged for an actorless chat node.
@@ -124,6 +121,7 @@ func TestActorlessStopTriggersInitialTitle(t *testing.T) {
 
 	// Assert stop succeeds and TriggerInitialTitle fired once.
 	require.NoError(t, err)
+	require.Equal(t, mo.Some(branch.User), res.StoppedBy)
 }
 
 // TestCommandChatRenameCancelsTitleOnlyOnNewCommit checks Rename cancellation ignores replays, errors, and sends.
@@ -164,17 +162,33 @@ func TestCommandChatRenameCancelsTitleOnlyOnNewCommit(t *testing.T) {
 	gomock.InOrder(
 		store.EXPECT().
 			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-			Return(renameReceipt, false, nil),
+			Return(ChangeResult{
+				State:    chat.State{},
+				Receipt:  renameReceipt,
+				Replayed: false,
+			}, nil),
 		notifier.EXPECT().CancelTask("chat-rename").Times(1),
 		store.EXPECT().
 			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-			Return(renameReceipt, true, nil),
+			Return(ChangeResult{
+				State:    chat.State{},
+				Receipt:  renameReceipt,
+				Replayed: true,
+			}, nil),
 		store.EXPECT().
 			ChangeChat(t.Context(), "chat-rename", mo.Some(renameIntent), mo.None[string](), gomock.Any()).
-			Return(chat.Receipt{}, false, errors.New("db failure")),
+			Return(ChangeResult{
+				State:    chat.State{},
+				Receipt:  chat.Receipt{},
+				Replayed: false,
+			}, errors.New("db failure")),
 		store.EXPECT().
 			ChangeChat(t.Context(), "chat-rename", mo.Some(sendIntent), mo.None[string](), gomock.Any()).
-			Return(sendReceipt, false, nil),
+			Return(ChangeResult{
+				State:    chat.State{},
+				Receipt:  sendReceipt,
+				Replayed: false,
+			}, nil),
 	)
 
 	// Act with a new Rename, a replayed Rename, a failing Rename, and a Send command.

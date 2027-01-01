@@ -15,12 +15,30 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
+// StopFenceDecision returns the reviewed scope, durable plan and updated root.
+type StopFenceDecision func(BranchSnapshot) (branch.Scope, branch.FencePlan, chat.State, error)
+
+// StopSettlementDecision returns the terminal disposition when settled and whether to release exclusions.
+type StopSettlementDecision func([]branch.MemberStatus) (disposition string, settled, release bool)
+
+// StopRecoveryDecision checks restored generations and their operations independently.
+type StopRecoveryDecision struct {
+	// Clear verifies a retained member using current session or managed state.
+	Clear func(phase execution.Attempt, hasRuntime, hasOutcome bool, managedStatus string) bool
+	// Release verifies all members after retention updates.
+	Release func([]branch.MemberStatus) bool
+}
+
 // StopRepository keeps membership, exclusions and pending launches in the admission writer.
 type StopRepository interface {
-	InspectBranch(context.Context, branch.Target) (branch.Scope, error)
-	Fence(context.Context, chat.Intent, branch.Scope) (chat.Receipt, branch.Scope, error)
-	Outstanding(context.Context) ([]branch.Node, error)
-	FinishMember(context.Context, branch.Node, branch.Result) error
+	// ReadBranchSnapshot pins the lineage and exclusions in one read.
+	ReadBranchSnapshot(context.Context, branch.Target) (BranchSnapshot, error)
+	// TransactStop revalidates and stores a new intent in one writer decision.
+	TransactStop(context.Context, chat.Intent, branch.Target, StopFenceDecision) (chat.Receipt, branch.Scope, error)
+	// ReconcileOutstandingStops verifies cleanup before resuming unfinished drains.
+	ReconcileOutstandingStops(context.Context, StopRecoveryDecision) ([]branch.Node, error)
+	// FinishStopMember publishes one drain to all overlapping operations.
+	FinishStopMember(context.Context, branch.Node, branch.Result, StopSettlementDecision) error
 	ReserveLaunch(context.Context, string, string, string, string) error
 	ForgetLaunch(context.Context, string) error
 	Fenced(context.Context, string) error

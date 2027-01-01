@@ -1,0 +1,31 @@
+// A cold send must not write a prompt when the saved native conversation is still compacting.
+{
+  "name": "Pi rejects a compacting native session before sending",
+  "steps": [
+    // Arrange a completed Pi session that reports compaction on resume.
+    {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state, idle_ttl_seconds: 1}\nbackends:\n  fixture: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  worker: {backend: fixture, description: Test role, model: fixture-model}\norchestrator: {agents: [worker]}\n"}},
+    {"id": "install", "kind": "prepare", "handler": "PreparePi", "request": {}},
+    {"id": "daemon", "kind": "prepare", "handler": "Start", "request": {}},
+    {"id": "connect", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "conn"}},
+    {"id": "init-a", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "init", "arguments": {}}},
+    {"id": "a", "kind": "prepare", "handler": "PiGate", "request": {"before_ack": "control-compacting"}},
+    {"id": "first", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_start", "arguments": {"subagent": "worker", "cwd": "{{steps.a.response.cwd}}", "description": "a", "prompt": "first", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"session_id": "sf-1"}}},
+    {"id": "first-result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      "expect": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}},
+    {"id": "cold", "kind": "await", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}", "session_id": "sf-1"}},
+      "expect": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-1", "subagent": "worker", "description": "a", "status": "suspended", "outcome": "completed"}]}}},
+    // Act by sending a follow-up once the session has gone cold.
+    {"id": "resume", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_send", "arguments": {"session_id": "sf-1", "message": "should-not-be-sent", "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}},
+      // Assert that the peer receives no second submission.
+      "expect": {"is_error": true, "structured": {"error": {"$not_empty":true}}}},
+    {"id": "previous", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"session_ids": ["sf-1"], "orchestrator_token": "{{steps.init-a.response.structured.orchestrator_token}}"}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"previous-retained","kind":"verify","handler":"QuerySQL","request":{"sql":"SELECT r.outcome, r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'"},"expect":{"rows":[{"outcome":"completed","response":"first"}]}},
+    {"id": "daemon-stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id": "released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true}, "expect": {"gone": true, "submissions": 1, "aborts": 0, "launches": 2}},
+    {"id": "sql", "kind": "verify", "handler": "QuerySQL", "request": {"sql": "SELECT prompt_number, kind FROM session_events WHERE prompt_number=2 ORDER BY seq"}, "expect": {"rows":[{"prompt_number":2,"kind":"submission_failed"}]}}
+  ],
+  // Assert that a refused follow-up does not make the first result readable again.
+  "assert": {"code": "OK", "response_from_step": "previous", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}
+}

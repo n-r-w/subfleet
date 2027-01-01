@@ -7,17 +7,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
-
-// Resolve the caller's top-level owner on the writer, following global parent
-// sessions by primary key rather than scanning the fleet for each output chunk.
-const sessionLineage = `WITH RECURSIVE lineage(id,parent) AS (
- SELECT o.id,o.parent_session_id FROM sessions s JOIN orchestrators o ON o.id=s.orchestrator_id WHERE s.id=?1
- UNION
- SELECT o.id,o.parent_session_id FROM lineage l JOIN sessions s ON s.id=l.parent
- JOIN orchestrators o ON o.id=s.orchestrator_id
-)`
 
 // sessionIdentity selects the root task owner, caller orchestrator, session ID, and sequence for an activity row.
 const sessionIdentity = `(SELECT id FROM lineage WHERE parent IS NULL),
@@ -34,15 +27,18 @@ func advance(ctx context.Context, tx *sql.Tx, id string, ms int64, active bool) 
 	return seq, prompt, nil
 }
 
+// insertExecution records a session event reference.
+const insertExecution = `WITH RECURSIVE ` + taskroot.SessionLineageCTE + `
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq)
+ VALUES(` + sessionIdentity + `)`
+
 // Execution reserves a reference for the execution fact that must exist by commit.
 func Execution(ctx context.Context, tx *sql.Tx, id string, ms int64) (int64, error) {
-	const reference = sessionLineage + ` INSERT INTO session_activity(task_id,caller_id,session_id,seq)
- VALUES(` + sessionIdentity + `)`
 	seq, _, err := advance(ctx, tx, id, ms, true)
 	if err != nil {
 		return 0, err
 	}
-	if _, err = tx.ExecContext(ctx, reference, id, seq); err != nil {
+	if _, err = tx.ExecContext(ctx, insertExecution, id, seq); err != nil {
 		return 0, fmt.Errorf("reference execution event %d for %s: %w", seq, id, err)
 	}
 	return seq, nil
@@ -60,6 +56,12 @@ func Standalone(ctx context.Context, tx *sql.Tx, owner string, event workflow.Ev
 	return nil
 }
 
+// insertWorkflow records a workflow event reference.
+const insertWorkflow = `WITH RECURSIVE ` + taskroot.SessionLineageCTE + `
+ INSERT INTO session_activity(
+ task_id,caller_id,session_id,seq,run_id,revision,prompt_number,created_at_ms,workflow_subms_ns)
+ VALUES(` + sessionIdentity + `,?3,?4,?5,?6,?7)`
+
 // Workflow references a selected canonical event, retaining the session envelope and the finer event clock.
 func Workflow(
 	ctx context.Context,
@@ -69,15 +71,12 @@ func Workflow(
 	at time.Time,
 	active bool,
 ) (int64, error) {
-	const reference = sessionLineage + ` INSERT INTO session_activity(
- task_id,caller_id,session_id,seq,run_id,revision,prompt_number,created_at_ms,workflow_subms_ns)
- VALUES(` + sessionIdentity + `,?3,?4,?5,?6,?7)`
 	seq, prompt, err := advance(ctx, tx, id, at.UnixMilli(), active)
 	if err != nil {
 		return 0, err
 	}
 	subms := event.CreatedAt.Nanosecond() % int(time.Millisecond)
-	_, err = tx.ExecContext(ctx, reference, id, seq, event.RunID, event.Revision, prompt, at.UnixMilli(), subms)
+	_, err = tx.ExecContext(ctx, insertWorkflow, id, seq, event.RunID, event.Revision, prompt, at.UnixMilli(), subms)
 	if err != nil {
 		return 0, fmt.Errorf("reference workflow %s@r%d for %s: %w", event.RunID, event.Revision, id, err)
 	}

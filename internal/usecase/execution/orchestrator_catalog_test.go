@@ -910,9 +910,9 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 	store.EXPECT().ChangeChat(gomock.Any(), "task-work", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
-			_, err := decide(workingRec)
-			return chat.Receipt{}, false, err
+		) (ChangeResult, error) {
+			c, err := decide(workingRec)
+			return decidedResult(workingRec, c, chat.Receipt{}), err
 		})
 	_, _, workErr := svc.RefreshChatModels(t.Context(), "task-work")
 	_, isConflict := errors.AsType[workbench.ConflictError](workErr)
@@ -932,9 +932,9 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 	store.EXPECT().ChangeChat(gomock.Any(), "task-rel", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
-			_, err := decide(releasedRec)
-			return chat.Receipt{}, false, err
+		) (ChangeResult, error) {
+			c, err := decide(releasedRec)
+			return decidedResult(releasedRec, c, chat.Receipt{}), err
 		})
 	store.EXPECT().SaveOrchestratorCatalog(gomock.Any(), gomock.Any()).Return(nil)
 	store.EXPECT().ReadOrchestratorState(gomock.Any(), "codex").Return(chat.OrchestratorState{
@@ -952,7 +952,7 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 	store.EXPECT().ChangeChat(gomock.Any(), "task-rel", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, err := decide(releasedRec)
 			require.NoError(t, err)
 			require.True(t, c.Record.State.Controls.Capabilities.Provisional)
@@ -960,15 +960,36 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 			require.False(t, c.Record.State.Controls.Capabilities.Steer)
 			require.False(t, c.Record.State.Controls.Capabilities.SteerImages)
 			require.False(t, c.Record.State.Controls.Capabilities.Compact)
-			return chat.Receipt{}, false, nil
+			return decidedResult(releasedRec, c, chat.Receipt{}), nil
 		})
 	live.EXPECT().ExecutionCommitted("task-rel")
 
 	relState, canRefresh, err := svc.RefreshChatModels(t.Context(), "task-rel")
 	require.NoError(t, err)
 	require.True(t, canRefresh)
+	require.Equal(t, releasedRec.State.Version.Revision+1, relState.Version.Revision)
 	require.True(t, relState.Controls.Capabilities.Provisional)
 	require.Len(t, relState.Controls.Capabilities.Models, 1)
+
+	// Act when another handle wins during a stateless probe. No publication is expected.
+	stale := releasedRec
+	stale.Configuration = ""
+	winner := stale
+	winner.State.Epoch++
+	winner.State.Status = chat.Ready
+	store.EXPECT().
+		ChangeChat(gomock.Any(), stale.State.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
+		DoAndReturn(
+			func(
+				_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
+			) (ChangeResult, error) {
+				c, decErr := decide(winner)
+				return decidedResult(winner, c, chat.Receipt{}), decErr
+			})
+	discarded, _, err := svc.refreshStatelessChat(t.Context(), stale)
+	// Assert the winner's writer snapshot is returned unchanged.
+	require.NoError(t, err)
+	require.Equal(t, winner.State, discarded)
 
 	// Act on a Ready live chat via chatActor.refresh; pump stays responsive for CapabilitiesChanged and saves catalog.
 	var readyRec ManagedRecord
@@ -1057,12 +1078,12 @@ func TestRefreshChatModelsAcrossLifecycleStates(t *testing.T) {
 	store.EXPECT().ChangeChat(gomock.Any(), "task-ready", mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-		) (chat.Receipt, bool, error) {
+		) (ChangeResult, error) {
 			c, decErr := decide(currentReady)
 			if decErr == nil && c.Record.State.ID != "" {
 				currentReady = c.Record
 			}
-			return chat.Receipt{}, false, decErr
+			return decidedResult(currentReady, c, chat.Receipt{}), decErr
 		}).AnyTimes()
 	store.EXPECT().SaveOrchestratorCatalog(gomock.Any(), gomock.Any()).Return(nil)
 	live.EXPECT().ExecutionCommitted("task-ready").AnyTimes()
@@ -1207,11 +1228,11 @@ func TestCheckReadyIdleSettingsPolicy(t *testing.T) {
 				ChangeChat(gomock.Any(), rec.State.ID, mo.None[chat.Intent](), mo.None[string](), gomock.Any()).
 				DoAndReturn(func(
 					_ context.Context, _ string, _ mo.Option[chat.Intent], _ mo.Option[string], decide ChatDecision,
-				) (chat.Receipt, bool, error) {
+				) (ChangeResult, error) {
 					c, err := decide(rec)
 					require.NoError(t, err)
 					rec = c.Record
-					return chat.Receipt{}, false, nil
+					return decidedResult(rec, c, chat.Receipt{}), nil
 				})
 			live.EXPECT().ExecutionCommitted(rec.State.ID)
 

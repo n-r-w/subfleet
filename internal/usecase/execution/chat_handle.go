@@ -173,7 +173,7 @@ func (a *chatActor) openAttempt(
 		Proof:          proof,
 		RetryProof:     a.proof.RetryProof,
 		ListedTools:    a.proof.ListedTools,
-		Guidance:       openGuidance(r.Settings, guidance),
+		Guidance:       ComposeGuidance(r.Settings.Choice.Instructions, guidance),
 		DaemonURL:      a.manager.managed.services.DaemonURL,
 		LaunchOverride: launchOverride,
 	}, a.events)
@@ -201,14 +201,6 @@ func (a *chatActor) setBridgePolicy(d ManagedDriver, prepared PreparedLaunch, co
 		configuredLimit := mo.TupleToOption(time.Duration(seconds)*time.Second, configured)
 		a.proof.SetWaitLimit(delegation.NewWaitPolicy(driverLimit).Tighten(configuredLimit).Max())
 	}
-}
-
-// openGuidance prepends configured orchestrator instructions ahead of workflow guidance.
-func openGuidance(settings ManagedSettings, guidance string) string {
-	if instructions := settings.Choice.Instructions; instructions != "" {
-		return instructions + "\n\n" + guidance
-	}
-	return guidance
 }
 
 // loadImages reads persisted attachment bytes referenced by a managed prompt or steer.
@@ -264,6 +256,7 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, 
 		Text:      prompts[0].Text,
 		Images:    prompts[0].Images,
 		Trailing:  prompts[1:],
+		Frozen:    r.Settings.Choice.Instructions,
 		Context:   guidance,
 	}, false)
 }

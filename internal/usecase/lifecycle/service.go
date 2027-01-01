@@ -76,11 +76,11 @@ func (s *Service) ArchiveProject(ctx context.Context, project string, stop bool)
 
 // archive separates admission and conditional commit from unrestricted process teardown.
 func (s *Service) archive(ctx context.Context, selection Selection, stop bool) ([]string, error) {
-	admitted, err := s.store.AdmitArchive(ctx, selection, stop)
+	admitted, err := AdmitArchive(ctx, s.store, selection, stop)
 	if err != nil {
 		return nil, webLifecycleError(err)
 	}
-	ids, err := drainAndFinalize(ctx, s, admitted, s.store.FinalizeArchive)
+	ids, err := drainAndFinalize(ctx, s, admitted, FinalizeArchive)
 	if err != nil {
 		return nil, webLifecycleError(err)
 	}
@@ -92,7 +92,7 @@ func (s *Service) archive(ctx context.Context, selection Selection, stop bool) (
 
 // drainAndFinalize keeps the admission guard through unlocked teardown and conditional commit.
 func drainAndFinalize[T any](
-	ctx context.Context, s *Service, admitted Admission, finalize func(context.Context, Admission) (T, error),
+	ctx context.Context, s *Service, admitted Admission, finalize func(context.Context, Store, Admission) (T, error),
 ) (_ T, err error) {
 	// After admission, settle stops and release guards even if the requester disconnects.
 	ctx = context.WithoutCancel(ctx)
@@ -105,7 +105,7 @@ func drainAndFinalize[T any](
 		var zero T
 		return zero, releaseErr
 	}
-	return finalize(ctx, admitted)
+	return finalize(ctx, s.store, admitted)
 }
 
 // RestoreTask reactivates a single archived root.
@@ -176,9 +176,40 @@ func webLifecycleError(err error) error {
 	}
 }
 
+// ReadSummary counts active work and archive membership on one consistent snapshot.
+func ReadSummary(ctx context.Context, store Store, key string) (ProjectSummary, error) {
+	snap, err := store.ReadProjectSummary(ctx, key)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	result := ProjectSummary{
+		Project:                snap.Project,
+		Registered:             snap.Registered,
+		ManagedWorktreesCount:  snap.ManagedWorktreesCount,
+		ExternalWorktreesCount: snap.ExternalWorktreesCount,
+		ActiveCount:            0,
+		ArchivedCount:          0,
+		Work:                   WorkCounts{},
+	}
+	for i := range snap.Roots {
+		r := &snap.Roots[i]
+		if r.Archived {
+			result.ArchivedCount++
+			continue
+		}
+		result.ActiveCount++
+		work, workErr := classifyRootWork(r)
+		if workErr != nil {
+			return ProjectSummary{}, workErr
+		}
+		result.Work.add(work.counts)
+	}
+	return result, nil
+}
+
 // ProjectSummary returns authoritative project counts independent of sidebar filters.
 func (s *Service) ProjectSummary(ctx context.Context, key string) (web.LifecycleSummary, error) {
-	summary, err := s.store.ProjectSummary(ctx, key)
+	summary, err := ReadSummary(ctx, s.store, key)
 	if err != nil {
 		return web.LifecycleSummary{}, webLifecycleError(err)
 	}

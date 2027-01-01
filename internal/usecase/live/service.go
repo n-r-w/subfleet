@@ -62,7 +62,7 @@ type Service struct {
 	// invalidatedGrants coalesces cache removals without exposing token details.
 	invalidatedGrants monitorQueue[string]
 	// chatFaults tracks active chat durability failures keyed by session ID.
-	chatFaults map[string]chat.State
+	chatFaults map[string]chat.Fault
 	// background tracks the latest active snapshot for each managed owner.
 	background map[string]backgroundSnapshot
 	// startup tracks the latest ephemeral startup status for each starting managed owner.
@@ -127,7 +127,7 @@ func New() *Service {
 		gitHints:          newMonitorQueue[string](),
 		removals:          newMonitorQueue[web.MonitorRemoved](),
 		invalidatedGrants: newMonitorQueue[string](),
-		chatFaults:        make(map[string]chat.State),
+		chatFaults:        make(map[string]chat.Fault),
 		background:        make(map[string]backgroundSnapshot),
 		startup:           make(map[string]startupSnapshot),
 		faults:            make(map[string]delegation.View),
@@ -212,7 +212,7 @@ func (s *Service) CallCommitted(id string) {
 }
 
 // PublishChatFault pins an unresolved managed fault to its committed execution version.
-func (s *Service) PublishChatFault(state chat.State) {
+func (s *Service) PublishChatFault(state chat.Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.chatFaults[state.ID] = state
@@ -220,7 +220,7 @@ func (s *Service) PublishChatFault(state chat.State) {
 }
 
 // ChatFaults returns a snapshot for task projections.
-func (s *Service) ChatFaults() map[string]chat.State {
+func (s *Service) ChatFaults() map[string]chat.Fault {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return maps.Clone(s.chatFaults)

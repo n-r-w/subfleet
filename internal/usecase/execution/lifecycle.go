@@ -65,7 +65,7 @@ func (s *Service) hasResident(id string) bool {
 // releaseTaskMember waits for the stop and surfaces any dispatch or persistence failure.
 func (s *Service) releaseTaskMember(ctx context.Context, n branch.Node) error {
 	result, err := s.dispatchStopMember(ctx, n, lifecycleStopCommand)
-	if finishErr := s.managed.services.Stops.FinishMember(ctx, n, result); finishErr != nil {
+	if finishErr := s.managed.services.Stops.FinishStopMember(ctx, n, result, settleStop); finishErr != nil {
 		err = errors.Join(err, finishErr)
 	}
 	s.managedNotify(n.ID)

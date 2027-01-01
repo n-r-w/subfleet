@@ -55,7 +55,7 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 			if tc.task == "" && !tc.archivedOnly {
 				project = projectid.Key("", "/main")
 			}
-			admitted, err := repo.AdmitDelete(ctx, uc.Selection{
+			admitted, err := uc.AdmitDelete(ctx, repo, uc.Selection{
 				Task:             tc.task,
 				Project:          project,
 				RestoringIDs:     mo.None[[]string](),
@@ -63,7 +63,7 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 				ScopeFingerprint: mo.None[string](),
 			}, tc.archivedOnly, false, false)
 			require.NoError(t, err)
-			result, err := repo.FinalizeDelete(ctx, admitted, tc.archivedOnly)
+			result, err := uc.FinalizeDelete(ctx, repo, admitted, tc.archivedOnly)
 
 			// Assert exact deletion, retained history and cleared live successor references.
 			require.NoError(t, err)

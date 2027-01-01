@@ -141,9 +141,8 @@ func (t *Transport) waitSteerState(ctx context.Context, effective chat.Selection
 	delays := backoff.NewExponentialBackOff()
 	delays.InitialInterval, delays.MaxInterval, delays.RandomizationFactor = firstDelay, maxDelay, 0
 	for {
-		var state nativeState
 		read, cancel := context.WithTimeout(ctx, framing.AckTimeout)
-		err := t.query(read, framing.CommandGetState, &state)
+		state, err := t.getState(read)
 		cancel()
 		if err != nil {
 			return nativeState{}, err

@@ -94,6 +94,7 @@ func buildSubmissionInput(
 		AttemptID: attemptID,
 		Images:    nil,
 		Text:      cmd.prompt,
+		Frozen:    "",
 		Context:   "",
 	}
 	if cmd.kind == sendCommand || cmd.assignment.IsSome() {

@@ -5,29 +5,16 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
 
-// StopStore supplies live execution counts and admits stops using the same writer decision.
+// StopStore shares the lifecycle writer for execution reads and fence writes.
 type StopStore interface {
-	InspectLifecycleWork(context.Context, *sql.Tx, string, bool, bool) (Work, error)
-	FenceLifecycleWork(context.Context, *sql.Tx, *Work) error
-}
-
-// Work holds the live counts and stopped generations of one root.
-type Work struct {
-	// Counts count active work, excluding handles merely retaining resources.
-	Counts uc.WorkCounts
-	// Scope captures exact lineage and active execution generations for fencing.
-	Scope branch.Scope
-	// Members lists handles or reservations that must be released, including idle handles.
-	Members []branch.Node
-	// NeedsRelease reports whether finalization would leave durable runtime or active work.
-	NeedsRelease bool
-	// Managed reports eligibility for managed stop admission.
-	Managed bool
+	// ReadLifecycleRoot captures raw owner and lineage evidence.
+	ReadLifecycleRoot(context.Context, *sql.Tx, string, bool, bool) (uc.RootWork, error)
+	// WriteLifecycleFence persists the approved stop and queue state.
+	WriteLifecycleFence(context.Context, *sql.Tx, uc.LifecycleFence) error
 }
 
 // Service reads the shared navigation projection and writes archive state.

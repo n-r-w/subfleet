@@ -362,6 +362,7 @@ func TestACPTurnUsageLiveFinalizedResumeAndCoexistence(t *testing.T) {
 		Images:    nil,
 		AttemptID: 2,
 		Text:      "step",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	p.dispatchNotification(t.Context(), notice(
@@ -399,6 +400,7 @@ func TestACPTurnUsageLiveFinalizedResumeAndCoexistence(t *testing.T) {
 		Images:    nil,
 		AttemptID: 3,
 		Text:      "early-refused-steer",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	p.dispatchResponse(t.Context(), framing.Envelope{
@@ -438,6 +440,7 @@ func TestACPTurnUsageLiveFinalizedResumeAndCoexistence(t *testing.T) {
 		Images:    nil,
 		AttemptID: 4,
 		Text:      "turn2",
+		Frozen:    "",
 		Context:   "",
 	}, false))
 	p.suppressUsage = true

@@ -133,7 +133,7 @@ func TestSavedAgentReferences(t *testing.T) {
 		Settings:  nil,
 	}
 	reserveManaged := func(opID, digest, verifier, cfgName string, backend config.Backend, managedAgent string) string {
-		receipt, _, _, reserveErr := repo.ReserveChat(ctx, chat.Intent{
+		receipt, reserveErr := repo.ReserveChat(ctx, chat.Intent{
 			ID:     opID,
 			Kind:   chat.Create,
 			Target: "",
@@ -154,10 +154,10 @@ func TestSavedAgentReferences(t *testing.T) {
 			Run: mo.None[workflow.Run](),
 		}, verifier)
 		require.NoError(t, reserveErr)
-		return receipt.TaskID
+		return receipt.Receipt.TaskID
 	}
 	bindLaunch := func(taskID string, prepared executionuc.PreparedLaunch) {
-		_, _, changeErr := repo.ChangeChat(
+		_, changeErr := repo.ChangeChat(
 			ctx, taskID, mo.None[chat.Intent](), mo.None[string](),
 			func(r executionuc.ManagedRecord) (executionuc.ManagedChange, error) {
 				r.Prepared = prepared

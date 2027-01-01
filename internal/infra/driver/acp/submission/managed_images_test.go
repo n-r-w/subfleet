@@ -36,6 +36,7 @@ func TestManagedLargeImage(t *testing.T) {
 	input := uc.Input{
 		AttemptID: attemptID,
 		Text:      "",
+		Frozen:    "",
 		Context:   "",
 		Trailing:  nil,
 		Images:    []chat.ImageInput{{Image: image, Data: data}},

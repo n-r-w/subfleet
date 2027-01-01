@@ -56,7 +56,7 @@ func TestArchivedDeletionRechecksAfterDrain(t *testing.T) {
 			require.Equal(t, []string{before.Task}, restored)
 
 			// Act by admitting the delete and attempting a public restore while its guards are held.
-			admitted, err := repo.AdmitDelete(ctx, uc.Selection{
+			admitted, err := uc.AdmitDelete(ctx, repo, uc.Selection{
 				Task:             "",
 				Project:          tc.project,
 				RestoringIDs:     mo.None[[]string](),
@@ -72,7 +72,7 @@ func TestArchivedDeletionRechecksAfterDrain(t *testing.T) {
 
 			// Act by clearing the timestamp through SQLite alone and running writer-side finalization.
 			writeDeleteFixture(t, db, `UPDATE workflow_runs SET archived_at_ms=NULL WHERE id='restored-during'`)
-			deleted, err := repo.FinalizeDelete(ctx, admitted, true)
+			deleted, err := uc.FinalizeDelete(ctx, repo, admitted, true)
 
 			// Assert exact deletion only of the still-archived task, and no stranded guard on the restored root.
 			require.NoError(t, err)
@@ -124,7 +124,7 @@ func TestScopedEmptyArchiveAdmissionAndFinalizationRaces(t *testing.T) {
 	}
 
 	// Act with a stale fingerprint at admission.
-	_, err := repo.AdmitDelete(ctx, uc.Selection{
+	_, err := uc.AdmitDelete(ctx, repo, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
@@ -136,7 +136,7 @@ func TestScopedEmptyArchiveAdmissionAndFinalizationRaces(t *testing.T) {
 	require.Zero(t, countLifecycleGuards(t, ctx, db))
 
 	// Act with the exact fingerprint over arch-a and arch-b.
-	admitted, err := repo.AdmitDelete(ctx, uc.Selection{
+	admitted, err := uc.AdmitDelete(ctx, repo, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
@@ -158,7 +158,7 @@ func TestScopedEmptyArchiveAdmissionAndFinalizationRaces(t *testing.T) {
 	)
 
 	// Act by finalizing the admitted deletion.
-	deleted, err := repo.FinalizeDelete(ctx, admitted, true)
+	deleted, err := uc.FinalizeDelete(ctx, repo, admitted, true)
 	// Assert only arch-a is deleted; arch-b (moved out), arch-other (not admitted), and active-a survive,
 	// and all originally acquired guards (including arch-b's) are released.
 	require.NoError(t, err)

@@ -491,7 +491,7 @@ func exerciseManagedCalls(
 			)
 		}
 		if scenario != "stop-tool" {
-			require.Error(t, barrier(uc.RetryInput))
+			require.NoError(t, barrier(uc.RefreshEvidence))
 		}
 		if scenario == "tool" {
 			checkOutputBeforeWait(t, ctx, open, session, snapshot)
@@ -514,7 +514,7 @@ func exerciseManagedCalls(
 				"reason":             "done",
 			},
 		)
-		require.Error(t, barrier(uc.RetryInput))
+		require.NoError(t, barrier(uc.RefreshEvidence))
 
 		// Act on the bound connection with a different directory supplied by the assistant.
 		callMCPTool(t, ctx, session, "workflow_activate", map[string]any{

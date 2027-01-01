@@ -56,6 +56,7 @@ func taskNavigation(navigation, members string) string {
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
  coalesce(c.diagnostic,''),coalesce(c.launch_failed,0),
  coalesce(nullif(a1.delivery,'returned'),''),nullif(a1.outcome,'returned'),
+ CASE WHEN a1.outcome='returned' THEN NULL ELSE a1.stopped_by END,
  coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `),
  ` + admittedOperationIDSubquery("t.id", chat.Compact) + `,
@@ -169,6 +170,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.LaunchFailed,
 			&state.Delivery,
 			&state.Outcome,
+			&state.StoppedBy,
 			&state.Epoch, &row.WorktreeID, &row.Waiting, &state.Compaction, &nativeID,
 			&stageID, &stage.Name, &stage.Category, &stage.SortOrder,
 		); err != nil {

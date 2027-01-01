@@ -12,7 +12,6 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -22,15 +21,11 @@ func mapChat(c mo.Option[chat.State], removed bool) *webapi.WebChat {
 	if !ok {
 		return nil
 	}
-	var by *string
-	if state.Outcome.OrEmpty() == execution.Stopped {
-		by = new(branch.User)
-	}
 	return &webapi.WebChat{
 		ContextUsage:  mapContextUsage(state.ContextUsage),
 		Usage:         mapSessionUsage(state.SessionUsage),
 		StartupStatus: nil,
-		StoppedBy:     by,
+		StoppedBy:     state.StoppedBy.ToPointer(),
 		Stopping:      new(state.Stopping),
 		Controls:      mapControls(state, removed),
 		Status:        state.Status,

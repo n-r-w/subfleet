@@ -323,7 +323,7 @@ func checkStopFence(
 	)
 	require.ErrorIs(
 		t,
-		uc.NewBarrierEvent(uc.RetryInput, open.request.Request.Epoch).ForAttempt(1).Publish(ctx, open.events),
+		uc.NewBarrierEvent(uc.RefreshEvidence, open.request.Request.Epoch).ForAttempt(1).Publish(ctx, open.events),
 		uc.ErrStaleHandle,
 	)
 	v := snapshot().Chat

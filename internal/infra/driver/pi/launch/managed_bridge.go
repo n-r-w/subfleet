@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -58,21 +56,17 @@ const (
 
 // Extension owns the private, per-handle bootstrap files. Its native ID is provisional until acceptance.
 type Extension struct {
-	ID           string // Provisional native session UUID until accepted.
-	Nonce        string // Per-launch readiness nonce echoed by the extension.
-	WakeCommand  string // Reserved invocation name for this launch.
-	dir          string // Temporary directory containing bootstrap and guidance files.
-	instructions string // Frozen role instructions prepended during guidance refreshes.
+	ID          string // Provisional native session UUID until accepted.
+	Nonce       string // Per-launch readiness nonce echoed by the extension.
+	WakeCommand string // Reserved invocation name for this launch.
+	dir         string // Temporary directory containing bootstrap and guidance files.
 }
 
 // Close removes launch-only artifacts after the peer exits.
 func (e Extension) Close() error { return os.RemoveAll(e.dir) }
 
-// Refresh replaces the workflow section, not the operator's prompt or the frozen instructions.
+// Refresh replaces the complete guidance supplied by execution.
 func (e Extension) Refresh(guidance string) error {
-	if e.instructions != "" {
-		guidance = e.instructions + "\n\n" + guidance
-	}
 	return os.WriteFile(filepath.Join(e.dir, guidanceFile), []byte(guidance), privateFileMode)
 }
 
@@ -190,26 +184,19 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 		return nil, Extension{}, err
 	}
 	req := open.Request
-	id := req.BackendID
-	if id == "" {
-		fresh, err := uuid.NewRandom()
-		if err != nil {
-			return nil, Extension{}, err
-		}
-		id = fresh.String()
-	} else if err := uuid.Validate(id); err != nil {
-		return nil, Extension{}, fmt.Errorf("invalid saved Pi session ID: %w", err)
+	id, created, err := resolveSessionID(req.BackendID)
+	if err != nil {
+		return nil, Extension{}, err
 	}
 	dir, err := os.MkdirTemp("", "subfleet-pi-*")
 	if err != nil {
 		return nil, Extension{}, err
 	}
 	ext := Extension{
-		ID:           id,
-		Nonce:        rand.Text(),
-		WakeCommand:  wakeCommandPrefix + strings.ToLower(rand.Text()),
-		dir:          dir,
-		instructions: snapshot.Instructions,
+		ID:          id,
+		Nonce:       rand.Text(),
+		WakeCommand: wakeCommandPrefix + strings.ToLower(rand.Text()),
+		dir:         dir,
 	}
 	// Never put guidance on argv; enforce managed tool filters in the extension so CLI --tools
 	// does not deactivate required direct MCP bridge tools before qualification.
@@ -219,7 +206,7 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	cliSnapshot.Tools = nil
 	cliSnapshot.ExcludeTools = nil
 	cliSnapshot.ExtraArgs = normalizeInlineAPIKeyArgs(snapshot.ExtraArgs)
-	if req.BackendID == "" {
+	if created {
 		override, ok := open.LaunchOverride.Get()
 		if ok && override.Model != "" && !HasInlineAPIKey(cliSnapshot.ExtraArgs) {
 			cliSnapshot.Model = override.Model
@@ -227,9 +214,9 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 			cliSnapshot.ExtraArgs = StripSelectionArgs(cliSnapshot.ExtraArgs)
 		}
 	}
-	args := buildArgs(cliSnapshot, id, req.BackendID != "")
+	args := buildArgs(cliSnapshot, id, !created)
 	var restoreBranch bool
-	if req.BackendID != "" {
+	if !created {
 		args, restoreBranch = restoreSelection(args)
 	}
 	if err = ext.install(snapshot, open, restoreBranch); err != nil {

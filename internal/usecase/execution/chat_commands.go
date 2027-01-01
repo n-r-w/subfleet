@@ -45,8 +45,8 @@ func (m *managedRuntime) admit(
 	req chat.Request,
 	proof *ManagedProof,
 ) (ManagedChange, error) {
-	if fault, ok := m.services.Signals.ChatFaults()[r.State.ID]; ok && fault.Version == r.State.Version {
-		return rejected(fault, "task", errors.New(fault.Diagnostic))
+	if state, ok := m.services.Signals.ChatFaults()[r.State.ID].Overlay(r.State); ok {
+		return rejected(state, "task", errors.New(state.Diagnostic))
 	}
 	v := r.State
 	if i.Kind == chat.Send && !v.CanSend() {
@@ -159,6 +159,7 @@ func begin(r ManagedRecord, msg []chat.Message, queued bool) ManagedRecord {
 	v.Delivery = execution.Preparing
 	v.ClosedToCorrections = false
 	v.Outcome = mo.None[execution.Outcome]()
+	v.StoppedBy = mo.None[string]()
 	v.Diagnostic = ""
 	r.Messages = msg
 	r.Queued = queued

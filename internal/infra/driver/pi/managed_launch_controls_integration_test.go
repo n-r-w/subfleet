@@ -1229,6 +1229,7 @@ func TestPiLaunchOverrideAndRefreshControls(t *testing.T) {
 			Text:      "hello",
 			Images:    nil,
 			Trailing:  nil,
+			Frozen:    "",
 			Context:   "guidance",
 		}, false)
 		require.ErrorAs(t, submitErr, &mismatch)

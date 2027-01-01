@@ -710,6 +710,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 		Status:              chat.Working,
 		Delivery:            "",
 		Outcome:             mo.None[execution.Outcome](),
+		StoppedBy:           mo.None[string](),
 		Diagnostic:          "",
 		Blocked:             false,
 		ClosedToCorrections: false,
@@ -757,7 +758,7 @@ func TestOpenStreamTaskDeduplicatesUnchangedFleetTicks(t *testing.T) {
 	source.EXPECT().WorkspaceState().Return(int64(1), workspaceWake)
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
-	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.Fault{}).AnyTimes()
 	source.EXPECT().BackgroundProgress("orch-1", int64(1), int64(2)).DoAndReturn(
 		func(_ string, _, _ int64) mo.Option[chat.BackgroundProgress] { return bg },
 	).AnyTimes()
@@ -941,7 +942,7 @@ func TestOpenStreamTaskRetriesKeepaliveAndDirectWake(t *testing.T) {
 	source.EXPECT().WorkspaceState().Return(int64(1), nil)
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
-	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.Fault{}).AnyTimes()
 	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, fn func(SessionReadSnapshot) error) error {
 			if failNext {
@@ -1078,7 +1079,8 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 	source.EXPECT().WorkspaceState().Return(int64(1), nil)
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{}).AnyTimes()
-	source.EXPECT().ChatFaults().Return(map[string]chat.State{}).AnyTimes()
+	faults := map[string]chat.Fault{}
+	source.EXPECT().ChatFaults().Return(faults).AnyTimes()
 	source.EXPECT().StartupStatus("orch-start", int64(4)).DoAndReturn(
 		func(_ string, _ int64) mo.Option[string] { return status },
 	).AnyTimes()
@@ -1185,6 +1187,41 @@ func TestWatchedTaskStartupStatus(t *testing.T) {
 
 	// Assert GetTask suppresses startup_status once the chat leaves Starting.
 	require.True(t, afterReady.StartupStatus.IsNone())
+
+	// Arrange a live fault before the root Stop fence changes independently.
+	faults[chatState.ID] = chat.Fault{
+		ID:         chatState.ID,
+		Version:    readyState.Version,
+		Diagnostic: "storage",
+	}
+	faulted := readTask()
+	changes4 := make(chan struct{})
+	source.EXPECT().SubscribeChanges().Return(changes4)
+	close(changes3)
+	for _, kind := range []webcontroller.StreamEventKind{
+		webcontroller.StreamEventFleetChanged, webcontroller.StreamEventTaskChanged,
+	} {
+		event, readErr := stream.ReadNext(readCtx)
+		require.NoError(t, readErr)
+		require.Equal(t, kind, event.Kind)
+	}
+	// Act without advancing the conversation revision.
+	readyState.Stopping = true
+	readyState.Controls.SteeringRevision++
+	current.Task.Chat = mo.Some(readyState)
+	source.EXPECT().SubscribeChanges().Return(make(chan struct{}))
+	close(changes4)
+	_, err = stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	event, err := stream.ReadNext(readCtx)
+	require.NoError(t, err)
+	held := readTask()
+	// Assert detail and the selected-task digest both see the new fence.
+	require.Equal(t, webcontroller.StreamEventTaskChanged, event.Kind)
+	require.NotEqual(t, faulted.MetadataDigest, held.MetadataDigest)
+	require.True(t, held.Chat.MustGet().Blocked)
+	require.True(t, held.Chat.MustGet().Stopping)
+	require.Equal(t, readyState.Controls, held.Chat.MustGet().Controls)
 }
 
 // projectUsageMetrics computes summary, task metadata digest, and normalized detail for metric transitions.

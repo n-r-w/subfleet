@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -40,13 +42,16 @@ func Effect(ctx context.Context, tx *sql.Tx, callID mo.Option[string], owner, ta
 	return Call(ctx, tx, id, delegation.ToolEffect, "")
 }
 
+// insertCall attributes a managed call to its task.
+const insertCall = `INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase,diagnostic)
+ SELECT CASE WHEN t.caller_session IS NULL THEN t.owner ELSE
+ (WITH RECURSIVE owner_seed(id) AS (SELECT t.owner), ` + taskroot.OwnerLineageCTE + `
+ SELECT id FROM lineage WHERE parent IS NULL) END,t.owner,?,t.id,?,nullif(?,'')
+ FROM managed_calls t WHERE t.id=?`
+
 // Call appends an ordered reference without advancing execution state.
 // Updates resolve the same registration lineage, even if its caller has since settled.
 func Call(ctx context.Context, tx *sql.Tx, id string, kind execution.EventKind, diagnostic string) error {
-	const insert = `INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase,diagnostic)
- SELECT CASE WHEN t.caller_session IS NULL THEN t.owner ELSE
- (SELECT task_id FROM task_owners WHERE owner_id=t.owner) END,t.owner,?,t.id,?,nullif(?,'')
- FROM managed_calls t WHERE t.id=?`
-	_, err := tx.ExecContext(ctx, insert, time.Now().UnixMilli(), kind, diagnostic, id)
+	_, err := tx.ExecContext(ctx, insertCall, time.Now().UnixMilli(), kind, diagnostic, id)
 	return err
 }

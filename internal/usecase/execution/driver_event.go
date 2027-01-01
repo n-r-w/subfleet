@@ -20,7 +20,8 @@ const (
 	PrepareEffect                              // PrepareEffect checks eligibility before a launch or setup write.
 	DispatchEffect                             // DispatchEffect rechecks a later step of a multi-write input.
 	TurnEffect                                 // TurnEffect checks eligibility for an active instruction's side effect.
-	RetryInput                                 // RetryInput records another dispatch of the same accepted instruction.
+	RetryInput                                 // RetryInput authorizes delegated replay of an accepted instruction.
+	RefreshEvidence                            // RefreshEvidence checks managed tool evidence without permitting replay.
 	InputSent                                  // InputSent records intent to write plain input.
 	GuidedInputSent                            // GuidedInputSent records intent to write input with task context.
 	TurnAccepted                               // TurnAccepted records correlated native acknowledgment.
@@ -78,6 +79,38 @@ type DriverEvent struct {
 	PriorTurns  int64                           // PriorTurns attributes delayed output to an earlier prompt.
 	Result      mo.Option[execution.Settlement] // Terminal outcome payload for TurnSettled events.
 	Cause       error                           // Underlying error for rejections, exits, or lost streams.
+}
+
+// acknowledge resolves a publisher barrier when present.
+func (ev DriverEvent) acknowledge(err error) {
+	if ev.Ack != nil {
+		ev.Ack <- err
+	}
+}
+
+// isHandleLoss identifies loss of the runtime or observation stream.
+func (ev DriverEvent) isHandleLoss() bool {
+	return ev.Kind == ProcessExit || ev.Kind == ObservationLost
+}
+
+// isTelemetry identifies handle usage observations.
+func (ev DriverEvent) isTelemetry() bool {
+	return ev.Kind == ContextUsageUpdated || ev.Kind == SessionUsageUpdated
+}
+
+// isInputBarrier identifies an imminent input write.
+func (ev DriverEvent) isInputBarrier() bool {
+	return ev.Kind == InputSent || ev.Kind == GuidedInputSent
+}
+
+// isSetupBarrier identifies launch and binding barriers.
+func (ev DriverEvent) isSetupBarrier() bool {
+	return ev.Kind == PrepareEffect || ev.Kind == LaunchBound || ev.Kind == BackendSessionBound
+}
+
+// isCommonDrainObservation identifies observations replayed by both actors during Stop.
+func (ev DriverEvent) isCommonDrainObservation() bool {
+	return ev.Kind == Output || ev.isTelemetry() || ev.Kind == TurnSettled
 }
 
 // NewBarrierEvent constructs an ordered authorization or durability barrier.

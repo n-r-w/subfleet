@@ -106,6 +106,7 @@ func TestRetryOwnership(t *testing.T) {
 		AttemptID: 2,
 		Images:    nil,
 		Text:      "refused",
+		Frozen:    "",
 		Context:   "",
 	}, true)
 	handle.EXPECT().Submit(gomock.Any(), Input{
@@ -113,6 +114,7 @@ func TestRetryOwnership(t *testing.T) {
 		AttemptID: 3,
 		Images:    nil,
 		Text:      "queued",
+		Frozen:    "",
 		Context:   "",
 	}, true)
 	a.saved.Request.Epoch = a.epoch
@@ -153,6 +155,7 @@ func TestRetryOwnership(t *testing.T) {
 	require.ErrorIs(t, barrier(t, a, RetryInput, 2), ErrStaleHandle)
 	require.NoError(t, barrier(t, a, TurnEffect, 1))
 	require.NoError(t, barrier(t, a, RetryInput, 1))
+	require.ErrorIs(t, barrier(t, a, RefreshEvidence, 1), ErrStaleHandle)
 
 	// Act: queue another candidate without transferring turn ownership.
 	queued := newCommand(sendCommand, "queued")

@@ -69,13 +69,18 @@ func (s *Service) delete(
 	selection Selection,
 	archivedOnly, stopActive, requireEmpty bool,
 ) (Deleted, error) {
-	admitted, err := s.store.AdmitDelete(ctx, selection, archivedOnly, stopActive, requireEmpty)
+	admitted, err := AdmitDelete(ctx, s.store, selection, archivedOnly, stopActive, requireEmpty)
 	if err != nil {
 		return Deleted{}, webLifecycleError(err)
 	}
-	deleted, err := drainAndFinalize(ctx, s, admitted, func(ctx context.Context, admitted Admission) (Deleted, error) {
-		return s.store.FinalizeDelete(ctx, admitted, archivedOnly)
-	})
+	deleted, err := drainAndFinalize(
+		ctx,
+		s,
+		admitted,
+		func(ctx context.Context, store Store, admitted Admission) (Deleted, error) {
+			return FinalizeDelete(ctx, store, admitted, archivedOnly)
+		},
+	)
 	if err != nil {
 		return Deleted{}, webLifecycleError(err)
 	}

@@ -287,9 +287,11 @@ func compareProjectNames(a, b web.TaskProject) int {
 }
 
 // applyChatFault overlays a live chat fault when its version matches the persisted task chat state.
-func applyChatFault(row *TaskRow, faults map[string]chat.State) {
-	if f, ok := faults[row.ID]; ok && f.Version == row.Chat.OrEmpty().Version {
-		row.Chat = mo.Some(f)
+func applyChatFault(row *TaskRow, faults map[string]chat.Fault) {
+	if state, ok := row.Chat.Get(); ok {
+		if overlaid, matched := faults[row.ID].Overlay(state); matched {
+			row.Chat = mo.Some(overlaid)
+		}
 	}
 }
 

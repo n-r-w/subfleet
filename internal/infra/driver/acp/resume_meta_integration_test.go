@@ -321,6 +321,7 @@ done
 			Images:    nil,
 			AttemptID: attemptID,
 			Text:      userText,
+			Frozen:    "",
 			Context:   "DYNAMIC_WORKFLOW_CONTEXT",
 		}, false))
 		<-settled

@@ -98,7 +98,7 @@ func (s *Service) releaseCheckoutChat(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	_, _, err := m.services.Store.ChangeChat(
+	_, err := m.services.Store.ChangeChat(
 		ctx,
 		id,
 		mo.None[chat.Intent](),
@@ -168,7 +168,7 @@ func (s *Service) releaseCheckoutSession(ctx context.Context, target wsuc.Checko
 	if result.Retained {
 		return workspace.ErrWorktreeBusy
 	}
-	return s.managed.services.Stops.FinishMember(ctx, node, result)
+	return s.managed.services.Stops.FinishStopMember(ctx, node, result, settleStop)
 }
 
 // dispatchCheckoutRelease refuses to interrupt a delegated actor if its state no longer permits idle release.

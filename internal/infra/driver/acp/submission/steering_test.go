@@ -54,6 +54,7 @@ func delegatedInput(attemptID int64, text string) executionuc.Input {
 		Images:    nil,
 		AttemptID: attemptID,
 		Text:      text,
+		Frozen:    "",
 		Context:   "",
 	}
 }

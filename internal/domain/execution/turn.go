@@ -31,6 +31,11 @@ func (a Attempt) HasActiveWork(status Status) bool {
 	return status == Starting || status == Running || a.Pending()
 }
 
+// HasRetainedWork identifies cleanup obligations independent of active input.
+func HasRetainedWork(status Status, hasRuntime, hasRetainedStop bool) bool {
+	return (hasRuntime && status == Error) || hasRetainedStop
+}
+
 // Admit advances candidate identity without transferring ownership of the accepted result.
 func (s State) Admit() State {
 	s.CandidateStop = mo.None[string]()
@@ -97,6 +102,17 @@ type Settlement struct {
 	NonResumable bool
 }
 
+// Outcome classifies a terminal observation independently of handle reuse.
+func (s Settlement) Outcome() Outcome {
+	if s.Stopped {
+		return Stopped
+	}
+	if s.Failure == nil {
+		return Completed
+	}
+	return Failed
+}
+
 // NextPrompt leaves the reserved first number in place until acknowledgment.
 func (s State) NextPrompt(number int64) int64 {
 	if s.Status == Starting {
@@ -136,16 +152,16 @@ func (s State) Settle(result Settlement) State {
 		return s
 	}
 	s.Status = Idle
-	switch {
-	case result.Stopped:
-		s.Outcome = mo.Some(Stopped)
-	case result.Failure == nil:
-		s.Outcome = mo.Some(Completed)
-		s.Response = mo.Some(result.Response)
-	case result.NonResumable:
-		return s.Fail(Error, Acknowledged.Failure(CodeCorrupted, result.Failure))
-	default:
+	outcome := result.Outcome()
+	if outcome == Failed {
+		if result.NonResumable {
+			return s.Fail(Error, Acknowledged.Failure(CodeCorrupted, result.Failure))
+		}
 		return s.Fail(Idle, Acknowledged.Failure(CodeTurn, result.Failure))
+	}
+	s.Outcome = mo.Some(outcome)
+	if outcome == Completed {
+		s.Response = mo.Some(result.Response)
 	}
 	return s
 }

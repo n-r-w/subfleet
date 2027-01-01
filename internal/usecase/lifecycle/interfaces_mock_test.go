@@ -94,68 +94,53 @@ func (mr *MockStoreMockRecorder) Abort(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Abort", reflect.TypeOf((*MockStore)(nil).Abort), arg0, arg1)
 }
 
-// AdmitArchive mocks base method.
-func (m *MockStore) AdmitArchive(arg0 context.Context, arg1 Selection, arg2 bool) (Admission, error) {
+// Admit mocks base method.
+func (m *MockStore) Admit(arg0 context.Context, arg1 AdmissionQuery, arg2 func(AdmissionSnapshot) (AdmissionPlan, error)) (Admission, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitArchive", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "Admit", arg0, arg1, arg2)
 	ret0, _ := ret[0].(Admission)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// AdmitArchive indicates an expected call of AdmitArchive.
-func (mr *MockStoreMockRecorder) AdmitArchive(arg0, arg1, arg2 any) *gomock.Call {
+// Admit indicates an expected call of Admit.
+func (mr *MockStoreMockRecorder) Admit(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitArchive", reflect.TypeOf((*MockStore)(nil).AdmitArchive), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Admit", reflect.TypeOf((*MockStore)(nil).Admit), arg0, arg1, arg2)
 }
 
 // AdmitAutoArchive mocks base method.
-func (m *MockStore) AdmitAutoArchive(ctx context.Context, id string, cutoffMS int64) (Admission, error) {
+func (m *MockStore) AdmitAutoArchive(arg0 context.Context, arg1 string, arg2 int64, arg3 func(RootSnapshot) (AdmissionPlan, error)) (Admission, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitAutoArchive", ctx, id, cutoffMS)
+	ret := m.ctrl.Call(m, "AdmitAutoArchive", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(Admission)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AdmitAutoArchive indicates an expected call of AdmitAutoArchive.
-func (mr *MockStoreMockRecorder) AdmitAutoArchive(ctx, id, cutoffMS any) *gomock.Call {
+func (mr *MockStoreMockRecorder) AdmitAutoArchive(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitAutoArchive", reflect.TypeOf((*MockStore)(nil).AdmitAutoArchive), ctx, id, cutoffMS)
-}
-
-// AdmitDelete mocks base method.
-func (m *MockStore) AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitDelete", ctx, selection, archivedOnly, stop, requireEmpty)
-	ret0, _ := ret[0].(Admission)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// AdmitDelete indicates an expected call of AdmitDelete.
-func (mr *MockStoreMockRecorder) AdmitDelete(ctx, selection, archivedOnly, stop, requireEmpty any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitDelete", reflect.TypeOf((*MockStore)(nil).AdmitDelete), ctx, selection, archivedOnly, stop, requireEmpty)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitAutoArchive", reflect.TypeOf((*MockStore)(nil).AdmitAutoArchive), arg0, arg1, arg2, arg3)
 }
 
 // FinalizeArchive mocks base method.
-func (m *MockStore) FinalizeArchive(arg0 context.Context, arg1 Admission) ([]string, error) {
+func (m *MockStore) FinalizeArchive(arg0 context.Context, arg1 Admission, arg2 func(FinalizeArchiveSnapshot) error) ([]string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FinalizeArchive", arg0, arg1)
+	ret := m.ctrl.Call(m, "FinalizeArchive", arg0, arg1, arg2)
 	ret0, _ := ret[0].([]string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // FinalizeArchive indicates an expected call of FinalizeArchive.
-func (mr *MockStoreMockRecorder) FinalizeArchive(arg0, arg1 any) *gomock.Call {
+func (mr *MockStoreMockRecorder) FinalizeArchive(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeArchive", reflect.TypeOf((*MockStore)(nil).FinalizeArchive), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeArchive", reflect.TypeOf((*MockStore)(nil).FinalizeArchive), arg0, arg1, arg2)
 }
 
 // FinalizeDelete mocks base method.
-func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 bool) (Deleted, error) {
+func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FinalizeDelete", arg0, arg1, arg2)
 	ret0, _ := ret[0].(Deleted)
@@ -184,19 +169,19 @@ func (mr *MockStoreMockRecorder) InactiveRootIDs(ctx, cutoffMS any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InactiveRootIDs", reflect.TypeOf((*MockStore)(nil).InactiveRootIDs), ctx, cutoffMS)
 }
 
-// ProjectSummary mocks base method.
-func (m *MockStore) ProjectSummary(arg0 context.Context, arg1 string) (ProjectSummary, error) {
+// ReadProjectSummary mocks base method.
+func (m *MockStore) ReadProjectSummary(arg0 context.Context, arg1 string) (ProjectSummarySnapshot, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ProjectSummary", arg0, arg1)
-	ret0, _ := ret[0].(ProjectSummary)
+	ret := m.ctrl.Call(m, "ReadProjectSummary", arg0, arg1)
+	ret0, _ := ret[0].(ProjectSummarySnapshot)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ProjectSummary indicates an expected call of ProjectSummary.
-func (mr *MockStoreMockRecorder) ProjectSummary(arg0, arg1 any) *gomock.Call {
+// ReadProjectSummary indicates an expected call of ReadProjectSummary.
+func (mr *MockStoreMockRecorder) ReadProjectSummary(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectSummary", reflect.TypeOf((*MockStore)(nil).ProjectSummary), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadProjectSummary", reflect.TypeOf((*MockStore)(nil).ReadProjectSummary), arg0, arg1)
 }
 
 // Restore mocks base method.

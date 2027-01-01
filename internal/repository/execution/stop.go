@@ -13,91 +13,58 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// InspectBranch pins both ancestry and attempt generations for a preview.
-func (s *Service) InspectBranch(ctx context.Context, target branch.Target) (branch.Scope, error) {
+// ReadBranchSnapshot pins ancestry, attempts and target exclusions in one read.
+func (s *Service) ReadBranchSnapshot(ctx context.Context, target branch.Target) (uc.BranchSnapshot, error) {
 	tx, err := s.db.Reader.BeginTx(ctx, nil)
 	if err != nil {
-		return branch.Scope{}, err
+		return uc.BranchSnapshot{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	scope, _, err := review(ctx, tx, target)
-	return scope, err
+	return readBranchSnapshot(ctx, tx, target)
 }
 
-// review loads the task's current tree and stop exclusions to build a stop scope for target.
-func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope, chat.State, error) {
+// readBranchSnapshot loads facts without choosing interruptible members.
+func readBranchSnapshot(ctx context.Context, tx *sql.Tx, target branch.Target) (uc.BranchSnapshot, error) {
+	var snapshot uc.BranchSnapshot
 	r, err := readChat(ctx, tx, target.Task)
 	if err != nil {
-		return branch.Scope{}, chat.State{}, err
+		return snapshot, err
 	}
-	state := r.State
-	var root branch.Node
-	root.Generation = r.Generation()
-	root.Preparing = state.Status == chat.Starting
-	root.Active = state.HasWork() &&
-		(!root.Preparing || state.Delivery == execution.Preparing || state.Compaction.IsSome())
+	snapshot.State, snapshot.Generation = r.State, r.Generation()
 	const title = "SELECT coalesce(title,configuration) FROM managed_chats WHERE orchestrator_id=?"
-	if readErr := tx.QueryRowContext(ctx, title, state.ID).Scan(&root.Name); readErr != nil {
-		return branch.Scope{}, state, readErr
+	if readErr := tx.QueryRowContext(ctx, title, target.Task).Scan(&snapshot.Name); readErr != nil {
+		return snapshot, readErr
 	}
-	nodes, err := lineage(ctx, tx, root)
+	snapshot.Lineage, err = lineageFacts(ctx, tx, target.Task)
 	if err != nil {
-		return branch.Scope{}, state, err
-	}
-	scope, err := branch.Review(target, nodes)
-	if err != nil {
-		return branch.Scope{}, state, err
+		return snapshot, err
 	}
 	const ops = `SELECT x.operation,op.disposition FROM stop_exclusions x
  JOIN managed_operations op ON op.id=x.operation WHERE x.id=? ORDER BY x.operation`
 	rows, err := tx.QueryContext(ctx, ops, target.ID())
 	if err != nil {
-		return scope, state, err
+		return snapshot, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var id, disposition string
-		if readErr := rows.Scan(&id, &disposition); readErr != nil {
-			return scope, state, readErr
+		var op branch.OperationStatus
+		if readErr := rows.Scan(&op.ID, &op.Disposition); readErr != nil {
+			return snapshot, readErr
 		}
-		scope.Operations = append(scope.Operations, id)
-		scope.Stopping = scope.Stopping || disposition == branch.Stopping
+		snapshot.Operations = append(snapshot.Operations, op)
 	}
-	return scope, state, rows.Err()
+	return snapshot, rows.Err()
 }
 
-// stopNode distinguishes active work from handles retained without a running turn.
-type stopNode struct {
-	// Node identifies the exact generation reviewed for stop admission.
-	branch.Node
-	// work reports a pending or running session or reservation.
-	work bool
-	// runtime reports a saved runtime that must be released before archive.
-	runtime bool
-}
-
-// lineage projects the membership used by the regular Stop flow.
-func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, error) {
-	facts, err := lineageFacts(ctx, tx, root)
-	if err != nil {
-		return nil, err
-	}
-	nodes := make([]branch.Node, 0, len(facts))
-	for i := range facts {
-		nodes = append(nodes, facts[i].Node)
-	}
-	return nodes, nil
-}
-
-// lineageFacts walks sessions and launch reservations rooted at root in breadth-first order.
-func lineageFacts(ctx context.Context, tx *sql.Tx, root branch.Node) ([]stopNode, error) {
+// lineageFacts loads sessions and reservations below the root in breadth-first order.
+func lineageFacts(ctx context.Context, tx *sql.Tx, root string) ([]branch.LineageFact, error) {
 	const query = `WITH RECURSIVE tree(id,parent,depth) AS (
  SELECT ?, '',0
  UNION ALL SELECT s.id,t.id,t.depth+1 FROM tree t JOIN orchestrators o
  ON coalesce(o.parent_session_id,o.id)=t.id JOIN sessions s ON s.orchestrator_id=o.id
  )
  SELECT t.id,t.parent,s.orchestrator_id,s.local_session_id,s.description,s.attempt_id,s.status,
- a.phase,(s.runtime_json IS NOT NULL AND s.status=?) OR EXISTS(
+ a.phase,EXISTS(
  SELECT 1 FROM stop_members m WHERE m.id=s.id AND m.attempt=s.attempt_id AND m.retained=1),
  0,t.depth,s.runtime_json IS NOT NULL
  FROM tree t JOIN sessions s ON s.id=t.id JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
@@ -105,95 +72,97 @@ func lineageFacts(ctx context.Context, tx *sql.Tx, root branch.Node) ([]stopNode
  JOIN orchestrators o ON coalesce(o.parent_session_id,o.id)=t.id
  JOIN launch_reservations l ON l.owner=o.id
  ORDER BY 11,1`
-	rows, err := tx.QueryContext(ctx, query, root.ID, execution.Error, execution.Starting)
+	rows, err := tx.QueryContext(ctx, query, root, execution.Starting)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	nodes := []stopNode{{Node: root, work: root.Active, runtime: false}}
+	var facts []branch.LineageFact
 	for rows.Next() {
-		var n stopNode
-		var status execution.Status
-		var phase execution.Attempt
+		var fact branch.LineageFact
+		n := &fact.Node
 		var depth int
-		var retained bool
-		if readErr := rows.Scan(
-			&n.ID,
-			&n.Parent,
-			&n.Owner,
-			&n.Local,
-			&n.Name,
-			&n.Attempt,
-			&status,
-			&phase,
-			&retained,
-			&n.Preparing,
-			&depth,
-			&n.runtime,
-		); readErr != nil {
+		if readErr := rows.Scan(&n.ID, &n.Parent, &n.Owner, &n.Local, &n.Name, &n.Attempt, &fact.Status, &fact.Phase,
+			&fact.HasRetainedStop, &n.Preparing, &depth, &fact.HasRuntime); readErr != nil {
 			return nil, readErr
 		}
-		n.work = phase.HasActiveWork(status)
-		n.Active = n.work || retained
-		nodes = append(nodes, n)
+		facts = append(facts, fact)
 	}
-	return nodes, rows.Err()
+	return facts, rows.Err()
 }
 
-// Fence claims the operation in the same writer decision as exclusions and the queue hold.
-func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scope) (chat.Receipt, branch.Scope, error) {
+// TransactStop claims an intent and persists only a freshly validated plan.
+func (s *Service) TransactStop(
+	ctx context.Context,
+	i chat.Intent,
+	target branch.Target,
+	decide uc.StopFenceDecision,
+) (chat.Receipt, branch.Scope, error) {
 	var current branch.Scope
-	receipt, _, err := s.change(ctx, mo.Some(i), func(tx *sql.Tx, r *chat.Receipt) (chat.State, error) {
-		scope, state, e := review(ctx, tx, reviewed.Target)
-		current = scope
+	result, err := s.change(ctx, mo.Some(i), func(tx *sql.Tx, r *chat.Receipt) (chat.State, error) {
+		snapshot, e := readBranchSnapshot(ctx, tx, target)
+		if e != nil {
+			return snapshot.State, e
+		}
+		snapshot.GuardErr = taskroot.CheckGuard(ctx, tx, target.Task)
+		snapshot.AlreadyStopping, e = stoppingIDs(ctx, tx)
+		if e != nil {
+			return snapshot.State, e
+		}
+		var plan branch.FencePlan
+		var state chat.State
+		current, plan, state, e = decide(snapshot)
 		if e != nil {
 			return state, e
 		}
-		if guardErr := taskroot.CheckGuard(ctx, tx, reviewed.Target.Task); guardErr != nil {
-			return state, guardErr
+		if writeErr := writeStopAdmission(ctx, tx, i.ID, plan, snapshot.State, state, r); writeErr != nil {
+			return state, writeErr
 		}
-		if !reviewed.Covers(scope) || len(scope.Members) == 0 {
-			return state, branch.ErrChanged
-		}
-		var admitted chat.State
-		current, admitted, e = fenceScope(ctx, tx, i.ID, scope, state, scope.Target.Session == "", r)
-		return admitted, e
+		current.Members = plan.Dispatch
+		return state, nil
 	})
-	return receipt, current, err
+	return result.Receipt, current, err
 }
 
-// fenceScope writes the common stop admission records and holds the managed queue if requested.
-func fenceScope(
+// stoppingIDs identifies drains shared by overlapping admissions.
+func stoppingIDs(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT id FROM stop_members WHERE disposition=?", branch.Stopping)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if readErr := rows.Scan(&id); readErr != nil {
+			return nil, readErr
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
+// writeStopAdmission persists the queue hold, exclusions and complete receipt membership together.
+func writeStopAdmission(
 	ctx context.Context,
 	tx *sql.Tx,
 	operation string,
-	scope branch.Scope,
-	state chat.State,
-	holdQueue bool,
+	plan branch.FencePlan,
+	prev, state chat.State,
 	r *chat.Receipt,
-) (branch.Scope, chat.State, error) {
-	if holdQueue {
-		prev := state
-		state.Hold(nil)
-		state.Controls.SteeringRevision++
-		if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
-			return branch.Scope{}, chat.State{}, writeErr
+) error {
+	if plan.HoldRootQueue {
+		if err := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); err != nil {
+			return err
 		}
 	}
-	for _, id := range scope.Excluded {
+	for _, id := range plan.Excluded {
 		const exclude = "INSERT INTO stop_exclusions(operation,id) VALUES(?,?)"
-		if _, e := tx.ExecContext(ctx, exclude, operation, id); e != nil {
-			return branch.Scope{}, chat.State{}, e
+		if _, err := tx.ExecContext(ctx, exclude, operation, id); err != nil {
+			return err
 		}
 	}
-	current := scope
-	current.Members = nil
-	for _, n := range scope.Members {
-		var stopping bool
-		const exists = "SELECT EXISTS(SELECT 1 FROM stop_members WHERE id=? AND disposition=?)"
-		if readErr := tx.QueryRowContext(ctx, exists, n.ID, branch.Stopping).Scan(&stopping); readErr != nil {
-			return branch.Scope{}, chat.State{}, readErr
-		}
+	for _, n := range plan.Persisted {
 		const insert = `INSERT INTO stop_members(operation,id,name,epoch,attempt,action_id,
  owner,local_id,preparing,disposition)
  VALUES(?,?,?,?,?,?,?,?,?,?)`
@@ -211,21 +180,25 @@ func fenceScope(
 			n.Preparing,
 			branch.Stopping,
 		); e != nil {
-			return branch.Scope{}, chat.State{}, e
+			return e
 		}
-		if !stopping {
-			current.Members = append(current.Members, n)
-		}
+
 		var member branch.Result
 		member.ID, member.Name, member.Attempt, member.Disposition = n.ID, n.Name, n.Attempt, branch.Stopping
 		r.Members = append(r.Members, member)
 	}
-	return current, state, nil
+
+	return nil
 }
 
-// FinishMember publishes a single drain to every overlapping operation. Only
+// FinishStopMember publishes a single drain to every overlapping operation. Only
 // fully reconciled branches release their exclusions, never a shared ancestor's.
-func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch.Result) error {
+func (s *Service) FinishStopMember(
+	ctx context.Context,
+	n branch.Node,
+	result branch.Result,
+	decide uc.StopSettlementDecision,
+) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		const finish = `UPDATE stop_members SET disposition=?,stopped_by=?,diagnostic=?,retained=?
  WHERE id=? AND attempt=? AND epoch=? AND disposition=?`
@@ -246,60 +219,133 @@ func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch
 		// A successful cleanup clears retention across retries without rewriting
 		// the failed operation's disposition or original diagnostic.
 		if !result.Retained {
-			const cleared = `UPDATE stop_members SET retained=0 WHERE id=? AND attempt=? AND epoch=? AND retained=1`
-			if _, err := tx.ExecContext(ctx, cleared, n.ID, n.Attempt, n.Epoch); err != nil {
-				return err
+			if clearErr := clearRetention(ctx, tx, n.Generation); clearErr != nil {
+				return clearErr
 			}
 		}
-		const settle = `UPDATE managed_operations SET disposition=CASE WHEN EXISTS(
- SELECT 1 FROM stop_members WHERE operation=managed_operations.id AND disposition=?) THEN ? ELSE ? END
- WHERE kind=? AND disposition=? AND NOT EXISTS(SELECT 1 FROM stop_members
- WHERE operation=managed_operations.id AND disposition=?)`
-		if _, err := tx.ExecContext(
-			ctx,
-			settle,
-			branch.Failed,
-			chat.Failed,
-			chat.Done,
-			branch.Stop,
-			branch.Stopping,
-			branch.Stopping,
-		); err != nil {
+		const affected = `SELECT operation FROM stop_members WHERE id=? AND attempt=? AND epoch=?`
+		groups, err := operationMembers(ctx, tx, affected, n.ID, n.Attempt, n.Epoch)
+		if err != nil {
 			return err
 		}
-		return releaseExclusions(ctx, tx)
+		for id, members := range groups {
+			disposition, settled, release := decide(members)
+			if settled {
+				const update = "UPDATE managed_operations SET disposition=? WHERE id=? AND disposition=?"
+				if _, updateErr := tx.ExecContext(ctx, update, disposition, id, branch.Stopping); updateErr != nil {
+					return updateErr
+				}
+			}
+			if release {
+				if releaseErr := releaseExclusions(ctx, tx, id); releaseErr != nil {
+					return releaseErr
+				}
+			}
+		}
+		return nil
 	})
 }
 
-// releaseExclusions removes stop fences for operations with no remaining stopping or retained members.
-func releaseExclusions(ctx context.Context, tx *sql.Tx) error {
-	const release = `DELETE FROM stop_exclusions WHERE NOT EXISTS(
- SELECT 1 FROM stop_members WHERE operation=stop_exclusions.operation AND (disposition=? OR retained=1))`
-	_, err := tx.ExecContext(ctx, release, branch.Stopping)
+// operationMembers groups complete operation membership before any writes.
+func operationMembers(
+	ctx context.Context,
+	tx *sql.Tx,
+	operations string,
+	args ...any,
+) (map[string][]branch.MemberStatus, error) {
+	const query = "SELECT operation,disposition,retained FROM stop_members WHERE operation IN ("
+	rows, err := tx.QueryContext(ctx, query+operations+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	groups := make(map[string][]branch.MemberStatus)
+	for rows.Next() {
+		var id string
+		var m branch.MemberStatus
+		if readErr := rows.Scan(&id, &m.Disposition, &m.Retained); readErr != nil {
+			return nil, readErr
+		}
+		groups[id] = append(groups[id], m)
+	}
+	return groups, rows.Err()
+}
+
+// releaseExclusions drops only the specified operation's fence.
+func releaseExclusions(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM stop_exclusions WHERE operation=?", id)
 	return err
 }
 
-// Outstanding runs once during startup; no old eligibility probe can still execute.
-func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
+// clearRestoredMembers matches only current generations after runtime restore.
+func clearRestoredMembers(ctx context.Context, tx *sql.Tx, decide uc.StopRecoveryDecision) error {
+	const query = `SELECT DISTINCT m.id,m.attempt,m.epoch,coalesce(a.phase,''),s.runtime_json IS NOT NULL,
+ a.session_id IS NOT NULL AND s.outcome IS NOT NULL,coalesce(c.status,'')
+ FROM stop_members m
+ LEFT JOIN sessions s ON s.id=m.id AND s.attempt_id=m.attempt
+ LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
+ LEFT JOIN orchestrators o ON o.id=m.id AND o.managed_epoch=m.epoch
+ LEFT JOIN managed_conversations c ON c.owner=o.id AND c.attempt_id=m.attempt
+ WHERE m.retained=1`
+	rows, err := tx.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var cleared []branch.Generation
+	for rows.Next() {
+		var g branch.Generation
+		var phase execution.Attempt
+		var runtime, outcome bool
+		var status string
+		if readErr := rows.Scan(&g.ID, &g.Attempt, &g.Epoch, &phase, &runtime, &outcome, &status); readErr != nil {
+			return readErr
+		}
+		if decide.Clear(phase, runtime, outcome, status) {
+			cleared = append(cleared, g)
+		}
+	}
+	if readErr := rows.Err(); readErr != nil {
+		return readErr
+	}
+	for _, g := range cleared {
+		if clearErr := clearRetention(ctx, tx, g); clearErr != nil {
+			return clearErr
+		}
+	}
+	return nil
+}
+
+// clearRetention preserves failed receipts while clearing cleanup debt across retries.
+func clearRetention(ctx context.Context, tx *sql.Tx, g branch.Generation) error {
+	const update = "UPDATE stop_members SET retained=0 WHERE id=? AND attempt=? AND epoch=? AND retained=1"
+	_, err := tx.ExecContext(ctx, update, g.ID, g.Attempt, g.Epoch)
+	return err
+}
+
+// ReconcileOutstandingStops removes abandoned reservations and verified retention before resuming drains.
+func (s *Service) ReconcileOutstandingStops(
+	ctx context.Context,
+	decide uc.StopRecoveryDecision,
+) ([]branch.Node, error) {
 	var nodes []branch.Node
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM launch_reservations"); err != nil {
 			return err
 		}
-		// Restore runs first. Only a settled attempt whose resource is now
-		// absent has verified cleanup; never schedule another failed interrupt.
-		const cleared = `UPDATE stop_members AS m SET retained=0 WHERE retained=1 AND (EXISTS(
- SELECT 1 FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
- WHERE s.id=m.id AND s.attempt_id=m.attempt AND s.runtime_json IS NULL
- AND s.outcome IS NOT NULL AND a.phase NOT IN (?,?,?))
- OR EXISTS(SELECT 1 FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
- WHERE c.owner=m.id AND c.attempt_id=m.attempt AND o.managed_epoch=m.epoch AND c.status IN (?,?)))`
-		if _, err := tx.ExecContext(ctx, cleared, execution.Preparing, execution.Dispatching, execution.Queued,
-			chat.Failed, chat.Released); err != nil {
+		if err := clearRestoredMembers(ctx, tx, decide); err != nil {
 			return err
 		}
-		if err := releaseExclusions(ctx, tx); err != nil {
+		groups, err := operationMembers(ctx, tx, "SELECT operation FROM stop_exclusions")
+		if err != nil {
 			return err
+		}
+		for id, members := range groups {
+			if decide.Release(members) {
+				if releaseErr := releaseExclusions(ctx, tx, id); releaseErr != nil {
+					return releaseErr
+				}
+			}
 		}
 		const read = `SELECT DISTINCT id,epoch,attempt,action_id,owner,local_id,preparing
  FROM stop_members WHERE disposition=?`

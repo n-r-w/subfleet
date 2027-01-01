@@ -75,8 +75,11 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 	if s.Managed {
 		// Consult durable tool evidence even on an otherwise silent failure.
 		// ACP cannot prove non-execution. Never arm a timer or repeat this input.
-		retry := executionuc.NewBarrierEvent(executionuc.RetryInput, s.Epoch).ForAttempt(s.activeAttemptID)
-		_ = s.Emit(ctx, retry)
+		refresh := executionuc.NewBarrierEvent(executionuc.RefreshEvidence, s.Epoch).ForAttempt(s.activeAttemptID)
+		// Stop and storage faults still need settlement unless the producer was canceled.
+		if err := s.Emit(ctx, refresh); err != nil && ctx.Err() != nil {
+			return TurnRetryDecision{}, false, err
+		}
 		return TurnRetryDecision{}, false, nil
 	}
 	if decision.Diagnostic != "" {

@@ -211,7 +211,7 @@ func (p checkoutProjection) checkoutDisplayPath(
 }
 
 // navigationCards calculates unfiltered counts before sidebar filtering and pagination.
-func navigationCards(rows []TaskRow, faults map[string]chat.State, projection checkoutProjection) []web.Task {
+func navigationCards(rows []TaskRow, faults map[string]chat.Fault, projection checkoutProjection) []web.Task {
 	cards := make([]web.Task, len(rows))
 	keys := make([]checkoutKey, len(rows))
 	counts := make(map[checkoutKey]int)

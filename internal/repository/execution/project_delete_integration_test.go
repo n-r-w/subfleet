@@ -43,11 +43,11 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	}
 
 	// Act and assert that zero tasks do not hide the registered project's active worktree.
-	summary, err := repo.ProjectSummary(ctx, selection.Project)
+	summary, err := uc.ReadSummary(ctx, repo, selection.Project)
 	require.NoError(t, err)
 	require.True(t, summary.Registered)
 	require.Equal(t, 1, summary.ManagedWorktreesCount)
-	_, err = repo.AdmitDelete(ctx, selection, false, false, true)
+	_, err = uc.AdmitDelete(ctx, repo, selection, false, false, true)
 	var conflict workspace.ProjectHasManagedWorktreesError
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, 1, conflict.ManagedWorktreesCount)
@@ -57,10 +57,10 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act and assert a second admission cannot acquire the same guard until Abort releases it.
-	admitted, err := repo.AdmitDelete(ctx, selection, false, false, true)
+	admitted, err := uc.AdmitDelete(ctx, repo, selection, false, false, true)
 	require.NoError(t, err)
 	require.Empty(t, admitted.IDs)
-	_, err = repo.AdmitDelete(ctx, selection, false, false, true)
+	_, err = uc.AdmitDelete(ctx, repo, selection, false, false, true)
 	require.ErrorIs(t, err, workspace.ErrProjectDeleting)
 	launch := store.New(db, nil)
 	reservation := execuc.Reservation{
@@ -87,7 +87,7 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 		},
 		WorktreeID: mo.None[string](),
 	}
-	_, _, _, err = launch.ReserveChat(ctx, chat.Intent{
+	_, err = launch.ReserveChat(ctx, chat.Intent{
 		ID:     "create",
 		Kind:   chat.Create,
 		Target: "",
@@ -97,14 +97,14 @@ func TestDeleteRegisteredProjectWithoutTasks(t *testing.T) {
 	require.NoError(t, repo.Abort(ctx, admitted))
 
 	// Act on a fresh admission and assert the committed registry removal without any deleted tasks.
-	admitted, err = repo.AdmitDelete(ctx, selection, false, false, true)
+	admitted, err = uc.AdmitDelete(ctx, repo, selection, false, false, true)
 	require.NoError(t, err)
-	deleted, err := repo.FinalizeDelete(ctx, admitted, false)
+	deleted, err := uc.FinalizeDelete(ctx, repo, admitted, false)
 	require.NoError(t, err)
 	require.Empty(t, deleted.TaskIDs)
 	require.Equal(t, selection.Project, deleted.ProjectDeleted.OrEmpty())
 	require.ElementsMatch(t, []string{"/main", "/wt"}, deleted.OrphanedDirectories)
-	_, err = repo.ProjectSummary(ctx, selection.Project)
+	_, err = uc.ReadSummary(ctx, repo, selection.Project)
 	require.ErrorIs(t, err, uc.ErrUnknownProject)
 }
 
@@ -129,28 +129,28 @@ func TestProjectDeleteRejectsNewExternalRoot(t *testing.T) {
 		Groups:           projectgroup.Filter{},
 		ScopeFingerprint: mo.None[string](),
 	}
-	admitted, err := repo.AdmitDelete(ctx, selection, false, false, true)
+	admitted, err := uc.AdmitDelete(ctx, repo, selection, false, false, true)
 	require.NoError(t, err)
 	require.Empty(t, admitted.IDs)
 
 	// Act by making the external root visible through delegated work before finalization.
 	reserveSession(t, executions)
-	_, err = repo.FinalizeDelete(ctx, admitted, false)
+	_, err = uc.FinalizeDelete(ctx, repo, admitted, false)
 
 	// Assert the new root and project survive and the aborted deletion releases the project guard.
 	require.ErrorIs(t, err, workspace.ErrProjectMembershipChanged)
 	require.NoError(t, repo.Abort(ctx, admitted))
-	summary, err := repo.ProjectSummary(ctx, key)
+	summary, err := uc.ReadSummary(ctx, repo, key)
 	require.NoError(t, err)
 	require.True(t, summary.Registered)
 	require.Equal(t, 1, summary.ActiveCount)
 	// Act on a fresh empty-only admission after the newly visible root arrived.
-	_, err = repo.AdmitDelete(ctx, selection, false, true, true)
+	_, err = uc.AdmitDelete(ctx, repo, selection, false, true, true)
 	// Assert the writer preserves that root even with stop confirmation.
 	require.ErrorIs(t, err, workspace.ErrProjectMembershipChanged)
 
 	// Act and assert normal permanent deletion can still admit the reviewed root.
-	retry, err := repo.AdmitDelete(ctx, selection, false, true, false)
+	retry, err := uc.AdmitDelete(ctx, repo, selection, false, true, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"orch-1"}, retry.IDs)
 	require.NoError(t, repo.Abort(ctx, retry))

@@ -21,15 +21,14 @@ func (s *Service) change(
 	ctx context.Context,
 	intent mo.Option[chat.Intent],
 	apply func(*sql.Tx, *chat.Receipt) (chat.State, error),
-) (chat.Receipt, bool, error) {
-	var receipt chat.Receipt
-	var replay bool
+) (uc.ChangeResult, error) {
+	var result uc.ChangeResult
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var err error
-		receipt, replay, err = changeTx(ctx, tx, intent, apply)
+		result, err = changeTx(ctx, tx, intent, apply)
 		return err
 	})
-	return receipt, replay, err
+	return result, err
 }
 
 // changeTx admits an operation using its caller's writer transaction.
@@ -38,10 +37,11 @@ func changeTx(
 	tx *sql.Tx,
 	intent mo.Option[chat.Intent],
 	apply func(*sql.Tx, *chat.Receipt) (chat.State, error),
-) (chat.Receipt, bool, error) {
+) (uc.ChangeResult, error) {
 	i, web := intent.Get()
 	var receipt chat.Receipt
 	var replay bool
+	var state chat.State
 	admit := func() error {
 		if web {
 			prior, current, readErr := viewrow.Receipt(tx.QueryRowContext(ctx, viewrow.ReceiptQuery, i.ID), i.ID)
@@ -58,20 +58,24 @@ func changeTx(
 			}
 			receipt.OperationID = i.ID
 		}
-		state, err := apply(tx, &receipt)
+		var err error
+		state, err = apply(tx, &receipt)
 		if err != nil {
 			return err
 		}
 		receipt.TaskID = state.ID
 		receipt.Epoch = state.Epoch
-		receipt.CommittedSteeringRevision = state.Controls.SteeringRevision
 		if !web {
 			return nil
 		}
 		return writeAdmittedReceipt(ctx, tx, i, state, &receipt)
 	}
 	err := admit()
-	return receipt, replay, err
+	return uc.ChangeResult{
+		Receipt:  receipt,
+		Replayed: replay,
+		State:    state,
+	}, err
 }
 
 // writeAdmittedReceipt stores the admitted intent and initial operation-specific coordinates.

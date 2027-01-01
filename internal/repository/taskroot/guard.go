@@ -61,13 +61,15 @@ func CheckGuard(ctx context.Context, tx *sql.Tx, id string) error {
 	return checkGuard(tx.QueryRowContext(ctx, query, id))
 }
 
+// ownerGuardQuery checks exclusions on the root registration.
+const ownerGuardQuery = BoundOwnerLineageCTE + ` SELECT EXISTS(SELECT 1 FROM lineage l
+ JOIN orchestrators root ON root.id=l.id
+ LEFT JOIN task_lifecycle_guards guard ON guard.id=root.id
+ WHERE l.parent IS NULL AND (guard.id IS NOT NULL OR root.archived_at_ms IS NOT NULL))`
+
 // CheckOwnerGuard checks a delegated owner's full root, not just its immediate parent.
 func CheckOwnerGuard(ctx context.Context, tx *sql.Tx, owner string) error {
-	const query = `SELECT EXISTS(SELECT 1 FROM task_owners own
- JOIN orchestrators root ON root.id=own.task_id
- LEFT JOIN task_lifecycle_guards guard ON guard.id=root.id
- WHERE own.owner_id=? AND (guard.id IS NOT NULL OR root.archived_at_ms IS NOT NULL))`
-	return checkGuard(tx.QueryRowContext(ctx, query, owner))
+	return checkGuard(tx.QueryRowContext(ctx, ownerGuardQuery, owner))
 }
 
 // checkGuard translates an exclusion into the shared stop admission error.
@@ -84,12 +86,19 @@ func checkGuard(row *sql.Row) error {
 
 // Guard excludes admissions until the owning lifecycle transaction finalizes or aborts.
 func Guard(ctx context.Context, tx *sql.Tx, id string) error {
-	if err := CheckGuard(ctx, tx, id); err != nil {
+	const query = `INSERT OR IGNORE INTO task_lifecycle_guards(id) VALUES(?)`
+	result, err := tx.ExecContext(ctx, query, id)
+	if err != nil {
 		return err
 	}
-	const query = `INSERT INTO task_lifecycle_guards(id) VALUES(?)`
-	_, err := tx.ExecContext(ctx, query, id)
-	return err
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return branch.ErrFenced
+	}
+	return nil
 }
 
 // Unguard drops only the exclusion for the operation's originally admitted root.

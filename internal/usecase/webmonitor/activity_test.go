@@ -188,7 +188,11 @@ func TestListTasksFleetActivity(t *testing.T) {
 	newer := navigationRow("chat-newer", "/beta", chat.Working, 20, 50, noOutcome)
 	faulted := navigationRow("chat-faulted", "/beta", chat.Working, 30, 80, noOutcome)
 	faultedState := faulted.Chat.MustGet()
-	faultedState.Status = chat.Failed
+	fault := chat.Fault{
+		ID:         faulted.ID,
+		Version:    faultedState.Version,
+		Diagnostic: "storage",
+	}
 	rows := []TaskRow{older, faulted, newer}
 
 	source.EXPECT().FleetCut().Return(FleetCut{
@@ -197,7 +201,7 @@ func TestListTasksFleetActivity(t *testing.T) {
 		RegistryRev: 1,
 	}).AnyTimes()
 	source.EXPECT().InspectLiveFaults().Return(nil).AnyTimes()
-	source.EXPECT().ChatFaults().Return(map[string]chat.State{"chat-faulted": faultedState}).AnyTimes()
+	source.EXPECT().ChatFaults().Return(map[string]chat.Fault{"chat-faulted": fault}).AnyTimes()
 	source.EXPECT().BackgroundProgress(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(mo.None[chat.BackgroundProgress]()).AnyTimes()
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).DoAndReturn(
