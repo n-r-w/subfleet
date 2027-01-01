@@ -27,6 +27,23 @@ func navigationRequest(t *testing.T, nav CodeNavigationUsecase, operation, body 
 	return rec
 }
 
+// TestNavigationSourceErrors verifies actionable responses for changed source files.
+func TestNavigationSourceErrors(t *testing.T) {
+	t.Parallel()
+	// Arrange source admission failures.
+	nav := NewMockCodeNavigationUsecase(gomock.NewController(t))
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{{ErrBinaryFile, http.StatusBadRequest}, {ErrFileTooLarge, http.StatusRequestEntityTooLarge}} {
+		nav.EXPECT().NavigateCode(gomock.Any(), gomock.Any()).Return(CodeNavigationResult{}, tc.err)
+		// Act through the strict definition route.
+		rec := navigationRequest(t, nav, "definition", `{"token":"tok","line":0,"character":0,"expected_hash":"hash"}`)
+		// Assert the response identifies a client-correctable file error.
+		require.Equal(t, tc.status, rec.Code)
+	}
+}
+
 // TestCodeNavigation verifies both strict operations and checkout selection.
 func TestCodeNavigation(t *testing.T) {
 	t.Parallel()

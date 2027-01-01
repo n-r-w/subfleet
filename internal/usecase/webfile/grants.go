@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
@@ -64,6 +65,19 @@ func (k grantKey) linkedGrantOwner() mo.Option[liveworkspace.GrantOwner] {
 		ProjectKey: k.origin.ID,
 		WorktreeID: k.checkoutID,
 	})
+}
+
+// reviewSelection restores the task or session that authorized a working-diff target.
+func (k grantKey) reviewSelection() codenav.Selection {
+	return codenav.Selection{
+		Token:      "",
+		TaskID:     k.origin.ID,
+		SessionID:  mo.EmptyableToOption(k.sessionID),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+		Root:       k.root,
+		Path:       k.relativePath,
+	}
 }
 
 // grant binds an opaque token and expiration timestamp to one grantKey.

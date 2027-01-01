@@ -3,6 +3,7 @@
 package webfile_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
@@ -52,17 +55,18 @@ func TestNavigationSession(t *testing.T) {
 		Root:       root,
 		Path:       "main.ts",
 	}
-	authorizer.EXPECT().AuthorizeCheckout(ctx, gitops.CheckoutAuthTarget{
+	authTarget := gitops.CheckoutAuthTarget{
 		TaskID:       mo.Some("task"),
 		SessionID:    selection.SessionID,
 		ProjectKey:   mo.None[string](),
 		WorktreeID:   mo.None[string](),
 		ExpectedRoot: root,
-	}).Return(gitops.AuthorizedCheckout{
+	}
+	authorizer.EXPECT().AuthorizeCheckout(ctx, authTarget).Return(gitops.AuthorizedCheckout{
 		Root:            root,
 		ProjectKey:      mo.None[string](),
 		WorktreeBaseRef: mo.None[string](),
-	}, nil).MinTimes(1)
+	}, nil).Times(4)
 	nav := webfile.NewNavigation(files, browser, authorizer)
 	// Act on the selected working file.
 	opened, err := nav.OpenNavigation(ctx, selection)
@@ -95,7 +99,7 @@ func TestNavigationSession(t *testing.T) {
 	view, err := files.InspectFile(ctx, target.Token)
 	require.NoError(t, err)
 	writable := files.IssueGrant(view.Origin, external)
-	_, err = files.SaveFile(ctx, web.SaveFileCommand{
+	_, err = nav.SaveFile(ctx, web.SaveFileCommand{
 		Token:        target.Token,
 		Content:      "changed",
 		ExpectedHash: view.ContentHash.MustGet(),
@@ -115,13 +119,34 @@ func TestNavigationSession(t *testing.T) {
 	require.Equal(t, "local.ts", local.DisplayPath)
 	require.False(t, local.ReadOnly)
 	// Act on a session-scoped save, then revoke only that session.
-	saved, err := files.SaveFile(ctx, web.SaveFileCommand{
+	saved, err := nav.SaveFile(ctx, web.SaveFileCommand{
 		Token:        local.Token,
 		Content:      "next",
 		ExpectedHash: view.ContentHash.MustGet(),
 	})
 	require.NoError(t, err)
 	require.Equal(t, sibling, saved.Path)
+	// Arrange a lost checkout and a removed session with unchanged target bytes.
+	for _, tc := range []struct{ cause, want error }{
+		{review.ErrStale, workspace.ErrStaleCheckout},
+		{web.ErrUnknownSession, web.ErrFileGrantInvalid},
+		{review.ErrProtected, web.ErrFileProtectedPath},
+		{review.ErrGitUnavailable, review.ErrGitUnavailable},
+	} {
+		authorizer.EXPECT().AuthorizeCheckout(ctx, authTarget).Return(gitops.AuthorizedCheckout{}, tc.cause)
+		// Act with a matching hash.
+		_, saveErr := nav.SaveFile(ctx, web.SaveFileCommand{
+			Token:        local.Token,
+			Content:      "unexpected",
+			ExpectedHash: saved.ContentHash.MustGet(),
+		})
+		// Assert authorization precedes replacement.
+		require.ErrorIs(t, saveErr, tc.want)
+		require.ErrorIs(t, saveErr, tc.cause)
+		data, readErr := os.ReadFile(sibling)
+		require.NoError(t, readErr)
+		require.Equal(t, "next", string(data))
+	}
 	files.RevokeOrigins(nil, []string{"member"})
 	_, err = files.InspectFile(ctx, local.Token)
 	// Assert the session capability expires independently of its parent task.
@@ -137,6 +162,34 @@ func TestNavigationSession(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, writable, same.Token)
 	require.False(t, same.ReadOnly)
+}
+
+// TestNavigationReplacement verifies content admission after a viewer file changes on disk.
+func TestNavigationReplacement(t *testing.T) {
+	t.Parallel()
+	// Arrange a host grant for a source path.
+	base := t.TempDir()
+	path := filepath.Join(base, "main.ts")
+	host := hostfile.New(func(string) bool { return false })
+	files := webfile.New(host, host, nil, time.Now, base, mo.None[string](), nil, nil, nil)
+	nav := webfile.NewNavigation(files, nil, nil)
+	token := files.IssueGrant(web.FileOrigin{
+		Kind: web.FileOriginTask,
+		ID:   "task",
+	}, path)
+	for _, tc := range []struct {
+		data []byte
+		want error
+	}{
+		{[]byte("x\x00"), web.ErrBinaryFile},
+		{bytes.Repeat([]byte("x"), (2<<20)+1), web.ErrFileTooLarge},
+	} {
+		require.NoError(t, os.WriteFile(path, tc.data, 0o600))
+		// Act on the replaced file.
+		_, err := nav.OpenNavigation(t.Context(), tokenSelection(token))
+		// Assert the viewer classification determines the navigation error.
+		require.ErrorIs(t, err, tc.want)
+	}
 }
 
 // tokenSelection requests navigation using only an existing viewer grant.

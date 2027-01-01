@@ -28,7 +28,11 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	hostWriter := NewMockHostFileWriter(ctrl)
 	projectWriter := NewMockProjectFileWriter(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil)
+	svc := NewNavigation(
+		New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil),
+		nil,
+		nil,
+	)
 	ctx := t.Context()
 
 	target := web.FileBrowserTarget{
@@ -161,7 +165,11 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	hostWriter := NewMockHostFileWriter(ctrl)
 	projectWriter := NewMockProjectFileWriter(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
-	svc := New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil)
+	svc := NewNavigation(
+		New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil),
+		nil,
+		nil,
+	)
 	ctx := t.Context()
 
 	reader.EXPECT().IsDenied("/host.txt").Return(false).Times(2)
@@ -412,7 +420,7 @@ func TestSaveFileBuildsViewFromCommittedOutcomeWithoutReopening(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	hostWriter := NewMockHostFileWriter(ctrl)
-	svc := New(reader, hostWriter, nil, time.Now, "", mo.None[string](), nil, nil, nil)
+	svc := NewNavigation(New(reader, hostWriter, nil, time.Now, "", mo.None[string](), nil, nil, nil), nil, nil)
 	ctx := t.Context()
 
 	const linkPath, resolvedPath = "/links/doc.md", "/real/dir/doc.md"

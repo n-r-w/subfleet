@@ -34,7 +34,6 @@ type Service struct {
 // Service serves file previews, conditional atomic writes, and lifecycle grant revocation.
 var (
 	_ lifecycle.Files             = (*Service)(nil)
-	_ web.FileUsecase             = (*Service)(nil)
 	_ webmonitor.FileGrantIssuer  = (*Service)(nil)
 	_ workbench.CheckoutFileSaver = (*Service)(nil)
 )

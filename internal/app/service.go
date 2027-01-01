@@ -385,9 +385,10 @@ func New(
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir, hostUser, git, workspaceStore, liveWorkspace, quotaSvc, executor)
+	navigation := webfile.NewNavigation(webFiles, browser, reviewer)
 	webCtrl := webcontroller.New(
 		monitor,
-		webFiles,
+		navigation,
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches, workspaces),
 		reviewer,
@@ -404,7 +405,7 @@ func New(
 		projectgroupuc.New(workspaceStore, observations),
 		chatTitles,
 		promptSuggestions,
-		codenav.New(webfile.NewNavigation(webFiles, browser, reviewer), navinfra.New()),
+		codenav.New(navigation, navinfra.New()),
 	)
 	var webHandler http.Handler
 	if webListener != nil {
