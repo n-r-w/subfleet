@@ -1,0 +1,2178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Unified Live Worktree Control — Target UI Mockup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Crect x='3' y='5' width='10' height='2' rx='1' fill='%23ffffff'/%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #080b10;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Outer reviewer chrome: strictly separated from .rv-frame */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 10px;
+    padding: 6px 12px;
+    background: #11161f;
+    border-bottom: 1px solid #263040;
+    font-size: 11.5px;
+  }
+  .rv-title { font-weight: 600; color: #e6edf3; font-size: 12.5px; white-space: nowrap; }
+  .rv-kind {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    border: 1px solid #304158;
+    background: #172130;
+    color: #93c5fd;
+  }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rv-label {
+    font-weight: 600;
+    color: #8fa2b8;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: #0b0f16;
+    border: 1px solid #263040;
+    border-radius: 7px;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: #93a3b8;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font: 500 11.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    overflow: auto;
+    background: #080b10;
+  }
+  .rv-frame {
+    width: 100%;
+    max-width: 1280px;
+    min-height: 560px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    transition: max-width 150ms ease;
+
+    /* Real Subfleet Dark Theme Tokens (web/src/styles.css) */
+    color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-link: #79c0ff;
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-q-popover-bg: #1c2128;
+    --sf-wt: #f28bc8;
+    --sf-tree-row-height: 22px;
+    --sf-tree-indent: 16px;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+  }
+  .rv-frame[data-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-link: #0550ae;
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-q-popover-bg: #ffffff;
+    --sf-wt: #ac226f;
+  }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
+  .rv-frame[data-viewport="mobile"] { max-width: 390px; --sf-tree-row-height: 28px; }
+
+  .rv-callout {
+    flex: none;
+    padding: 7px 14px;
+    background: #11161f;
+    border-top: 1px solid #263040;
+    color: #9fb1c8;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* Simulated Subfleet Web Workbench UI */
+  .sf-app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  .sf-topbar {
+    flex: none;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+    gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 3px; min-width: 0; }
+  .sf-brand { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13.5px; padding: 0 4px; white-space: nowrap; }
+  .sf-vdiv { width: 1px; height: 16px; background: var(--sf-border); margin: 0 2px; flex: none; }
+  .sf-status-dot {
+    width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--sf-hl-addition);
+  }
+  .sf-icon-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    flex: none;
+    transition: background 0.12s, color 0.12s;
+  }
+  .sf-icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: -1px; }
+  .sf-icon-btn[data-active="true"] { color: var(--sf-text); background: var(--sf-surface-hover); }
+  .sf-icon-btn[data-danger="true"]:hover { color: var(--sf-hl-keyword); background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent); }
+  .sf-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sf-corner-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--sf-accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+  }
+
+  /* Main three-column work layout */
+  .sf-work { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+  .sf-chats-rail {
+    width: 224px;
+    flex: none;
+    background: var(--sf-surface);
+    border-right: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-chats-rail,
+  .rv-frame[data-viewport="mobile"] .sf-chats-rail { display: none; }
+
+  .sf-rail-head {
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-search-input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12px;
+  }
+  .sf-search-input::placeholder { color: var(--sf-text-muted); }
+  .sf-search-input:focus { outline: none; border-color: var(--sf-accent); }
+
+  .sf-rail-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .sf-proj-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 4px;
+    border-radius: 6px;
+  }
+  .sf-proj-row[data-selected="true"] { background: var(--sf-surface-active); }
+  .sf-proj-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text);
+    font: 600 12.5px/1.3 inherit;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sf-proj-btn:hover { background: var(--sf-surface-hover); }
+  .sf-chat-card {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text);
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-chat-card:hover { background: var(--sf-surface-hover); }
+  .sf-chat-card[data-selected="true"] { background: var(--sf-surface-active); border-color: color-mix(in srgb, var(--sf-accent) 40%, var(--sf-border)); }
+  .sf-chat-card-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-chat-card-meta { font-size: 11px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; }
+  .sf-dot-live { width: 6px; height: 6px; border-radius: 50%; background: var(--sf-accent); flex: none; }
+
+  /* Center stage */
+  .sf-center { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--sf-bg); }
+  .sf-view-header {
+    flex: none;
+    padding: 7px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-view-header-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-view-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .sf-view-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+  .sf-view-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-left: 22px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .sf-view-meta code { font-family: var(--sf-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-wt-label { display: inline-flex; align-items: center; gap: 4px; color: var(--sf-text); font-weight: 500; min-width: 0; }
+  .sf-wt-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-inline-action {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-link);
+    font: 500 12px/1.2 inherit;
+    padding: 4px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-inline-action:hover { text-decoration: underline; text-underline-offset: 2px; background: var(--sf-surface-hover); }
+  .sf-inline-action:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: -1px; }
+  .sf-action-spacer { width: 26px; height: 26px; flex: none; display: inline-block; }
+  .sf-editor-btn {
+    appearance: none;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12px/1 inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sf-editor-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-editor-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .rv-frame[data-viewport="narrow"] .sf-editor-label,
+  .rv-frame[data-viewport="mobile"] .sf-editor-label { display: none; }
+
+  /* Chat timeline / center diff */
+  .sf-chat-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .sf-msg-user {
+    background: var(--sf-prompt-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+  }
+  .sf-msg-assistant { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .sf-step-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    width: fit-content;
+  }
+  .sf-composer {
+    flex: none;
+    margin: 0 12px 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+  .sf-btn-primary {
+    appearance: none;
+    border: 0;
+    background: var(--sf-accent);
+    color: #fff;
+    padding: 4px 10px;
+    height: 26px;
+    border-radius: 6px;
+    font: 500 12px/1 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .sf-btn-primary:hover { filter: brightness(1.08); }
+  .sf-btn-secondary {
+    appearance: none;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    padding: 4px 9px;
+    height: 26px;
+    border-radius: 6px;
+    font: 500 12px/1 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .sf-btn-secondary:hover { background: var(--sf-surface-hover); }
+
+  /* Inline Diff View in center stage */
+  .sf-diff-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--sf-bg); }
+  .sf-diff-head {
+    flex: none;
+    height: 36px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-diff-path {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .sf-diff-meta {
+    flex: none;
+    padding: 3px 10px;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sf-diff-code {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    background: var(--sf-code-bg);
+    padding: 8px 0;
+  }
+  .sf-diff-line { display: flex; padding: 0 12px; white-space: pre; }
+  .sf-diff-line-add { background: color-mix(in srgb, var(--sf-hl-addition) 14%, transparent); }
+  .sf-diff-line-del { background: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent); }
+  .sf-diff-ln { width: 32px; color: var(--sf-text-muted); user-select: none; flex: none; text-align: right; padding-right: 10px; }
+
+  /* Project Settings tabs & Worktrees panel */
+  .sf-proj-tabs {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    overflow-x: auto;
+  }
+  .sf-proj-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12.5px/1 inherit;
+    padding: 8px 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .sf-proj-tab[aria-selected="true"] { color: var(--sf-text); box-shadow: inset 0 -2px var(--sf-accent); }
+  .sf-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 500;
+    background: var(--sf-surface-hover);
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+  .sf-pill-wt {
+    color: var(--sf-wt);
+    border-color: color-mix(in srgb, var(--sf-wt) 40%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-wt) 10%, transparent);
+  }
+  .sf-proj-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .sf-wt-toolbar { display: flex; align-items: center; gap: 6px; }
+  .sf-wt-section-head {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-wt-list { display: flex; flex-direction: column; gap: 4px; }
+  .sf-wt-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    min-width: 0;
+  }
+  .sf-wt-row[data-selected="true"] {
+    border-color: var(--sf-accent);
+    background: var(--sf-surface-active);
+  }
+  .sf-wt-row-main {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-wt-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .sf-wt-row-branch { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-wt-row-sub { font-size: 11.5px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-wt-row-sub code { font-family: var(--sf-font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-wt-row-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+
+  /* Right Inspector Pane */
+  .sf-inspector-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 20;
+  }
+  .sf-inspector {
+    width: 332px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sf-surface);
+    border-left: 1px solid var(--sf-border);
+    position: relative;
+    z-index: 25;
+  }
+  .rv-frame[data-viewport="narrow"] .sf-inspector,
+  .rv-frame[data-viewport="mobile"] .sf-inspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(340px, 92%);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+  }
+  .rv-frame[data-viewport="mobile"] .sf-inspector { width: 100%; max-width: 374px; }
+  .rv-frame[data-viewport="narrow"] .sf-inspector-backdrop[data-open="true"],
+  .rv-frame[data-viewport="mobile"] .sf-inspector-backdrop[data-open="true"] { display: block; }
+  .rv-frame .sf-inspector[data-hidden="true"] { display: none; }
+
+  .sf-insp-tabs {
+    flex: none;
+    height: 36px;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 8px;
+    background: var(--sf-bg);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-insp-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 12.5px/1 inherit;
+    padding: 0 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .sf-insp-tab:hover { color: var(--sf-text); background: var(--sf-surface-hover); }
+  .sf-insp-tab[aria-pressed="true"] { color: var(--sf-text); box-shadow: inset 0 -2px var(--sf-accent); }
+  .sf-count {
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--sf-surface-hover);
+    color: var(--sf-text-muted);
+  }
+
+  /* NEW: Unified Inspector Checkout Context Strip (Changes / Files / Terminal) */
+  .sf-checkout-strip {
+    flex: none;
+    min-height: 34px;
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    position: relative;
+  }
+  .sf-checkout-strip[data-alternate="true"] {
+    background: color-mix(in srgb, var(--sf-wt) 9%, var(--sf-surface));
+    border-bottom-color: color-mix(in srgb, var(--sf-wt) 42%, var(--sf-border));
+  }
+  .sf-checkout-strip-id {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sf-checkout-strip-branch {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  /* Switcher trigger button (exact style from checkout-switcher.css) */
+  .sf-switcher-trigger {
+    appearance: none;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--sf-wt) 42%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-wt) 11%, transparent);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .sf-switcher-trigger:hover {
+    background: color-mix(in srgb, var(--sf-wt) 19%, transparent);
+    border-color: color-mix(in srgb, var(--sf-wt) 65%, var(--sf-border));
+  }
+  .sf-switcher-trigger[aria-expanded="true"],
+  .sf-switcher-trigger[data-active-worktree="true"] {
+    background: color-mix(in srgb, var(--sf-wt) 22%, transparent);
+    border-color: var(--sf-wt);
+  }
+  .sf-switcher-trigger:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+
+  /* Project header checkout switcher trigger */
+  .sf-proj-switcher-btn {
+    appearance: none;
+    height: 26px;
+    max-width: 280px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .sf-proj-switcher-btn[data-alternate="true"] {
+    border-color: color-mix(in srgb, var(--sf-wt) 55%, var(--sf-border));
+  }
+  .sf-proj-switcher-btn:hover { background: var(--sf-surface-hover); }
+  .sf-proj-switcher-btn-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .rv-frame[data-viewport="narrow"] .sf-proj-switcher-btn { max-width: 170px; }
+  .rv-frame[data-viewport="mobile"] .sf-proj-switcher-btn { max-width: 126px; }
+
+  /* Bounded in-place checkout popover */
+  .sf-popover-anchor { position: relative; }
+  .sf-popover {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    width: min(312px, calc(100vw - 28px));
+    max-height: calc(100vh - 140px);
+    padding: 6px;
+    border-radius: 8px;
+    background: var(--sf-q-popover-bg);
+    border: 1px solid var(--sf-border);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 60;
+  }
+  .sf-popover[data-align="left"] { right: auto; left: 0; }
+  .sf-popover-search {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    margin-bottom: 4px;
+    border: 1px solid var(--sf-btn-border);
+    border-radius: 6px;
+    background: var(--sf-surface);
+    color: var(--sf-text);
+    font: inherit;
+    font-size: 12px;
+    flex: none;
+  }
+  .sf-popover-search:focus { outline: none; border-color: var(--sf-accent); }
+  .sf-popover-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sf-popover-section {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+    padding: 5px 8px 2px;
+  }
+  .sf-popover-divider { height: 1px; background: var(--sf-border); margin: 4px 2px; flex: none; }
+  .sf-popover-item {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    color: var(--sf-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .sf-popover-item:hover { background: color-mix(in srgb, var(--sf-text) 8%, transparent); }
+  .sf-popover-item[aria-current="true"] { background: var(--sf-surface-active); }
+  .sf-popover-check { width: 14px; flex: none; margin-top: 2px; color: var(--sf-accent); font-size: 12px; }
+  .sf-popover-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .sf-popover-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .sf-popover-name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-popover-sub { font-family: var(--sf-font-mono); font-size: 11px; color: var(--sf-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-popover-sessions { margin-left: auto; font-size: 11px; color: var(--sf-text-muted); flex: none; }
+  .sf-removed-details { padding: 2px 6px; font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-removed-details summary { cursor: pointer; padding: 4px 2px; }
+  .sf-removed-row { display: flex; align-items: center; gap: 5px; padding: 3px 4px; font-family: var(--sf-font-mono); font-size: 11px; }
+
+  /* Changes tab body */
+  .sf-changes-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .sf-changes-head {
+    flex: none;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-back-link {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-link);
+    font: 500 12px/1.2 inherit;
+    padding: 2px 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .sf-back-link:hover .sf-link-text { text-decoration: underline; text-underline-offset: 2px; }
+  .sf-branch-btn {
+    appearance: none;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    cursor: pointer;
+  }
+  .sf-branch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-path-line {
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-legacy-shared {
+    font-size: 12px;
+    color: var(--sf-text);
+    padding: 2px 0;
+  }
+  .sf-tracking { font-size: 11.5px; color: var(--sf-text-muted); display: flex; justify-content: space-between; }
+  .sf-scope-bar {
+    flex: none;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+  }
+  .sf-scope-btn {
+    appearance: none;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    font: 500 12px/1 inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sf-scope-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Tree rows (shared Changes & Files geometry) */
+  .sf-tree-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 4px; }
+  .sf-group-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+  }
+  .sf-tree-row {
+    height: var(--sf-tree-row-height);
+    padding: 0 6px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--sf-text);
+    min-width: 0;
+  }
+  .sf-tree-row:hover { background: var(--sf-surface-hover); }
+  .sf-tree-row[data-active="true"] { background: var(--sf-surface-active); box-shadow: inset 2px 0 var(--sf-accent); }
+  .sf-tree-dir { color: var(--sf-text-muted); font-size: 12px; }
+  .sf-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-tree-stat { flex: none; font-family: var(--sf-font-mono); font-size: 11px; display: inline-flex; gap: 4px; align-items: center; }
+  .sf-stat-m { color: var(--sf-hl-warning); font-weight: 600; }
+  .sf-stat-u { color: var(--sf-hl-addition); font-weight: 600; }
+  .sf-stat-add { color: var(--sf-hl-addition); }
+  .sf-stat-del { color: var(--sf-hl-keyword); }
+  .sf-dir-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .sf-dir-dot-u { background: var(--sf-hl-addition); }
+  .sf-dir-dot-m { background: var(--sf-hl-warning); }
+  .sf-row-action {
+    display: none;
+    font-size: 11px;
+    color: var(--sf-link);
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 4px;
+    padding: 0 5px;
+    height: 18px;
+    line-height: 16px;
+    cursor: pointer;
+    flex: none;
+  }
+  .sf-tree-row:hover .sf-row-action { display: inline-flex; align-items: center; }
+  .sf-empty-note { padding: 14px 12px; color: var(--sf-text-muted); font-size: 12px; }
+
+  /* Files tab */
+  .sf-files-toolbar {
+    flex: none;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sf-seg-mini {
+    display: inline-flex;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .sf-seg-mini button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11.5px/1 inherit;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .sf-seg-mini button[aria-pressed="true"] { background: var(--sf-surface-active); color: var(--sf-text); }
+
+  /* Terminal tab */
+  .sf-term-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--sf-bg); }
+  .sf-term-head {
+    flex: none;
+    height: 34px;
+    padding: 0 6px 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-term-tab {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sf-term-cwd {
+    flex: none;
+    padding: 3px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sf-term-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px 10px;
+    background: var(--sf-code-bg);
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  .sf-term-prompt { color: var(--sf-hl-addition); }
+  .sf-term-branch { color: var(--sf-wt); }
+
+  /* Activity tab */
+  .sf-activity-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .sf-subagent-card {
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sf-subagent-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 600; }
+  .sf-subagent-path { font-family: var(--sf-font-mono); font-size: 11px; color: var(--sf-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Contextual error alert */
+  .sf-alert {
+    margin: 10px;
+    padding: 9px 11px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 55%, var(--sf-border));
+    background: color-mix(in srgb, var(--sf-hl-keyword) 10%, var(--sf-surface));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .sf-alert strong { color: var(--sf-text); font-size: 12.5px; }
+  .sf-alert p { margin: 0; color: var(--sf-text-muted); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
+    <span class="rv-title">Unified Live Worktree Control</span>
+    <span class="rv-kind" data-kind="target">Target spec</span>
+
+    <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">Surface</span>
+      <div class="rv-seg" data-rv-group="surface">
+        <button class="rv-btn" type="button" data-value="chat" aria-pressed="true">Chat View</button>
+        <button class="rv-btn" type="button" data-value="project" aria-pressed="false">Project View</button>
+      </div>
+    </div>
+
+    <div class="rv-group">
+      <span class="rv-label">State</span>
+      <div class="rv-seg" data-rv-group="state">
+        <button class="rv-btn" type="button" data-value="default" aria-pressed="true">Default</button>
+        <button class="rv-btn" type="button" data-value="single" aria-pressed="false">Single checkout</button>
+        <button class="rv-btn" type="button" data-value="missing" aria-pressed="false">Missing worktree</button>
+        <button class="rv-btn" type="button" data-value="many" aria-pressed="false">Many (7)</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-group">
+        <span class="rv-label">Viewport</span>
+        <div class="rv-seg" data-rv-group="viewport">
+          <button class="rv-btn" type="button" data-value="desktop" aria-pressed="true">Desktop</button>
+          <button class="rv-btn" type="button" data-value="narrow" aria-pressed="false">Narrow</button>
+          <button class="rv-btn" type="button" data-value="mobile" aria-pressed="false">Mobile</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">Theme</span>
+        <div class="rv-seg" data-rv-group="theme">
+          <button class="rv-btn" type="button" data-value="dark" aria-pressed="true">Dark</button>
+          <button class="rv-btn" type="button" data-value="light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="rv-stage">
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-state="default" aria-label="Simulated Web Workbench">
+      <div class="sf-app" id="sim-root"></div>
+    </section>
+  </main>
+
+  <footer class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <span class="rv-callout-scope">Target mockup: visual specification within agreed requirements; concrete widgets follow idiomatic primitives of the target stack.</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('sim-frame');
+  const root = document.getElementById('sim-root');
+  const calloutEl = document.getElementById('rv-callout-text');
+
+  // Inline SVG icons matching Subfleet entity iconography.
+  const ICON = {
+    folder: (sz = 14) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.8 4.2A1.2 1.2 0 0 1 3 3h3l1.4 1.5H13A1.2 1.2 0 0 1 14.2 5.7v6.1A1.2 1.2 0 0 1 13 13H3a1.2 1.2 0 0 1-1.2-1.2V4.2Z"/></svg>`,
+    worktree: (sz = 14) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="var(--sf-wt)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="11.5" cy="4.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 6.2c0 2.5-1.5 3.3-7 3.3"/></svg>`,
+    branch: (sz = 14) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="11.5" cy="4.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 6c0 2.3-1.4 3.1-7 3.1"/></svg>`,
+    back: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/><path d="M6 8h7"/></svg>`,
+    down: `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`,
+    refresh: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"/><path d="M13 2.8v2.7h-2.7"/></svg>`,
+    wifi: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6.2a8 8 0 0 1 11 0M4.8 8.7a4.7 4.7 0 0 1 6.4 0M7.2 11.2a1.3 1.3 0 0 1 1.6 0"/><circle cx="8" cy="12.6" r=".6" fill="currentColor"/></svg>`,
+    activity: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8.5h3l1.6-4.2 2.4 7.4 1.8-3.2h4.2"/></svg>`,
+    plus: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
+    copy: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1.4"/><path d="M3.5 11H3a1.2 1.2 0 0 1-1.2-1.2V3A1.2 1.2 0 0 1 3 1.8h6.8A1.2 1.2 0 0 1 11 3v.5"/></svg>`,
+    trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.2h11M6 4.2V2.8h4v1.4M4.2 4.2l.6 9h6.4l.6-9"/></svg>`,
+    search: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>`,
+    paneLeft: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.8"/><path d="M6 2.5v11"/></svg>`,
+    paneRight: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.8"/><path d="M10 2.5v11"/></svg>`,
+    code: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 4.5-3.2 3.5 3.2 3.5M10.5 4.5l3.2 3.5-3.2 3.5"/></svg>`,
+    dots: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
+    check: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.5 3.2 3.2L13 4.8"/></svg>`,
+    file: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3.5 2h6l3 3v9h-9V2Z"/><path d="M9.5 2v3h3"/></svg>`,
+    expand: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9.2 6.8M2.5 13.5l4.3-4.3"/></svg>`,
+  };
+
+  function makeWorktrees(state) {
+    const master = {
+      id: 'main',
+      kind: 'main',
+      branch: 'master',
+      path: '~/dev/nrw/subfleet-go',
+      fullPath: '/home/rvnikulenk/dev/nrw/subfleet-go',
+      upstream: 'origin/master',
+      ahead: 1,
+      behind: 0,
+      chats: 2,
+      running: 1,
+      committedOrigin: [{ dir: 'docs/specs/features/multi-session-orders', file: 'proposal.md', status: 'M', add: 7, del: 9 }],
+      committedMaster: [],
+      changes: [],
+      files: [
+        { dir: 'docs/specs/features/multi-session-orders', name: 'proposal.md', git: null },
+        { dir: 'internal/usecase/checkout', name: 'review.go', git: null },
+        { dir: 'web/src/components/changes', name: 'CheckoutIdentity.tsx', git: null },
+      ],
+    };
+    if (state === 'single') return [master];
+
+    const list = [
+      master,
+      {
+        id: 'wt-rm26',
+        kind: 'unregistered',
+        subagentSessions: 2,
+        branch: 'refactor/rm26-execution',
+        path: '/tmp/subfleet-rm26-exec-refactor',
+        fullPath: '/tmp/subfleet-rm26-exec-refactor',
+        upstream: null,
+        chats: 0,
+        running: 0,
+        committedOrigin: [{ dir: 'docs/specs/features/multi-session-orders', file: 'proposal.md', status: 'M', add: 7, del: 9 }],
+        committedMaster: [],
+        changes: [],
+        files: [
+          { dir: 'internal/usecase/execution', name: 'service.go', git: null },
+          { dir: 'internal/usecase/execution', name: 'session_actor.go', git: null },
+          { dir: 'docs/specs/features/post-rm12-execution-refactoring', name: 'proposal.md', git: null },
+        ],
+      },
+      {
+        id: 'wt-iss60',
+        kind: 'unregistered',
+        subagentSessions: 0,
+        branch: 'fix/iss60-navigation-history',
+        path: '/tmp/subfleet-iss60-nav-history',
+        fullPath: '/tmp/subfleet-iss60-nav-history',
+        upstream: null,
+        chats: 0,
+        running: 0,
+        missing: state === 'missing',
+        committedOrigin: [{ dir: 'docs/specs/features/multi-session-orders', file: 'proposal.md', status: 'M', add: 7, del: 9 }],
+        committedMaster: [],
+        changes: [
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', file: 'prd.md', status: 'U', add: 142, del: 0 },
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', file: 'scenarios.md', status: 'U', add: 96, del: 0 },
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', file: 'solution.md', status: 'U', add: 214, del: 0 },
+        ],
+        files: [
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', name: 'prd.md', git: 'U' },
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', name: 'scenarios.md', git: 'U' },
+          { dir: 'docs/specs/issues/web-workbench-navigation-history', name: 'solution.md', git: 'U' },
+          { dir: 'web/src/state', name: 'useReview.ts', git: null },
+        ],
+      },
+      {
+        id: 'wt-terminal',
+        kind: 'managed',
+        subagentSessions: 0,
+        branch: 'terminal',
+        path: '…/terminal-wt_a908',
+        fullPath: '/home/rvnikulenk/.local/state/subfleet/worktrees/subfleet-go/terminal-wt_a908',
+        upstream: null,
+        chats: 1,
+        running: 0,
+        committedOrigin: [],
+        committedMaster: [],
+        changes: [],
+        files: [
+          { dir: 'internal/usecase/terminal', name: 'scope.go', git: null },
+          { dir: 'web/src/components/terminal', name: 'TerminalPane.tsx', git: null },
+        ],
+      },
+      {
+        id: 'wt-detached',
+        kind: 'unregistered',
+        detached: true,
+        subagentSessions: 0,
+        branch: null,
+        path: '/tmp/wt-experiment',
+        fullPath: '/tmp/wt-experiment',
+        upstream: null,
+        chats: 0,
+        running: 0,
+        committedOrigin: [],
+        committedMaster: [],
+        changes: [{ dir: 'internal/infra/gitops', file: 'inspect.go', status: 'M', add: 14, del: 3 }],
+        files: [
+          { dir: 'internal/infra/gitops', name: 'inspect.go', git: 'M' },
+          { dir: 'internal/infra/gitworktree', name: 'refs.go', git: null },
+        ],
+      },
+    ];
+
+    if (state === 'many') {
+      list.push(
+        {
+          id: 'wt-sec',
+          kind: 'unregistered',
+          subagentSessions: 0,
+          branch: 'fix/go-security-patch',
+          path: '/tmp/subfleet-go-security-patch',
+          fullPath: '/tmp/subfleet-go-security-patch',
+          upstream: null,
+          chats: 0,
+          running: 0,
+          committedOrigin: [],
+          committedMaster: [{ dir: 'go.mod', file: 'go.mod', status: 'M', add: 2, del: 2 }],
+          changes: [],
+          files: [{ dir: '.', name: 'go.mod', git: null }],
+        },
+        {
+          id: 'wt-tmux',
+          kind: 'unregistered',
+          subagentSessions: 0,
+          branch: 'chore/remove-tmux',
+          path: '/tmp/subfleet-remove-tmux',
+          fullPath: '/tmp/subfleet-remove-tmux',
+          upstream: null,
+          chats: 0,
+          running: 0,
+          committedOrigin: [],
+          committedMaster: [],
+          changes: [],
+          files: [{ dir: 'internal/infra', name: 'terminal.go', git: null }],
+        },
+        {
+          id: 'wt-watch',
+          kind: 'unregistered',
+          subagentSessions: 0,
+          branch: 'fix/watch-repository-sessions',
+          path: '/tmp/subfleet-watch-repository-sessions',
+          fullPath: '/tmp/subfleet-watch-repository-sessions',
+          upstream: null,
+          chats: 0,
+          running: 0,
+          committedOrigin: [],
+          committedMaster: [],
+          changes: [],
+          files: [{ dir: 'internal/usecase/liveworkspace', name: 'service.go', git: null }],
+        },
+      );
+    }
+    return list;
+  }
+
+  const controls = {
+    version: 'proposed',
+    surface: 'chat',
+    state: 'default',
+    viewport: 'desktop',
+    theme: 'dark',
+  };
+
+  const ui = {
+    tab: 'changes',           // activity | changes | files | terminal
+    activeCheckoutId: 'wt-iss60',
+    popoverOpen: false,
+    projPopoverOpen: false,
+    scopePopoverOpen: false,
+    popoverQuery: '',
+    projSearch: '',
+    baseOverrides: {},        // checkoutId -> 'master' | 'origin/master'
+    openDiff: null,           // { checkoutId, dir, file, status, add, del, base }
+    highlightedFile: null,
+    importedIds: new Set(),
+    inspectorOpen: true,
+    filesMode: 'project',
+  };
+
+  function esc(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function getWorktrees() {
+    return makeWorktrees(controls.state).map((w) =>
+      ui.importedIds.has(w.id) ? { ...w, kind: 'external' } : w,
+    );
+  }
+
+  function effectiveCheckout(list) {
+    if (controls.state === 'single') return list[0];
+    if (controls.state === 'missing') {
+      const missing = list.find((w) => w.id === ui.activeCheckoutId);
+      return missing || list.find((w) => w.id === 'wt-iss60') || list[0];
+    }
+    if (controls.version === 'current') {
+      if (controls.surface === 'project') {
+        const reg = list.filter((w) => w.kind === 'main' || w.kind === 'managed' || w.kind === 'external');
+        return reg.find((w) => w.id === ui.activeCheckoutId) || reg[0];
+      }
+      // Current chat only knows main + subagent worktrees (wt-rm26).
+      const known = list.filter((w) => w.kind === 'main' || w.subagentSessions > 0);
+      return known.find((w) => w.id === ui.activeCheckoutId) || known.find((w) => w.id === 'wt-rm26') || list[0];
+    }
+    return list.find((w) => w.id === ui.activeCheckoutId) || list[0];
+  }
+
+  function defaultBaseFor(wt) {
+    if (controls.version === 'current') return 'origin/master';
+    // Proposed local-first baseline: local master on non-default branches/worktrees; origin/master on master itself.
+    return wt.branch === 'master' ? 'origin/master' : 'master';
+  }
+
+  function activeBaseFor(wt) {
+    return ui.baseOverrides[wt.id] || defaultBaseFor(wt);
+  }
+
+  function updateCallout(activeWt) {
+    const label = activeWt.branch || 'Detached HEAD';
+    if (controls.version === 'current') {
+      if (controls.surface === 'chat') {
+        calloutEl.innerHTML = `<strong>Current (Chat View):</strong> Switcher lives only inside <code>Changes</code> and sees only subagent worktrees (<code>fix/iss60-navigation-history</code> is invisible); <code>Shared worktree · Includes changes by others.</code> fires on clean multi-session worktrees; default base <code>origin/master</code> surfaces unrelated RM68 commits; <code>Files</code> and <code>Terminal</code> stay pinned to <code>master</code>.`;
+      } else {
+        calloutEl.innerHTML = `<strong>Current (Project View):</strong> Checkout switcher and <code>Worktrees</code> tab show only registered checkouts (<code>master</code>, <code>terminal</code>); unregistered live worktrees under <code>/tmp/...</code> stay hidden behind <code>Import external worktree</code>.`;
+      }
+      return;
+    }
+    if (controls.state === 'single') {
+      calloutEl.innerHTML = `<strong>Proposed (Single checkout):</strong> When no alternate live worktrees exist and the root checkout is active, the unified Inspector checkout strip is omitted completely (<code>0px</code> extra chrome) and Project View omits the checkout switcher.`;
+      return;
+    }
+    if (controls.state === 'missing') {
+      calloutEl.innerHTML = `<strong>Proposed (Missing worktree):</strong> When an unregistered worktree disappears on disk while selected (<code>${esc(label)}</code>), <code>Changes</code>, <code>Files</code>, and <code>Terminal</code> show contextual recovery while the unified checkout strip keeps 1-click <code>← Back to master</code> and switching available.`;
+      return;
+    }
+    if (controls.surface === 'chat') {
+      calloutEl.innerHTML = `<strong>Proposed (Chat View · ${esc(label)}):</strong> One unified checkout strip above <code>Changes</code>, <code>Files</code>, and <code>Terminal</code> (omitted on <code>Activity</code>) switches all three tabs together across subagent and unregistered live worktrees; misleading shared-worktree warning is removed; default comparison base is local <code>master</code> on non-default branches and <code>origin/master</code> on <code>master</code>.`;
+    } else {
+      calloutEl.innerHTML = `<strong>Proposed (Project View · ${esc(label)}):</strong> Header switcher and <code>Worktrees</code> tab expose unregistered live worktrees for 1-click inspection across <code>Changes</code>, <code>Files</code>, <code>Terminal</code>, and external editor without prior import, with inline <code>Import</code> for named branches and zero disk-delete actions.`;
+    }
+  }
+
+  function renderPopover(list, activeWt, mode) {
+    const alts = list.filter((w) => w.kind !== 'main' && !w.missing);
+    const showFilter = alts.length >= 5;
+    const q = showFilter ? ui.popoverQuery.trim().toLowerCase() : '';
+    const match = (w) => !q || (w.branch || 'detached head').toLowerCase().includes(q) || w.path.toLowerCase().includes(q);
+    const rootWt = list[0];
+
+    const renderItem = (w, extra = '') => {
+      const name = w.branch || 'Detached HEAD';
+      const isActive = w.id === activeWt.id;
+      const icon = w.kind === 'main' ? ICON.folder(13) : ICON.worktree(13);
+      return `<button type="button" class="sf-popover-item" data-pick-wt="${esc(w.id)}" aria-current="${isActive ? 'true' : 'false'}">
+        <span class="sf-popover-check">${isActive ? ICON.check : ''}</span>
+        <span class="sf-popover-body">
+          <span class="sf-popover-top">
+            ${icon}
+            <span class="sf-popover-name" title="${esc(name)}">${esc(name)}</span>
+            ${extra}
+          </span>
+          <span class="sf-popover-sub" title="${esc(w.fullPath)}">${esc(w.path)}</span>
+        </span>
+      </button>`;
+    };
+
+    let sections = '';
+    if (mode === 'chat') {
+      const subagents = alts.filter((w) => w.subagentSessions > 0 && match(w));
+      const others = alts.filter((w) => !w.subagentSessions && match(w));
+      if (match(rootWt)) {
+        sections += `<div class="sf-popover-section">Chat checkout</div>${renderItem(rootWt)}`;
+      }
+      if (subagents.length) {
+        sections += `<div class="sf-popover-divider"></div><div class="sf-popover-section">Subagent checkouts</div>`;
+        sections += subagents.map((w) => renderItem(w, w.subagentSessions > 1 ? `<span class="sf-popover-sessions" title="${w.subagentSessions} sessions">×${w.subagentSessions}</span>` : '')).join('');
+      }
+      if (controls.version === 'proposed' && others.length) {
+        sections += `<div class="sf-popover-divider"></div><div class="sf-popover-section">Other worktrees</div>`;
+        sections += others.map((w) => renderItem(w, w.kind === 'external' ? `<span class="sf-pill">External</span>` : '')).join('');
+      }
+      if (!q) {
+        sections += `<div class="sf-popover-divider"></div>
+          <details class="sf-removed-details">
+            <summary>Removed subagent checkouts</summary>
+            <div class="sf-removed-row">${ICON.worktree(12)}<span>/tmp/subfleet-old-audit</span></div>
+          </details>`;
+      }
+    } else {
+      const registered = alts.filter((w) => (w.kind === 'managed' || w.kind === 'external') && match(w));
+      const unregistered = alts.filter((w) => w.kind === 'unregistered' && match(w));
+      if (match(rootWt)) {
+        sections += `<div class="sf-popover-section">Main checkout</div>${renderItem(rootWt, `<span class="sf-pill">Main</span>`)}`;
+      }
+      if (registered.length) {
+        sections += `<div class="sf-popover-divider"></div><div class="sf-popover-section">Registered worktrees</div>`;
+        sections += registered.map((w) => renderItem(w, w.kind === 'external' ? `<span class="sf-pill">External</span>` : '')).join('');
+      }
+      if (controls.version === 'proposed' && unregistered.length) {
+        sections += `<div class="sf-popover-divider"></div><div class="sf-popover-section">Unregistered worktrees</div>`;
+        sections += unregistered.map((w) => renderItem(w)).join('');
+      }
+    }
+
+    if (!sections) {
+      sections = `<div class="sf-empty-note">No matching checkouts.</div>`;
+    }
+
+    return `<div class="sf-popover" role="dialog" aria-label="Switch checkout" data-align="${mode === 'project' ? 'right' : 'right'}">
+      ${showFilter ? `<input class="sf-popover-search" type="search" data-popover-filter placeholder="Filter by branch or path…" value="${esc(ui.popoverQuery)}" aria-label="Filter checkouts" />` : ''}
+      <div class="sf-popover-scroll">${sections}</div>
+    </div>`;
+  }
+
+  function renderChangesTab(list, activeWt) {
+    const isCurrentChat = controls.version === 'current' && controls.surface === 'chat';
+    const isAlt = activeWt.kind !== 'main';
+    const label = activeWt.branch || 'Detached HEAD';
+    const base = activeBaseFor(activeWt);
+    const committed = base === 'origin/master' ? activeWt.committedOrigin : activeWt.committedMaster;
+    const changes = activeWt.changes || [];
+
+    if (activeWt.missing) {
+      const stripShown = controls.version === 'proposed' && controls.surface === 'chat';
+      return `<div class="sf-changes-pane">
+        <div class="sf-changes-head">
+          <div class="sf-row">
+            ${stripShown
+              ? `<div class="sf-path-line" style="flex:1" title="${esc(activeWt.fullPath)}">${esc(activeWt.path)}</div>`
+              : `<strong class="sf-checkout-strip-branch" style="flex:1">${esc(label)}</strong>`}
+            <button type="button" class="sf-icon-btn" title="Refresh">${ICON.refresh}</button>
+          </div>
+          ${!stripShown ? `<div class="sf-path-line" title="${esc(activeWt.fullPath)}">${esc(activeWt.path)}</div>` : ''}
+        </div>
+        <div class="sf-alert" role="alert">
+          <strong>Directory not found</strong>
+          <p>This worktree directory no longer exists on disk. Switch back to master or another active checkout.</p>
+          ${!stripShown ? `<div><button type="button" class="sf-btn-secondary" data-pick-wt="main">Back to master</button></div>` : ''}
+        </div>
+      </div>`;
+    }
+
+    const subagentCount = list.filter((w) => w.subagentSessions > 0).length;
+
+    let treeHtml = '';
+    if (changes.length > 0) {
+      treeHtml += `<div class="sf-group-hdr"><span>CHANGES ${changes.length}</span></div>`;
+      const dir = changes[0].dir;
+      treeHtml += `<div class="sf-tree-row sf-tree-dir"><span>▾</span>${ICON.folder(12)}<span class="sf-tree-name">${esc(dir)}</span></div>`;
+      for (const f of changes) {
+        const sel = ui.openDiff && ui.openDiff.file === f.file && ui.openDiff.checkoutId === activeWt.id;
+        treeHtml += `<div class="sf-tree-row" style="padding-left:20px" data-active="${sel}" data-open-diff="${esc(f.file)}" data-diff-dir="${esc(f.dir)}" data-diff-status="${esc(f.status)}" data-diff-add="${f.add}" data-diff-del="${f.del}">
+          ${ICON.file}
+          <span class="sf-tree-name">${esc(f.file)}</span>
+          <button type="button" class="sf-row-action" data-show-in-files="${esc(f.file)}">Show in Files</button>
+          <span class="sf-tree-stat">
+            <span class="${f.status === 'U' ? 'sf-stat-u' : 'sf-stat-m'}">${esc(f.status)}</span>
+            ${f.add ? `<span class="sf-stat-add">+${f.add}</span>` : ''}
+            ${f.del ? `<span class="sf-stat-del">-${f.del}</span>` : ''}
+          </span>
+        </div>`;
+      }
+    }
+    if (committed.length > 0) {
+      treeHtml += `<div class="sf-group-hdr"><span>COMMITTED ${committed.length}</span><span>${esc(base)}</span></div>`;
+      for (const f of committed) {
+        const sel = ui.openDiff && ui.openDiff.file === f.file && ui.openDiff.checkoutId === activeWt.id;
+        treeHtml += `<div class="sf-tree-row sf-tree-dir"><span>▾</span>${ICON.folder(12)}<span class="sf-tree-name">${esc(f.dir)}</span></div>`;
+        treeHtml += `<div class="sf-tree-row" style="padding-left:20px" data-active="${sel}" data-open-diff="${esc(f.file)}" data-diff-dir="${esc(f.dir)}" data-diff-status="${esc(f.status)}" data-diff-add="${f.add}" data-diff-del="${f.del}">
+          ${ICON.file}
+          <span class="sf-tree-name">${esc(f.file)}</span>
+          <span class="sf-tree-stat">
+            <span class="sf-stat-m">${esc(f.status)}</span>
+            <span class="sf-stat-add">+${f.add}</span>
+            <span class="sf-stat-del">-${f.del}</span>
+          </span>
+        </div>`;
+      }
+    }
+    if (!treeHtml) {
+      treeHtml = `<div class="sf-empty-note">Working tree clean · No committed changes against <code>${esc(base)}</code>.</div>`;
+    }
+
+    const baseMenu = ui.scopePopoverOpen ? `<div class="sf-popover" data-align="left" style="width:210px">
+      <div class="sf-popover-section">Compare to branch</div>
+      <button type="button" class="sf-popover-item" data-pick-base="master" aria-current="${base === 'master'}">
+        <span class="sf-popover-check">${base === 'master' ? ICON.check : ''}</span>
+        <span class="sf-popover-body"><span class="sf-popover-name">master</span><span class="sf-popover-sub">Local default branch</span></span>
+      </button>
+      <button type="button" class="sf-popover-item" data-pick-base="origin/master" aria-current="${base === 'origin/master'}">
+        <span class="sf-popover-check">${base === 'origin/master' ? ICON.check : ''}</span>
+        <span class="sf-popover-body"><span class="sf-popover-name">origin/master</span><span class="sf-popover-sub">Remote default branch</span></span>
+      </button>
+    </div>` : '';
+
+    return `<div class="sf-changes-pane">
+      <div class="sf-changes-head">
+        ${isCurrentChat && isAlt ? `<div><button type="button" class="sf-back-link" data-pick-wt="main">${ICON.back}<span class="sf-link-text">Back to master</span></button></div>` : ''}
+        <div class="sf-row">
+          <button type="button" class="sf-branch-btn" title="Branch: ${esc(label)}">
+            ${(isAlt && (isCurrentChat || controls.surface === 'project')) ? ICON.worktree(13) : ICON.branch(13)}
+            <span>${esc(label)}</span>
+            ${ICON.down}
+          </button>
+          <span style="flex:1"></span>
+          ${isCurrentChat && subagentCount > 0 ? `<div class="sf-popover-anchor">
+            <button type="button" class="sf-switcher-trigger" data-toggle-popover="chat" data-active-worktree="${isAlt}" aria-expanded="${ui.popoverOpen}">
+              ${ICON.worktree(13)}<span>${subagentCount}</span>${ICON.down}
+            </button>
+            ${ui.popoverOpen ? renderPopover(list, activeWt, 'chat') : ''}
+          </div>` : ''}
+          <button type="button" class="sf-icon-btn" title="Refresh changes">${ICON.refresh}</button>
+        </div>
+        <div class="sf-path-line" title="${esc(activeWt.fullPath)}">${esc(activeWt.path)}</div>
+        ${isCurrentChat && activeWt.subagentSessions > 1 ? `<div class="sf-legacy-shared">Shared worktree · Includes changes by others.</div>` : ''}
+        <div class="sf-tracking">
+          <span>${activeWt.upstream ? esc(activeWt.upstream) : 'No upstream'}</span>
+          <span>${activeWt.upstream ? `↑${activeWt.ahead} ↓${activeWt.behind}` : ''}</span>
+        </div>
+        <div>
+          <button type="button" class="sf-btn-primary">${activeWt.upstream ? 'Push' : 'Publish Branch'} ${ICON.down}</button>
+        </div>
+      </div>
+      <div class="sf-scope-bar">
+        <div class="sf-popover-anchor" style="min-width:0;max-width:100%">
+          <button type="button" class="sf-scope-btn" data-toggle-scope aria-expanded="${ui.scopePopoverOpen}">
+            <span>All changes · ${esc(base)}</span>
+            ${ICON.down}
+          </button>
+          ${baseMenu}
+        </div>
+        <button type="button" class="sf-icon-btn" title="Search file paths">${ICON.search}</button>
+      </div>
+      <div class="sf-tree-scroll">${treeHtml}</div>
+    </div>`;
+  }
+
+  function renderFilesTab(list, activeWt) {
+    // In Current Chat View, Files stays pinned to master regardless of active checkout!
+    const shownWt = (controls.version === 'current' && controls.surface === 'chat') ? list[0] : activeWt;
+
+    if (shownWt.missing) {
+      return `<div class="sf-changes-pane">
+        <div class="sf-files-toolbar">
+          <div class="sf-seg-mini">
+            <button type="button" aria-pressed="true">Project</button>
+            <button type="button" aria-pressed="false">File system</button>
+          </div>
+        </div>
+        <div class="sf-alert" role="alert">
+          <strong>Working directory not found</strong>
+          <p><code>${esc(shownWt.path)}</code> was removed from disk.</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="sf-btn-secondary" data-pick-wt="main">Back to master</button>
+            <button type="button" class="sf-btn-secondary" data-files-mode="filesystem">Switch to File system</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    const grouped = new Map();
+    for (const f of shownWt.files) {
+      if (!grouped.has(f.dir)) grouped.set(f.dir, []);
+      grouped.get(f.dir).push(f);
+    }
+    let tree = '';
+    for (const [dir, items] of grouped) {
+      const hasU = items.some((i) => i.git === 'U');
+      const hasM = items.some((i) => i.git === 'M');
+      tree += `<div class="sf-tree-row sf-tree-dir">
+        <span>▾</span>${ICON.folder(12)}
+        <span class="sf-tree-name">${esc(dir)}</span>
+        ${hasM ? `<span class="sf-dir-dot sf-dir-dot-m"></span>` : hasU ? `<span class="sf-dir-dot sf-dir-dot-u"></span>` : ''}
+      </div>`;
+      for (const f of items) {
+        const hi = ui.highlightedFile === f.name;
+        tree += `<div class="sf-tree-row" style="padding-left:20px" data-active="${hi}" data-select-file="${esc(f.name)}">
+          ${ICON.file}
+          <span class="sf-tree-name">${esc(f.name)}</span>
+          ${f.git ? `<span class="sf-tree-stat ${f.git === 'U' ? 'sf-stat-u' : 'sf-stat-m'}">${esc(f.git)}</span>` : ''}
+        </div>`;
+      }
+    }
+
+    return `<div class="sf-changes-pane">
+      <div class="sf-files-toolbar">
+        <div class="sf-seg-mini">
+          <button type="button" data-files-mode="project" aria-pressed="${ui.filesMode === 'project'}">Project</button>
+          <button type="button" data-files-mode="filesystem" aria-pressed="${ui.filesMode === 'filesystem'}">File system</button>
+        </div>
+        <span style="flex:1"></span>
+        <button type="button" class="sf-icon-btn" title="Search files">${ICON.search}</button>
+        <button type="button" class="sf-icon-btn" title="Refresh">${ICON.refresh}</button>
+        <button type="button" class="sf-icon-btn" title="More options">${ICON.dots}</button>
+      </div>
+      <div class="sf-tree-scroll">
+        ${ui.filesMode === 'filesystem' ? `<div class="sf-empty-note">Browsing host filesystem at <code>${esc(shownWt.path)}</code></div>` : tree}
+      </div>
+    </div>`;
+  }
+
+  function renderTerminalTab(list, activeWt) {
+    // In Current Chat View, Terminal stays pinned to master (root chat directory)!
+    const shownWt = (controls.version === 'current' && controls.surface === 'chat') ? list[0] : activeWt;
+    const branch = shownWt.branch || 'HEAD';
+
+    if (shownWt.missing) {
+      return `<div class="sf-term-pane">
+        <div class="sf-term-head">
+          <span style="font-size:12px;color:var(--sf-text-muted);flex:1">Terminal sessions</span>
+          <button type="button" class="sf-icon-btn" disabled title="New terminal tab">${ICON.plus}</button>
+        </div>
+        <div class="sf-term-cwd" title="${esc(shownWt.fullPath)}">${esc(shownWt.path)}</div>
+        <div class="sf-alert" role="alert">
+          <strong>Terminal unavailable</strong>
+          <p>Working directory does not exist on disk.</p>
+          <div><button type="button" class="sf-btn-secondary" data-pick-wt="main">Back to master</button></div>
+        </div>
+      </div>`;
+    }
+
+    const statusOut = shownWt.changes.length
+      ? shownWt.changes.map((c) => `${c.status === 'U' ? '??' : ' M'} ${c.dir}/${c.file}`).join('\n')
+      : 'nothing to commit, working tree clean';
+
+    return `<div class="sf-term-pane">
+      <div class="sf-term-head">
+        <div class="sf-term-tab"><span class="sf-dot-live" style="background:var(--sf-hl-addition)"></span><span>bash 1</span></div>
+        <span style="flex:1"></span>
+        <button type="button" class="sf-icon-btn" title="New terminal tab">${ICON.plus}</button>
+        <button type="button" class="sf-icon-btn" title="Expand to full width">${ICON.expand}</button>
+      </div>
+      <div class="sf-term-cwd" title="${esc(shownWt.fullPath)}">${esc(shownWt.path)}</div>
+      <div class="sf-term-body"><span class="sf-term-prompt">dev@host</span>:<span style="color:var(--sf-hl-value)">${esc(shownWt.path)}</span> (<span class="sf-term-branch">${esc(branch)}</span>)$ git status -sb
+## ${esc(branch)}
+${esc(statusOut)}
+<span class="sf-term-prompt">dev@host</span>:<span style="color:var(--sf-hl-value)">${esc(shownWt.path)}</span> (<span class="sf-term-branch">${esc(branch)}</span>)$ ▌</div>
+    </div>`;
+  }
+
+  function renderActivityTab() {
+    return `<div class="sf-activity-body">
+      <div class="sf-subagent-card">
+        <div class="sf-subagent-top"><span>investigator · sf-1</span><span class="sf-pill">Running</span></div>
+        <div style="font-size:11.5px;color:var(--sf-text-muted)">Audit FND.37–FND.39 in execution lifecycle</div>
+        <div class="sf-subagent-path">${ICON.worktree(11)} /tmp/subfleet-rm26-exec-refactor</div>
+      </div>
+      <div class="sf-subagent-card">
+        <div class="sf-subagent-top"><span>investigator · sf-2</span><span class="sf-pill">Running</span></div>
+        <div style="font-size:11.5px;color:var(--sf-text-muted)">Audit FND.40–FND.43 stop &amp; queue paths</div>
+        <div class="sf-subagent-path">${ICON.worktree(11)} /tmp/subfleet-rm26-exec-refactor</div>
+      </div>
+    </div>`;
+  }
+
+  function renderInspector(list, activeWt) {
+    const isProject = controls.surface === 'project';
+    const currentTab = isProject && ui.tab === 'activity' ? 'changes' : ui.tab;
+    const altCount = list.filter((w) => w.kind !== 'main' && !w.missing).length;
+    const isAlt = activeWt.kind !== 'main';
+    const showUnifiedStrip = controls.version === 'proposed' && !isProject && currentTab !== 'activity' && (altCount > 0 || isAlt);
+    const label = activeWt.branch || 'Detached HEAD';
+    const hidden = (controls.viewport !== 'desktop' && !ui.inspectorOpen);
+
+    let body = '';
+    if (currentTab === 'activity') body = renderActivityTab();
+    else if (currentTab === 'changes') body = renderChangesTab(list, activeWt);
+    else if (currentTab === 'files') body = renderFilesTab(list, activeWt);
+    else body = renderTerminalTab(list, activeWt);
+
+    const strip = showUnifiedStrip ? `<div class="sf-checkout-strip" data-alternate="${isAlt}">
+      ${isAlt ? `<button type="button" class="sf-icon-btn" data-pick-wt="main" aria-label="Back to master" title="Back to master">${ICON.back}</button>` : ''}
+      <div class="sf-checkout-strip-id" title="${esc(label)} · ${esc(activeWt.fullPath)}">
+        ${isAlt ? ICON.worktree(13) : ICON.folder(13)}
+        <span class="sf-checkout-strip-branch">${esc(label)}</span>
+      </div>
+      <div class="sf-popover-anchor">
+        <button type="button" class="sf-switcher-trigger" data-toggle-popover="chat" data-active-worktree="${isAlt}" aria-expanded="${ui.popoverOpen}" aria-label="Switch checkout (${altCount} worktrees)" title="Switch checkout (${altCount} worktrees)">
+          ${ICON.worktree(13)}<span>${altCount}</span>${ICON.down}
+        </button>
+        ${ui.popoverOpen ? renderPopover(list, activeWt, 'chat') : ''}
+      </div>
+    </div>` : '';
+
+    return `<div class="sf-inspector-backdrop" data-open="${controls.viewport !== 'desktop' && ui.inspectorOpen}" data-close-inspector></div>
+    <aside class="sf-inspector" data-hidden="${hidden}" aria-label="Inspector">
+      <div class="sf-insp-tabs">
+        ${!isProject ? `<button type="button" class="sf-insp-tab" data-tab="activity" aria-pressed="${currentTab === 'activity'}">Activity <span class="sf-count">2</span></button>` : ''}
+        <button type="button" class="sf-insp-tab" data-tab="changes" aria-pressed="${currentTab === 'changes'}">Changes</button>
+        <button type="button" class="sf-insp-tab" data-tab="files" aria-pressed="${currentTab === 'files'}">Files</button>
+        <button type="button" class="sf-insp-tab" data-tab="terminal" aria-pressed="${currentTab === 'terminal'}">Terminal</button>
+      </div>
+      ${strip}
+      ${body}
+    </aside>`;
+  }
+
+  function renderCenterDiff() {
+    const d = ui.openDiff;
+    return `<div class="sf-diff-stage">
+      <div class="sf-diff-head">
+        <button type="button" class="sf-icon-btn" data-close-diff aria-label="Back" title="Back">${ICON.back}</button>
+        ${ICON.file}
+        <span class="sf-diff-path" title="${esc(d.dir)}/${esc(d.file)}">${esc(d.dir)}/${esc(d.file)}</span>
+        <button type="button" class="sf-btn-secondary" data-show-in-files="${esc(d.file)}">Open in Files</button>
+      </div>
+      <div class="sf-diff-meta">
+        <span>${esc(d.status === 'U' ? 'Untracked file' : `Committed · ${d.base}`)}</span>
+        <span class="sf-wt-label">${ICON.worktree(12)}<span>${esc(d.branch)}</span></span>
+      </div>
+      <div class="sf-diff-code">
+        ${d.file === 'proposal.md'
+          ? `<div class="sf-diff-line"><span class="sf-diff-ln">1</span><span># RM68: Multi-session Orders, clean-context phase orchestration</span></div>
+             <div class="sf-diff-line sf-diff-line-del"><span class="sf-diff-ln">6</span><span>- Tracks Phase 3 telemetry after RM45 lands.</span></div>
+             <div class="sf-diff-line sf-diff-line-add"><span class="sf-diff-ln">6</span><span>+ Adds inline verification artifact previews and per-phase usage breakdowns.</span></div>`
+          : `<div class="sf-diff-line sf-diff-line-add"><span class="sf-diff-ln">1</span><span>+ # ISS.60: Workbench Navigation &amp; History</span></div>
+             <div class="sf-diff-line sf-diff-line-add"><span class="sf-diff-ln">2</span><span>+ </span></div>
+             <div class="sf-diff-line sf-diff-line-add"><span class="sf-diff-ln">3</span><span>+ Preserves browser history depth across inspector and file inspection flows.</span></div>`}
+      </div>
+    </div>`;
+  }
+
+  function renderChatCenter() {
+    if (ui.openDiff) return renderCenterDiff();
+    return `<header class="sf-view-header">
+      <div class="sf-view-header-top">
+        <h1 class="sf-view-title">Рефакторинг выполнения RM26 без изменения поведения</h1>
+        <div class="sf-view-tools">
+          <button type="button" class="sf-editor-btn" title="Open in VS Code">${ICON.code}<span class="sf-editor-label">VS Code</span></button>
+          <button type="button" class="sf-icon-btn" title="New chat">${ICON.plus}</button>
+          <button type="button" class="sf-icon-btn" title="More actions">${ICON.dots}</button>
+        </div>
+      </div>
+    </header>
+    <div class="sf-chat-body">
+      <div class="sf-msg-user">Создай git worktree <code>/tmp/subfleet-rm26-exec-refactor</code> с веткой <code>refactor/rm26-execution</code> от <code>master</code> и проведи аудит находок RM26.</div>
+      <div class="sf-msg-assistant">
+        <div class="sf-step-chip">${ICON.worktree(12)}<span>Created worktree <code>/tmp/subfleet-rm26-exec-refactor</code> from <code>master</code></span></div>
+        <div class="sf-step-chip">${ICON.activity}<span>Launched 2 <code>investigator</code> subagents in <code>/tmp/subfleet-rm26-exec-refactor</code></span></div>
+        <p style="margin:2px 0;color:var(--sf-text-muted)">Parallel audits are running in the worktree. No files have been modified yet.</p>
+      </div>
+    </div>
+    <div class="sf-composer">
+      <span>Message orchestrator…</span>
+      <button type="button" class="sf-btn-primary">Send ↵</button>
+    </div>`;
+  }
+
+  function renderProjectCenter(list, activeWt) {
+    if (ui.openDiff) return renderCenterDiff();
+    const isProposed = controls.version === 'proposed';
+    const visibleSwitchList = isProposed ? list : list.filter((w) => w.kind === 'main' || w.kind === 'managed' || w.kind === 'external');
+    const hasSwitcher = visibleSwitchList.length > 1;
+    const isAlt = activeWt.kind !== 'main';
+    const activeLabel = activeWt.branch || 'Detached HEAD';
+    const canNewChatInBranch = activeWt.kind !== 'unregistered';
+
+    const q = ui.projSearch.trim().toLowerCase();
+    const matches = (w) => !q || (w.branch || 'detached head').toLowerCase().includes(q) || w.path.toLowerCase().includes(q);
+    const registeredRows = list.filter((w) => (w.kind === 'main' || w.kind === 'managed' || w.kind === 'external') && matches(w));
+    const unregisteredRows = isProposed ? list.filter((w) => w.kind === 'unregistered' && matches(w)) : [];
+
+    const renderRow = (w) => {
+      const name = w.branch || 'Detached HEAD';
+      const selected = w.id === activeWt.id;
+      const role = w.kind === 'main' ? 'Main' : w.kind === 'external' ? 'External' : '';
+      const statusText = w.missing ? 'Missing on disk' : w.changes.length ? `${w.changes.length} changed` : 'Clean';
+      return `<div class="sf-wt-row" data-selected="${selected}">
+        <button type="button" class="sf-wt-row-main" data-pick-wt="${esc(w.id)}" aria-current="${selected}">
+          <span class="sf-wt-row-top">
+            ${w.kind === 'main' ? ICON.folder(13) : ICON.worktree(13)}
+            <span class="sf-wt-row-branch">${esc(name)}</span>
+            ${role ? `<span class="sf-pill">${role}</span>` : ''}
+            ${w.ahead ? `<span class="sf-pill">↑${w.ahead}</span>` : ''}
+            <span style="font-size:11.5px;color:${w.missing ? 'var(--sf-hl-keyword)' : 'var(--sf-text-muted)'}">${esc(statusText)}</span>
+          </span>
+          <span class="sf-wt-row-sub">
+            ${w.kind !== 'unregistered' ? `<span>${w.chats} active ${w.chats === 1 ? 'chat' : 'chats'}</span><span>·</span>` : ''}
+            <code title="${esc(w.fullPath)}">${esc(w.path)}</code>
+          </span>
+        </button>
+        <div class="sf-wt-row-actions">
+          ${w.kind === 'unregistered'
+            ? `${!w.detached && !w.missing ? `<button type="button" class="sf-inline-action" data-import-wt="${esc(w.id)}">Import</button>` : ''}
+               <button type="button" class="sf-icon-btn" title="Copy path">${ICON.copy}</button>
+               <span class="sf-action-spacer" aria-hidden="true"></span>`
+            : `<button type="button" class="sf-icon-btn" title="New chat in ${esc(name)}">${ICON.plus}</button>
+               <button type="button" class="sf-icon-btn" title="Copy path">${ICON.copy}</button>
+               ${w.kind !== 'main'
+                 ? `<button type="button" class="sf-icon-btn" data-danger="${w.kind === 'managed'}" title="${w.kind === 'external' ? 'Forget worktree' : 'Remove worktree from disk'}">${ICON.trash}</button>`
+                 : `<span class="sf-action-spacer" aria-hidden="true"></span>`}`}
+        </div>
+      </div>`;
+    };
+
+    return `<header class="sf-view-header">
+      <div class="sf-view-header-top">
+        ${ICON.folder(15)}
+        <h1 class="sf-view-title">subfleet-go</h1>
+        <div class="sf-view-tools">
+          ${hasSwitcher ? `<div class="sf-popover-anchor">
+            <button type="button" class="sf-proj-switcher-btn" data-toggle-popover="project" data-alternate="${isAlt}" aria-expanded="${ui.projPopoverOpen}" aria-label="Checkout">
+              ${isAlt ? ICON.worktree(13) : ICON.folder(13)}
+              <span class="sf-proj-switcher-btn-label">${esc(activeLabel)}</span>
+              ${ICON.down}
+            </button>
+            ${ui.projPopoverOpen ? renderPopover(list, activeWt, 'project') : ''}
+          </div>` : ''}
+          <button type="button" class="sf-editor-btn" ${activeWt.missing ? 'disabled' : ''} title="${activeWt.missing ? 'Checkout directory is missing on disk' : `Open ${activeWt.fullPath} in VS Code`}">${ICON.code}<span class="sf-editor-label">VS Code</span></button>
+          <button type="button" class="sf-icon-btn" title="${canNewChatInBranch ? `New chat in ${activeLabel}` : 'New chat'}">${ICON.plus}</button>
+        </div>
+      </div>
+      <div class="sf-view-meta">
+        ${isAlt ? `<span class="sf-wt-label">${ICON.worktree(12)}<span>${esc(activeLabel)}</span></span>` : `<span>${esc(activeLabel)}</span>`}
+        <span>·</span>
+        <code title="${esc(activeWt.fullPath)}">${esc(activeWt.path)}</code>
+        ${activeWt.chats > 0 ? `<span>· ${activeWt.chats} active ${activeWt.chats === 1 ? 'chat' : 'chats'}</span>` : ''}
+      </div>
+    </header>
+    <div class="sf-proj-tabs" role="tablist">
+      <button type="button" class="sf-proj-tab" role="tab" aria-selected="true">Worktrees <span class="sf-pill">${visibleSwitchList.length}</span></button>
+      <button type="button" class="sf-proj-tab" role="tab" aria-selected="false">General</button>
+      <button type="button" class="sf-proj-tab" role="tab" aria-selected="false">Setup script</button>
+      <button type="button" class="sf-proj-tab" role="tab" aria-selected="false">Memory</button>
+      <button type="button" class="sf-proj-tab" role="tab" aria-selected="false">Git writing</button>
+    </div>
+    <div class="sf-proj-body">
+      <div class="sf-wt-toolbar">
+        <input type="search" class="sf-search-input" data-proj-search placeholder="Search branch or path" value="${esc(ui.projSearch)}" aria-label="Search worktrees" />
+        ${!isProposed ? `<button type="button" class="sf-inline-action">Import external worktree</button>` : ''}
+        <button type="button" class="sf-icon-btn" title="Refresh worktrees">${ICON.refresh}</button>
+      </div>
+      <div class="sf-wt-list">${registeredRows.map(renderRow).join('')}</div>
+      ${isProposed && unregisteredRows.length ? `
+        <div class="sf-wt-section-head"><span>Unregistered worktrees</span><span>${unregisteredRows.length}</span></div>
+        <div class="sf-wt-list">${unregisteredRows.map(renderRow).join('')}</div>
+      ` : ''}
+    </div>`;
+  }
+
+  function render() {
+    frame.dataset.theme = controls.theme;
+    frame.dataset.viewport = controls.viewport;
+    frame.dataset.version = controls.version;
+    frame.dataset.state = controls.state;
+
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === controls[key]));
+      });
+    });
+
+    const list = getWorktrees();
+    const activeWt = effectiveCheckout(list);
+    updateCallout(activeWt);
+
+    const mobile = controls.viewport === 'mobile';
+    const isProject = controls.surface === 'project';
+
+    root.innerHTML = `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">Subfleet</span>
+          <span class="sf-vdiv"></span>
+          <span class="sf-status-dot" role="status" title="Connected">${ICON.wifi}</span>
+          <button type="button" class="sf-icon-btn" title="Active sessions (2)">${ICON.activity}<span class="sf-corner-badge">2</span></button>
+        </div>
+        <div class="sf-topbar-right">
+          <button type="button" class="sf-icon-btn" title="Search">${ICON.search}</button>
+          ${mobile ? `<button type="button" class="sf-icon-btn" title="More tools">${ICON.dots}</button>` : ''}
+          <span class="sf-vdiv"></span>
+          <button type="button" class="sf-icon-btn" data-active="${controls.viewport === 'desktop'}" title="Toggle Chats">${ICON.paneLeft}</button>
+          <button type="button" class="sf-icon-btn" data-toggle-inspector data-active="${controls.viewport === 'desktop' || ui.inspectorOpen}" title="${isProject ? 'Changes, Files, and Terminal' : 'Activity, Changes, Files, and Terminal'}">${ICON.paneRight}</button>
+        </div>
+      </header>
+      <div class="sf-work">
+        <aside class="sf-chats-rail" aria-label="Chats">
+          <div class="sf-rail-head">
+            <input class="sf-search-input" type="search" placeholder="Search chats" aria-label="Search chats" />
+            <button type="button" class="sf-icon-btn" title="Add project">${ICON.plus}</button>
+          </div>
+          <div class="sf-rail-body">
+            <div class="sf-proj-row" data-selected="${isProject}">
+              <button type="button" class="sf-proj-btn" data-switch-surface="project">${ICON.folder(13)}<span>subfleet-go</span></button>
+              <button type="button" class="sf-icon-btn" title="New chat">${ICON.plus}</button>
+            </div>
+            <button type="button" class="sf-chat-card" data-switch-surface="chat" data-selected="${!isProject}">
+              <span class="sf-chat-card-title">Рефакторинг выполнения RM26…</span>
+              <span class="sf-chat-card-meta"><span class="sf-dot-live"></span><span>Active · 2 subagents</span></span>
+            </button>
+            <button type="button" class="sf-chat-card" data-switch-surface="chat" data-selected="false">
+              <span class="sf-chat-card-title">Исправить навигацию для ISS.60</span>
+              <span class="sf-chat-card-meta"><span class="sf-dot-live"></span><span>Active</span></span>
+            </button>
+          </div>
+        </aside>
+        <main class="sf-center">
+          ${isProject ? renderProjectCenter(list, activeWt) : renderChatCenter()}
+        </main>
+        ${renderInspector(list, activeWt)}
+      </div>
+    `;
+    fitPopovers();
+  }
+
+  function fitPopovers() {
+    const frameRect = frame.getBoundingClientRect();
+    root.querySelectorAll('.sf-popover').forEach((pop) => {
+      const popRect = pop.getBoundingClientRect();
+      const available = Math.max(160, Math.floor(frameRect.bottom - popRect.top - 12));
+      pop.style.maxHeight = `${available}px`;
+    });
+  }
+  window.addEventListener('resize', fitPopovers);
+
+  // Outer reviewer chrome handlers.
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.rv-btn');
+      if (!btn) return;
+      controls[key] = btn.dataset.value;
+      ui.popoverOpen = false;
+      ui.projPopoverOpen = false;
+      ui.scopePopoverOpen = false;
+      ui.openDiff = null;
+      if (key === 'state') {
+        if (controls.state === 'single') ui.activeCheckoutId = 'main';
+        else if (controls.state === 'missing') ui.activeCheckoutId = 'wt-iss60';
+        else if (controls.state === 'default') ui.activeCheckoutId = controls.version === 'current' ? 'wt-rm26' : 'wt-iss60';
+      }
+      if (key === 'version') {
+        ui.activeCheckoutId = controls.version === 'current' ? 'wt-rm26' : 'wt-iss60';
+      }
+      if (key === 'viewport') {
+        ui.inspectorOpen = true;
+      }
+      render();
+    });
+  });
+
+  // Delegated interactions inside simulated Web Workbench.
+  root.addEventListener('click', (event) => {
+    const toggleInsp = event.target.closest('[data-toggle-inspector]');
+    if (toggleInsp) {
+      ui.inspectorOpen = !ui.inspectorOpen;
+      render();
+      return;
+    }
+    if (event.target.closest('[data-close-inspector]')) {
+      ui.inspectorOpen = false;
+      render();
+      return;
+    }
+    const surfaceBtn = event.target.closest('[data-switch-surface]');
+    if (surfaceBtn) {
+      controls.surface = surfaceBtn.dataset.switchSurface;
+      ui.popoverOpen = false;
+      ui.projPopoverOpen = false;
+      ui.openDiff = null;
+      render();
+      return;
+    }
+    const tabBtn = event.target.closest('[data-tab]');
+    if (tabBtn) {
+      ui.tab = tabBtn.dataset.tab;
+      ui.popoverOpen = false;
+      ui.scopePopoverOpen = false;
+      render();
+      return;
+    }
+    const togglePop = event.target.closest('[data-toggle-popover]');
+    if (togglePop) {
+      const which = togglePop.dataset.togglePopover;
+      if (which === 'chat') {
+        ui.popoverOpen = !ui.popoverOpen;
+        ui.projPopoverOpen = false;
+      } else {
+        ui.projPopoverOpen = !ui.projPopoverOpen;
+        ui.popoverOpen = false;
+      }
+      ui.scopePopoverOpen = false;
+      ui.popoverQuery = '';
+      render();
+      const input = root.querySelector('[data-popover-filter]');
+      if (input) input.focus();
+      return;
+    }
+    const toggleScope = event.target.closest('[data-toggle-scope]');
+    if (toggleScope) {
+      ui.scopePopoverOpen = !ui.scopePopoverOpen;
+      ui.popoverOpen = false;
+      render();
+      return;
+    }
+    const pickBase = event.target.closest('[data-pick-base]');
+    if (pickBase) {
+      const list = getWorktrees();
+      const activeWt = effectiveCheckout(list);
+      ui.baseOverrides[activeWt.id] = pickBase.dataset.pickBase;
+      ui.scopePopoverOpen = false;
+      ui.openDiff = null;
+      render();
+      return;
+    }
+    const importBtn = event.target.closest('[data-import-wt]');
+    if (importBtn) {
+      ui.importedIds.add(importBtn.dataset.importWt);
+      render();
+      return;
+    }
+    const pickWt = event.target.closest('[data-pick-wt]');
+    if (pickWt) {
+      ui.activeCheckoutId = pickWt.dataset.pickWt;
+      ui.popoverOpen = false;
+      ui.projPopoverOpen = false;
+      ui.scopePopoverOpen = false;
+      ui.openDiff = null;
+      ui.highlightedFile = null;
+      render();
+      return;
+    }
+    const showFiles = event.target.closest('[data-show-in-files]');
+    if (showFiles) {
+      event.stopPropagation();
+      ui.tab = 'files';
+      ui.filesMode = 'project';
+      ui.highlightedFile = showFiles.dataset.showInFiles;
+      ui.openDiff = null;
+      render();
+      return;
+    }
+    const openDiff = event.target.closest('[data-open-diff]');
+    if (openDiff) {
+      const list = getWorktrees();
+      const activeWt = effectiveCheckout(list);
+      ui.openDiff = {
+        checkoutId: activeWt.id,
+        branch: activeWt.branch || 'Detached HEAD',
+        base: activeBaseFor(activeWt),
+        dir: openDiff.dataset.diffDir,
+        file: openDiff.dataset.openDiff,
+        status: openDiff.dataset.diffStatus,
+        add: Number(openDiff.dataset.diffAdd),
+        del: Number(openDiff.dataset.diffDel),
+      };
+      if (controls.viewport !== 'desktop') ui.inspectorOpen = false;
+      render();
+      return;
+    }
+    if (event.target.closest('[data-close-diff]')) {
+      ui.openDiff = null;
+      render();
+      return;
+    }
+    const filesMode = event.target.closest('[data-files-mode]');
+    if (filesMode) {
+      ui.filesMode = filesMode.dataset.filesMode;
+      render();
+      return;
+    }
+    const selFile = event.target.closest('[data-select-file]');
+    if (selFile) {
+      ui.highlightedFile = selFile.dataset.selectFile;
+      render();
+      return;
+    }
+    // Dismiss open popovers on outside click.
+    if (!event.target.closest('.sf-popover') && (ui.popoverOpen || ui.projPopoverOpen || ui.scopePopoverOpen)) {
+      ui.popoverOpen = false;
+      ui.projPopoverOpen = false;
+      ui.scopePopoverOpen = false;
+      render();
+    }
+  });
+
+  root.addEventListener('input', (event) => {
+    if (event.target.matches('[data-popover-filter]')) {
+      ui.popoverQuery = event.target.value;
+      const pos = event.target.selectionStart;
+      render();
+      const next = root.querySelector('[data-popover-filter]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    } else if (event.target.matches('[data-proj-search]')) {
+      ui.projSearch = event.target.value;
+      const pos = event.target.selectionStart;
+      render();
+      const next = root.querySelector('[data-proj-search]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (ui.popoverOpen || ui.projPopoverOpen || ui.scopePopoverOpen) {
+      ui.popoverOpen = false;
+      ui.projPopoverOpen = false;
+      ui.scopePopoverOpen = false;
+      render();
+    } else if (ui.openDiff) {
+      ui.openDiff = null;
+      render();
+    } else if (controls.viewport !== 'desktop' && ui.inspectorOpen) {
+      ui.inspectorOpen = false;
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
