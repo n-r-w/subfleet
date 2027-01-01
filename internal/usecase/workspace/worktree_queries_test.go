@@ -111,15 +111,25 @@ func TestProjectCheckoutCountsRespectDurableBinding(t *testing.T) {
 // TestPathRowWatch rejects stale path selectors rather than watching main.
 func TestPathRowWatch(t *testing.T) {
 	t.Parallel()
-	// Arrange
+	// Arrange a missing project checkout.
 	ctx, m, p := t.Context(), mockWorkspace(t), projectFixture()
 	m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil)
 	m.trees.EXPECT().VerifyProjectWorktreePath(ctx, p.Key, "/gone").Return(LiveWorktree{}, workspace.ErrStaleCheckout)
-	var interest web.MonitorInterest
-	interest.ProjectKey, interest.WorktreePath = p.Key, "/gone"
-	// Act
+	interest := web.MonitorInterest{
+		Key:          "",
+		Kind:         web.MonitorRow,
+		ProjectKey:   p.Key,
+		WorktreePath: "/gone",
+		WorktreeID:   "",
+		TaskID:       "",
+		SessionID:    "",
+		Scope:        "",
+		Path:         "",
+		Token:        "",
+	}
+	// Act by resolving its row watch.
 	_, err := m.svc.ResolveCheckoutWatch(ctx, interest)
-	// Assert
+	// Assert stale selection is reported.
 	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
 }
 
@@ -141,11 +151,10 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 	m.repo.EXPECT().ListProjectWorktrees(ctx, p.Key).Return([]workspace.Worktree{broken, unreadable, healthy}, nil)
 	m.repo.EXPECT().ListProjectChats(ctx, p.Key).Return(nil, nil)
 	m.git.EXPECT().InspectWorktreeStatus(ctx, StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     p.RootPath,
-		WorktreePath: p.RootPath,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      p.RootPath,
+		WorktreePath:  p.RootPath,
+		BaseRef:       mo.None[string](),
 	}).Return(workspace.WorktreeGitStatus{}, nil)
 	m.git.EXPECT().InspectCheckout(gomock.Any(), broken.Path).Return(workspace.CheckoutInfo{}, failure)
 	for _, tree := range []workspace.Worktree{unreadable, healthy} {
@@ -156,11 +165,10 @@ func TestProjectWorktreeStatusIsolatesBrokenCheckouts(t *testing.T) {
 			statusErr = failure
 		}
 		m.git.EXPECT().InspectWorktreeStatus(gomock.Any(), StatusParams{
-			DisplayOnly:  false,
-			KnownLocked:  mo.None[bool](),
-			RepoRoot:     p.RootPath,
-			WorktreePath: tree.Path,
-			BaseRef:      tree.BaseRef,
+			DisplayLocked: mo.None[bool](),
+			RepoRoot:      p.RootPath,
+			WorktreePath:  tree.Path,
+			BaseRef:       tree.BaseRef,
 		}).Return(workspace.WorktreeGitStatus{}, statusErr)
 	}
 

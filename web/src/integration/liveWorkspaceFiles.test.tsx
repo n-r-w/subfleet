@@ -317,7 +317,7 @@ describe('Live Workbench Files', () => {
       }),
     );
     // Assert
-    expect(inspector().queryByText('Live updates unavailable')).toBeNull();
+    expect(inspector().queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(inspector().getByRole('alert')).toBeVisible();
   });
 

@@ -19,7 +19,7 @@ export function retainPaths(data: ProjectWorktrees, previous?: ProjectWorktrees)
   };
 }
 
-/** Reads the live checkout roster and chat counts without scanning Git. */
+/** Reads the live checkout roster and chat counts without full Git status; 'all' includes Git worktree discovery. */
 export function worktreeCountsQuery(
   key: string | undefined,
   scope: 'all' | 'registered' = 'registered',

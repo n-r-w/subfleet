@@ -2,7 +2,8 @@ import { ConfigProvider } from 'antd';
 import { type ComponentProps, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import ProjectSettings from '../components/projects/ProjectSettings';
-import { useProjectRoster } from '../components/projects/worktreeOverview';
+import { useProjectCounts } from '../components/projects/worktreeCounts';
+import { useProjectStatus } from '../components/projects/worktreeOverview';
 import SettingsModal, { type SettingsTab } from '../components/settings/SettingsModal';
 import type { NotificationPreferences } from '../state/useNotifications';
 import { NavigationRouter } from './NavigationRouter';
@@ -46,7 +47,14 @@ export function globalPreferences(tab: SettingsTab, onClose?: () => void) {
 export function ProjectSettingsView(props: Omit<ComponentProps<typeof ProjectSettings>, 'roster'>) {
   const [query] = useSearchParams();
   const enabled = query.get('tab') === 'worktrees';
-  const roster = useProjectRoster(props.project.key, enabled, props.project.is_git, enabled);
+  const counts = useProjectCounts(props.project.key, enabled, props.project.is_git);
+  const roster = useProjectStatus(
+    props.project.key,
+    counts,
+    props.project.is_git,
+    enabled,
+    enabled,
+  );
   return <ProjectSettings {...props} roster={roster} />;
 }
 

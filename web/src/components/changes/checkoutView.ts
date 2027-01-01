@@ -28,7 +28,7 @@ export const previews = {
   inaccessible: 'Cannot read',
 };
 
-/** Combined layer badges for legacy local diffs and file rows. */
+/** Combine index and worktree badges for local diffs and file rows. */
 export function Layers({
   file,
   layer,

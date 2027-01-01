@@ -12,7 +12,7 @@ import { checkoutLaunchPreset } from '../components/chats/checkoutLaunchPreset';
 import { projectSummaryQuery } from '../components/chats/useTaskLifecycle';
 import { isSelectableWorktree, useProjectCounts } from '../components/projects/worktreeCounts';
 import { useNavigationHistory } from './NavigationHistoryContext';
-import { isWorkspaceFileQuery } from './useFileBrowser';
+import { checkoutStatusFamily, isWorkspaceFileQuery } from './useFileBrowser';
 
 import { useWorkspaceVisible, workspaceVisible } from './workspaceVisibility';
 
@@ -170,6 +170,10 @@ export function useProjectWorkspace(options: ProjectWorkspaceOptions) {
       predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
         isWorkspaceFileQuery(queryKey, (key) => affected.has(key)),
     };
+    // Reset cancels pending probes and notifies mounted disabled observers before eviction.
+    const probes = { ...queries, queryKey: [checkoutStatusFamily] };
+    void client.resetQueries(probes);
+    client.removeQueries(probes);
     // Cancel pending cold listings first so an older response cannot outlive the availability change.
     void client.cancelQueries(queries).then(() =>
       client.invalidateQueries({

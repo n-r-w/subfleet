@@ -25,7 +25,7 @@ import {
 import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
 import { ProjectCheckoutSwitcher } from './ProjectCheckoutSwitcher';
 import ProjectSettings from './ProjectSettings';
-import { checkoutBranchLabel } from './worktreeLabels';
+import { checkoutBranchLabel, newChatIn } from './worktreeLabels';
 import { useProjectStatus } from './worktreeOverview';
 import './project-workspace.css';
 
@@ -186,7 +186,7 @@ export default function ProjectWorkspace({
                 icon={<PlusOutlined aria-hidden />}
                 label={
                   selected?.branch && !('importable' in selected)
-                    ? `New chat in ${selected.branch}`
+                    ? newChatIn(selected.branch)
                     : labels.newChat
                 }
                 disabled={!launch || !onLaunch}

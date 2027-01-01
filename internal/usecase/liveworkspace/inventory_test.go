@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -74,10 +75,15 @@ func inventorySetup(t *testing.T, kind web.MonitorInterestKind, fail bool) inven
 }
 
 func inventoryBinding(path string, role WatchInventoryRole) WatchBinding {
-	var b WatchBinding
-	b.Path, b.InventoryRole, b.Mode = path, role, WatchModeNarrowDir
-	b.Hint = func(string) BindingHint { return RecheckHint }
-	return b
+	return WatchBinding{
+		Path:          path,
+		InventoryRole: role,
+		Mode:          WatchModeNarrowDir,
+		SkipDir:       nil,
+		Hint:          func(string) BindingHint { return RecheckHint },
+		Expires:       mo.None[time.Time](),
+		GrantOwner:    mo.None[GrantOwner](),
+	}
 }
 
 func inventoryStart(t *testing.T, f inventoryFixture) WatchTarget {
@@ -108,7 +114,7 @@ func inventorySignal(f inventoryFixture, v WatchTarget, k WatchSignalKind) {
 func TestInventoryTransitions(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// Arrange
+		// Arrange parent and child probes as the inventory appears and disappears.
 		f := inventorySetup(t, web.MonitorWorktrees, false)
 		parent, child := inventoryBinding(
 			"/common",
@@ -125,7 +131,7 @@ func TestInventoryTransitions(t *testing.T) {
 		// Act: first checkout appears before the parent is armed.
 		first := inventoryStart(t, f)
 		inventorySignal(f, first, WatchReady)
-		// Assert
+		// Assert the child replaces the parent and reaches ready state.
 		require.Len(t, f.targets, 1)
 		second := <-f.targets
 		require.Equal(t, child.Path, second.Path)
@@ -155,7 +161,7 @@ func TestInventoryTransitions(t *testing.T) {
 		synctest.Wait()
 		inventorySignal(f, third, WatchUnavailable)
 		inventorySignal(f, third, WatchReady)
-		// Assert
+		// Assert the repaired child is watched again.
 		require.Len(t, f.targets, 1)
 		require.Equal(t, child.Path, (<-f.targets).Path)
 	})
@@ -176,7 +182,7 @@ func TestInventoryFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				// Arrange
+				// Arrange a native inventory watch failure.
 				f := inventorySetup(t, tc.kind, tc.sync)
 				if tc.kind == web.MonitorWorktrees {
 					attempts := 2
@@ -201,12 +207,12 @@ func TestInventoryFailure(t *testing.T) {
 						Return([]WatchBinding{inventoryBinding("/root", WatchInventoryCheckoutDir)}, nil).
 						Times(2)
 				}
-				// Act
+				// Act by attempting coverage.
 				v := inventoryStart(t, f)
 				if !tc.sync {
 					inventorySignal(f, v, WatchUnavailable)
 				}
-				// Assert
+				// Assert the failure is reported and retries back off.
 				item := takeCoverageItem(t, f.feed)
 				require.Equal(t, reasonCoverage, item.Reason)
 				require.Contains(t, item.Message, fs.ErrPermission.Error())
@@ -232,7 +238,7 @@ func TestInventoryFailure(t *testing.T) {
 func TestCheckoutIdentity(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// Arrange
+		// Arrange a private HEAD watch and a checkout directory watch.
 		f := inventorySetup(t, web.MonitorCheckout, false)
 		dir, head := inventoryBinding(
 			"/root",
@@ -249,7 +255,7 @@ func TestCheckoutIdentity(t *testing.T) {
 		f.git.EXPECT().ResolveCheckoutIdentityWatch(gomock.Any(), dir.Path).Return([]WatchBinding{dir, head}, nil)
 		root := inventoryStart(t, f)
 		file := <-f.targets
-		// Act
+		// Act by losing the watched paths.
 		inventorySignal(f, root, WatchReady)
 		inventorySignal(f, file, WatchReady)
 		inventorySignal(f, file, WatchLoss)
@@ -257,7 +263,7 @@ func TestCheckoutIdentity(t *testing.T) {
 		inventorySignal(f, file, WatchChanged)
 		time.Sleep(fileQuiet)
 		synctest.Wait()
-		// Assert
+		// Assert HEAD repair and directory loss produce distinct coverage states.
 		require.Equal(t, reasonLoss, takeCoverageItem(t, f.feed).Reason)
 		item := takeCoverageItem(t, f.feed)
 		require.Equal(t, web.MonitorReady, item.State)
@@ -273,7 +279,7 @@ func TestCheckoutIdentity(t *testing.T) {
 func TestInventoryTrailingChange(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// Arrange
+		// Arrange a pending inventory confirmation.
 		f := inventorySetup(t, web.MonitorWorktrees, false)
 		parent, child := inventoryBinding(
 			"/common",
@@ -291,7 +297,7 @@ func TestInventoryTrailingChange(t *testing.T) {
 				DoAndReturn(func(context.Context, string) (WatchBinding, error) { <-resume; return parent, nil }),
 			git.ResolveWorktreeInventoryWatch(gomock.Any(), "/root").Return(child, nil),
 		)
-		// Act
+		// Act by signaling a change during confirmation.
 		v := inventoryStart(t, f)
 		inventorySignal(f, v, WatchReady)
 		inventorySignal(f, v, WatchChanged)
@@ -301,7 +307,7 @@ func TestInventoryTrailingChange(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(fileQuiet)
 		synctest.Wait()
-		// Assert
+		// Assert the child watch is installed.
 		require.Len(t, f.targets, 1)
 		require.Equal(t, child.Path, (<-f.targets).Path)
 	})
@@ -311,7 +317,7 @@ func TestInventoryTrailingChange(t *testing.T) {
 func TestInventoryLossDuringProbe(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		// Arrange
+		// Arrange a child inventory probe in flight.
 		f := inventorySetup(t, web.MonitorWorktrees, false)
 		child := inventoryBinding("/common/worktrees", WatchInventoryOptionalChild)
 		parent := inventoryBinding("/common", WatchInventoryAbsentParent)
@@ -327,14 +333,14 @@ func TestInventoryLossDuringProbe(t *testing.T) {
 		v := inventoryStart(t, f)
 		inventorySignal(f, v, WatchReady)
 		require.Equal(t, web.MonitorReady, takeCoverageItem(t, f.feed).State)
-		// Act
+		// Act by removing the child before confirmation.
 		inventorySignal(f, v, WatchChanged)
 		time.Sleep(fileQuiet)
 		synctest.Wait()
 		inventorySignal(f, v, WatchLoss)
 		close(resume)
 		synctest.Wait()
-		// Assert
+		// Assert the parent watch resumes without a warning.
 		_, pending := f.feed.TryNext()
 		require.False(t, pending, "a stale snapshot must not turn normal removal into a warning")
 		time.Sleep(fileQuiet)

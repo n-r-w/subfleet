@@ -38,7 +38,7 @@ type grantKey struct {
 	path         string            // Resolved host path authorized by the grant.
 	root         string            // Admitted checkout root for project-scoped grants.
 	isReadOnly   bool              // External navigation may inspect but never write.
-	worktreePath string            // Live physical checkout selector.
+	worktreePath mo.Option[string] // Live physical checkout selector.
 	checkoutID   string            // Linked checkout selector for linked-worktree project grants.
 	relativePath string            // Checkout-relative path, retained as an anchor for linked external grants.
 }
@@ -65,7 +65,7 @@ func (k grantKey) browserOwner() BrowserOpenOwner {
 		OwnerID:      k.origin.ID,
 		WorktreeID:   mo.EmptyableToOption(k.checkoutID),
 		SessionID:    k.sessionID,
-		WorktreePath: mo.EmptyableToOption(k.worktreePath),
+		WorktreePath: k.worktreePath,
 	}
 }
 
@@ -87,7 +87,7 @@ func (k grantKey) reviewCheckout() FileCheckout {
 		SessionID:    k.sessionID,
 		ProjectKey:   mo.None[string](),
 		WorktreeID:   mo.None[string](),
-		WorktreePath: mo.EmptyableToOption(k.worktreePath),
+		WorktreePath: k.worktreePath,
 		ExpectedRoot: k.root,
 	}
 }

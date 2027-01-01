@@ -29,7 +29,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 			root:         resolved.Root,
 			checkoutID:   owner.WorktreeID.OrEmpty(),
 			isReadOnly:   false,
-			worktreePath: owner.WorktreePath.OrEmpty(),
+			worktreePath: owner.WorktreePath,
 			relativePath: req.Path,
 		}
 	case web.OpenFileHost:
@@ -45,7 +45,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 			root:         "",
 			checkoutID:   "",
 			isReadOnly:   false,
-			worktreePath: "",
+			worktreePath: mo.None[string](),
 			relativePath: "",
 		}
 	default:

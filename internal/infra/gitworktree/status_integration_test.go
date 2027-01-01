@@ -31,11 +31,10 @@ func TestWorktreeStatus(t *testing.T) {
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
 	params := wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     root,
-		WorktreePath: path,
-		BaseRef:      mo.Some("refs/heads/topic"),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      root,
+		WorktreePath:  path,
+		BaseRef:       mo.Some("refs/heads/topic"),
 	}
 
 	// Act on the clean checkout before it diverges.
@@ -96,11 +95,10 @@ func TestHiddenTrackedStatus(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(path, "excluded", "sparse"))
 	s := New(hostfile.New(), 0)
 	params := wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     root,
-		WorktreePath: path,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      root,
+		WorktreePath:  path,
+		BaseRef:       mo.None[string](),
 	}
 
 	// Act on an untouched sparse checkout, then assert absence alone is clean.
@@ -136,11 +134,10 @@ func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	s := New(hostfile.New(), 0)
 	ctx := t.Context()
 	params := wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     root,
-		WorktreePath: root,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      root,
+		WorktreePath:  root,
+		BaseRef:       mo.None[string](),
 	}
 
 	// Act on a tracked submodule, then assert its own Git metadata is not a nested checkout conflict.
@@ -167,7 +164,7 @@ func TestSubmoduleAndDetachedStatus(t *testing.T) {
 	require.True(t, detached.Detached)
 	require.True(t, detached.DetachedUnreferencedCommits)
 	// Act with the lock already observed in a display inventory.
-	params.DisplayOnly, params.KnownLocked = true, mo.Some(true)
+	params.DisplayLocked = mo.Some(true)
 	display, err := s.InspectWorktreeStatus(ctx, params)
 	// Assert detached display retains lock state without removal evidence.
 	require.NoError(t, err)
@@ -189,11 +186,10 @@ func TestUnbornStatus(t *testing.T) {
 
 	// Act on the checkout before the first commit.
 	status, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     root,
-		WorktreePath: root,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      root,
+		WorktreePath:  root,
+		BaseRef:       mo.None[string](),
 	})
 	// Assert HEAD's symbolic name is available, but not a tip or evidence of merge.
 	require.NoError(t, err)
@@ -221,11 +217,10 @@ func TestUnpushedStatus(t *testing.T) {
 	fixtureGit(t, root, "commit", "-qm", "ahead", "--allow-empty")
 	s := New(hostfile.New(), 0)
 	params := wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     root,
-		WorktreePath: root,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      root,
+		WorktreePath:  root,
+		BaseRef:       mo.None[string](),
 	}
 
 	// Act with no upstream and then with a configured upstream.
@@ -237,10 +232,10 @@ func TestUnpushedStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, fallback.UnpushedCount.MustGet())
 	require.Equal(t, 1, upstream.UnpushedCount.MustGet())
-	// Act on the published tip after main catches up.
+	// Act on an unlocked display row after main catches up.
 	fixtureGit(t, root, "branch", "-f", "main", "topic")
 	params.BaseRef = mo.Some("refs/heads/main")
-	params.DisplayOnly = true
+	params.DisplayLocked = mo.Some(false)
 	display, err := s.InspectWorktreeStatus(t.Context(), params)
 	// Assert display still counts outgoing commits but does not assess deletion.
 	require.NoError(t, err)

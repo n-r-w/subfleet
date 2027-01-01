@@ -28,6 +28,7 @@ import type { FileEntryPosition } from '../../state/navigationPositions';
 import type { FileLinkTarget, FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
+  matchesMonitorOwner,
   monitorOwner,
   useMonitorConnected,
   useMonitorInterest,
@@ -847,11 +848,7 @@ export function FileViewer({
             (selector
               ? interest.scope === selector.scope &&
                 interest.path === selector.path &&
-                interest.project_key === selector.project_key &&
-                interest.worktree_id === selector.worktree_id &&
-                interest.session_id === selector.session_id &&
-                interest.worktree_path === selector.worktree_path &&
-                interest.task_id === selector.task_id
+                matchesMonitorOwner(interest, selector)
               : interest.token === (inspected?.token ?? token))
           }
           refresh={refresh}

@@ -271,7 +271,7 @@ func (r watchRepository) ResolveReviewWatch(ctx context.Context, v liveworkspace
 // TestNarrowGitPaths distinguishes non-Git directories, nested anchors and broken metadata.
 func TestNarrowGitPaths(t *testing.T) {
 	t.Parallel()
-	// Arrange
+	// Arrange a repository with narrow metadata watches.
 	root := reviewDir(t)
 	adapter := NewReview(hostfile.New(), root)
 	ctx := t.Context()
@@ -301,7 +301,7 @@ func TestNarrowGitPaths(t *testing.T) {
 // TestLiveInventory follows real Git topology, private HEAD swaps and checkout deletion.
 func TestLiveInventory(t *testing.T) {
 	t.Parallel()
-	// Arrange
+	// Arrange a live feed for a repository without linked checkouts.
 	parent := reviewDir(t)
 	root, first, second := filepath.Join(parent, "main"), filepath.Join(parent, "one"), filepath.Join(parent, "two")
 	require.NoError(t, os.Mkdir(root, 0o700))
@@ -331,8 +331,18 @@ func TestLiveInventory(t *testing.T) {
 	defer feed.Close()
 	ready, ok := feed.TryNext()
 	require.True(t, ok)
-	var interest web.MonitorInterest
-	interest.Key, interest.ProjectKey, interest.Kind = "roster", "project", web.MonitorWorktrees
+	interest := web.MonitorInterest{
+		Key:          "roster",
+		Kind:         web.MonitorWorktrees,
+		ProjectKey:   "project",
+		WorktreePath: "",
+		WorktreeID:   "",
+		TaskID:       "",
+		SessionID:    "",
+		Scope:        "",
+		Path:         "",
+		Token:        "",
+	}
 	demand := web.MonitorDemand{
 		Revision:     1,
 		ConnectionID: ready.Monitor.OrEmpty().ConnectionID,

@@ -119,7 +119,7 @@ func postFileDecorations(t *testing.T, svc *Service, path, body string) *httptes
 // TestAutomaticSelectors keeps scheduler owners aligned with review and Files reads.
 func TestAutomaticSelectors(t *testing.T) {
 	t.Parallel()
-	// Arrange
+	// Arrange a path selection and a delegated session.
 	path, session := "/linked", "member"
 	target, err := taskReviewTarget("t", nil, &path)
 	require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestAutomaticSelectors(t *testing.T) {
 	require.NoError(t, err)
 	member, err := browserTarget(taskReviewTarget("t", &session, nil))
 	require.NoError(t, err)
-	// Act
+	// Act by deriving Git and file decoration owners.
 	git, files, delegated := automaticTarget(
 		target,
 		MonitorGit,
@@ -136,7 +136,7 @@ func TestAutomaticSelectors(t *testing.T) {
 	), fileDecorationTarget(
 		member,
 	)
-	// Assert
+	// Assert each owner retains its selector.
 	require.Equal(t, path, git.WorktreePath)
 	require.Equal(t, path, files.WorktreePath)
 	require.Equal(t, session, delegated.SessionID)

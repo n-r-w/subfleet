@@ -9,7 +9,11 @@ import type {
   ProjectFilesState,
   WorkspaceFilesState,
 } from '../../state/useFileBrowser';
-import { monitorOwner, useMonitorConnected } from '../../state/useLiveWorkspace';
+import {
+  matchesMonitorOwner,
+  monitorOwner,
+  useMonitorConnected,
+} from '../../state/useLiveWorkspace';
 import { useWorkspaceVisible } from '../../state/workspaceVisibility';
 import { IconButton } from '../ui/ViewHeader';
 import { CoverageNotice } from './CoverageNotice';
@@ -166,19 +170,13 @@ export function FilesPane({
             : []),
         ],
       };
-  const owner = monitorOwner(target);
+  const owner = monitorOwner(target, project);
   const coverage = (
     <CoverageNotice
       refresh={refreshVisible}
       matches={(interest) =>
-        interest.task_id === owner.task_id &&
-        interest.project_key === owner.project_key &&
-        (project
-          ? interest.scope !== 'host' &&
-            interest.worktree_id === owner.worktree_id &&
-            interest.worktree_path === owner.worktree_path &&
-            interest.session_id === owner.session_id
-          : interest.scope === 'host') &&
+        matchesMonitorOwner(interest, owner) &&
+        (project ? interest.scope !== 'host' : interest.scope === 'host') &&
         (interest.kind === 'listing' || interest.kind === 'search' || interest.kind === 'git')
       }
     />

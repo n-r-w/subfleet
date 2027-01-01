@@ -121,6 +121,7 @@ const workStagesUrl = `${webUrl}/work-stages`;
 
 /** Terminal list and creation failures include a checkout-specific reason. */
 export class TerminalApiError extends ApiError {
+  /** Preserve the structured checkout code alongside the terminal diagnostic. */
   constructor(status: number, detail: ParsedError) {
     super(status, detail.error);
     this.code = detail.code;

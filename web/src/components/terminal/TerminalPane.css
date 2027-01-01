@@ -152,6 +152,10 @@
   overflow: auto;
 }
 
+.sf-work .sf-terminal-unavailable [role="alert"] {
+  padding-inline: 0;
+}
+
 .sf-terminal-alert {
   min-width: 0;
   overflow-wrap: anywhere;

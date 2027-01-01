@@ -13,7 +13,7 @@ import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
 import { ProjectWorktreesPanel } from './ProjectWorktreesPanel';
 import { ProjectDrafts, useProjectDrafts } from './projectDrafts';
-import type { useProjectRoster } from './worktreeOverview';
+import type { useProjectStatus } from './worktreeOverview';
 import './project-settings.css';
 import '../settings/settings-tabs-overflow.css';
 
@@ -51,7 +51,7 @@ export default function ProjectSettings({
   /** Completes registration for the current route. */ onImported?: (
     tree: import('../../api/types').Worktree,
   ) => void;
-  /** Checkout observations shared with the header. */ roster: ReturnType<typeof useProjectRoster>;
+  /** Checkout observations shared with the header. */ roster: ReturnType<typeof useProjectStatus>;
   /** Inline inspection currently conceals the settings forms. */ preview?: boolean;
   /** Number of available checkouts. */ count: number;
   /** Switches Inspector scope. */ onSelectCheckout: (next: ProjectSelection) => void;

@@ -27,7 +27,7 @@ it('fits checkout lists above or below the trigger as the viewport changes', () 
   }
 });
 // A linked chat may be inspecting the main checkout.
-it('hides the quiet root and returns from a main alternate', () => {
+it('returns from a main alternate', () => {
   // Arrange
   const select = vi.fn();
   const props = {
@@ -37,10 +37,8 @@ it('hides the quiet root and returns from a main alternate', () => {
     activeWorkspaces: [],
     removedWorkspaces: [],
   };
-  const { container, rerender } = render(<InspectorCheckoutBar {...props} />);
-  expect(container).toBeEmptyDOMElement();
   // Act
-  rerender(
+  render(
     <InspectorCheckoutBar
       {...props}
       worktreePath="/main"

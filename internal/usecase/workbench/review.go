@@ -1,10 +1,8 @@
 package workbench
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -72,15 +70,15 @@ func (s *Reviewer) Checkouts(ctx context.Context, task string) (web.TaskCheckout
 	if err != nil {
 		return web.TaskCheckouts{}, err
 	}
-	known := make(map[string]reviewCheckout)
-	root := s.reviewWorkspace(ctx, origins[0], known)
+	anchor, observed, anchorErr := s.bindings.ResolveTaskAnchor(ctx, origins)
+	root := projectReviewCheckout(origins[0].PhysicalCWD, observed)
+	known := map[string]reviewCheckout{root.PhysicalCWD: root}
 	roster := web.TaskCheckouts{
 		RootBranch:      root.Branch,
 		RootPath:        root.Root.OrElse(root.PhysicalCWD),
 		InitialGitError: origins[0].InitialGitError,
 		Workspaces:      []web.ReviewWorkspace{root.ReviewWorkspace},
 	}
-	anchor, anchorErr := s.bindings.ResolveTaskAnchor(ctx, origins)
 	common := mo.Some(anchor.GitCommonDir)
 	if anchorErr != nil {
 		// Only expected absence permits a roster limited to recorded disclosures.
@@ -101,7 +99,7 @@ func (s *Reviewer) Checkouts(ctx context.Context, task string) (web.TaskCheckout
 	if anchorErr != nil {
 		return roster, ctx.Err()
 	}
-	siblings, err := s.bindings.ListTaskLiveWorktrees(ctx, anchor)
+	siblings, err := s.bindings.ListTaskLiveWorktrees(ctx, anchor, root.Root)
 	if err != nil {
 		return web.TaskCheckouts{}, err
 	}
@@ -158,20 +156,8 @@ func (s *Reviewer) appendMembers(
 	return live, nil
 }
 
-// appendAlternates puts named branches before detached heads after member grouping.
+// appendAlternates preserves inventory order while skipping roots claimed by task rows.
 func appendAlternates(rows []web.ReviewWorkspace, siblings []LiveWorktree, seen map[string]int) []web.ReviewWorkspace {
-	slices.SortFunc(siblings, func(a, b LiveWorktree) int {
-		if a.Info.Detached != b.Info.Detached {
-			if a.Info.Detached {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(
-			cmp.Compare(a.Info.Branch.OrEmpty(), b.Info.Branch.OrEmpty()),
-			cmp.Compare(a.PhysicalPath, b.PhysicalPath),
-		)
-	})
 	for _, tree := range siblings {
 		if _, ok := seen[tree.PhysicalPath]; ok {
 			continue
@@ -239,34 +225,44 @@ func (w reviewCheckout) isSibling(root, common mo.Option[string]) bool {
 		workspace.ContainsPath(w.Root.OrEmpty(), w.PhysicalCWD)
 }
 
+// projectReviewCheckout keeps directory diagnostics separate from optional Git metadata.
+func projectReviewCheckout(cwd string, observed RootObservation) reviewCheckout {
+	row := web.ReviewWorkspace{
+		SessionIDs:   nil,
+		WorktreePath: mo.None[string](),
+		IsMain:       mo.None[bool](),
+		PhysicalCWD:  cwd,
+		Root:         mo.EmptyableToOption(observed.Root),
+		Branch:       mo.None[string](),
+		Removed:      errors.Is(observed.Err, checkout.ErrMissingDirectory),
+		Err:          observed.Err,
+	}
+	if observed.Err == nil && observed.InspectErr == nil {
+		row.Branch = observed.Info.Branch
+		row.IsMain = mo.Some(!observed.Info.IsLinked)
+	}
+	return reviewCheckout{
+		ReviewWorkspace: row,
+		info:            observed.Info,
+		inspectErr:      observed.InspectErr,
+	}
+}
+
 // reviewWorkspace observes the review root under the same authorization used by Diff.
 func (s *Reviewer) reviewWorkspace(
 	ctx context.Context,
 	origin ReviewOrigin,
 	known map[string]reviewCheckout,
 ) reviewCheckout {
-	w, found := known[origin.PhysicalCWD]
-	if !found {
-		root, err := s.bindings.ReviewWorktree(ctx, origin.PhysicalCWD)
-		w.ReviewWorkspace = web.ReviewWorkspace{
-			SessionIDs:   nil,
-			WorktreePath: mo.None[string](),
-			IsMain:       mo.None[bool](),
-			PhysicalCWD:  origin.PhysicalCWD,
-			Root:         mo.EmptyableToOption(root),
-			Branch:       mo.None[string](),
-			Removed:      errors.Is(err, checkout.ErrMissingDirectory),
-			Err:          err,
-		}
-		if err == nil {
-			w.info, w.inspectErr = s.bindings.InspectReviewCheckout(ctx, root)
-			if w.inspectErr == nil {
-				w.Branch = w.info.Branch
-				w.IsMain = mo.Some(!w.info.IsLinked)
-			}
-		}
-		known[origin.PhysicalCWD] = w
+	if w, found := known[origin.PhysicalCWD]; found {
+		return w
 	}
-
+	var observed RootObservation
+	observed.Root, observed.Err = s.bindings.ReviewWorktree(ctx, origin.PhysicalCWD)
+	if observed.Err == nil {
+		observed.Info, observed.InspectErr = s.bindings.InspectReviewCheckout(ctx, observed.Root)
+	}
+	w := projectReviewCheckout(origin.PhysicalCWD, observed)
+	known[origin.PhysicalCWD] = w
 	return w
 }

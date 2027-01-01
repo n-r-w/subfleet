@@ -33,11 +33,10 @@ func TestFindNestedCheckout(t *testing.T) {
 
 	// Act on a checkout whose ignored contents do not count as dirt.
 	status, err := s.InspectWorktreeStatus(t.Context(), wsuc.StatusParams{
-		DisplayOnly:  false,
-		KnownLocked:  mo.None[bool](),
-		RepoRoot:     main,
-		WorktreePath: parent,
-		BaseRef:      mo.None[string](),
+		DisplayLocked: mo.None[bool](),
+		RepoRoot:      main,
+		WorktreePath:  parent,
+		BaseRef:       mo.None[string](),
 	})
 	// Assert ordinary Git status would allow removal.
 	require.NoError(t, err)

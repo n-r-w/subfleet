@@ -20,6 +20,7 @@ const (
 	gitResolveProjection  = "resolve-checkout"
 	gitMetadataProjection = "watch-metadata"
 	gitAuthorizePrefix    = "watch-authorize:"
+	gitOwnerPrefix        = "owner:"
 )
 
 var _ web.AutomaticGitUsecase = (*Service)(nil)
@@ -48,7 +49,7 @@ func (s *Service) ReadAutomaticGit(ctx context.Context, target web.MonitorIntere
 
 // gitOwnerKey groups discovery for the same unverified checkout selector.
 func gitOwnerKey(target web.MonitorInterest) string {
-	return "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" +
+	return gitOwnerPrefix + target.ProjectKey + ":" + target.WorktreeID + ":" +
 		target.TaskID + ":" + target.SessionID + ":" + target.WorktreePath
 }
 

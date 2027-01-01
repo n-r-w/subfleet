@@ -671,9 +671,13 @@ func TestCheckoutRosterUnknownDirectory(t *testing.T) {
 	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
 	origins := []ReviewOrigin{{}}
 	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
-	bindings.EXPECT().ReviewWorktree(gomock.Any(), "").Return("", review.ErrUnknownDirectory)
-	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, review.ErrUnknownDirectory)
-	// Act.
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, RootObservation{
+		Root:       "",
+		Info:       workspace.CheckoutInfo{},
+		Err:        review.ErrUnknownDirectory,
+		InspectErr: nil,
+	}, review.ErrUnknownDirectory)
+	// Act on the unrecorded launch.
 	roster, err := reviewer.Checkouts(t.Context(), "task")
 	// Assert the problem belongs to the root row rather than the roster.
 	require.NoError(t, err)
@@ -684,7 +688,7 @@ func TestCheckoutRosterUnknownDirectory(t *testing.T) {
 // TestCheckoutRosterAnchorTimeout rejects incomplete inventory after a child Git timeout.
 func TestCheckoutRosterAnchorTimeout(t *testing.T) {
 	t.Parallel()
-	// Arrange a successful root observation followed by an independent timeout.
+	// Arrange a root whose metadata inspection times out.
 	bindings := NewMockWorkspaceCheckouts(gomock.NewController(t))
 	reviewer := NewReviewer(nil, nil, bindings, nil, mo.None[string]())
 	info := workspace.UnavailableCheckout()
@@ -698,9 +702,12 @@ func TestCheckoutRosterAnchorTimeout(t *testing.T) {
 		InitialGitError: mo.None[string](),
 	}}
 	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
-	bindings.EXPECT().ReviewWorktree(gomock.Any(), info.Root).Return(info.Root, nil)
-	bindings.EXPECT().InspectReviewCheckout(gomock.Any(), info.Root).Return(info, nil)
-	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, context.DeadlineExceeded)
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, RootObservation{
+		Root:       info.Root,
+		Info:       workspace.CheckoutInfo{},
+		Err:        nil,
+		InspectErr: context.DeadlineExceeded,
+	}, context.DeadlineExceeded)
 	// Act with a live parent context.
 	_, err := reviewer.Checkouts(t.Context(), "task")
 	// Assert callers can distinguish timeout from an absent anchor.
@@ -730,12 +737,19 @@ func TestCheckoutRoster(t *testing.T) {
 		GitCommonDir: common.OrEmpty(),
 		AllowMain:    true,
 	}
-	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(anchor, nil)
+
 	info := workspace.UnavailableCheckout()
 	info.MissingOnDisk = false
 	info.IsLinked = true
 	info.GitCommonDir = common
-	for _, path := range []string{"/root", "/member", "/guard"} {
+	info.Root = anchor.Root
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(anchor, RootObservation{
+		Root:       anchor.Root,
+		Info:       info,
+		Err:        nil,
+		InspectErr: nil,
+	}, nil)
+	for _, path := range []string{"/member", "/guard"} {
 		info.Root = path
 		bindings.EXPECT().ReviewWorktree(gomock.Any(), path).Return(path, nil)
 		bindings.EXPECT().InspectReviewCheckout(gomock.Any(), path).Return(info, nil)
@@ -750,7 +764,7 @@ func TestCheckoutRoster(t *testing.T) {
 	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/member").Return(false, nil).AnyTimes()
 	bindings.EXPECT().CheckoutGuarded(gomock.Any(), "/guard").Return(true, nil)
 	var siblings []LiveWorktree
-	for _, path := range []string{"/detached", "/member", "/z", "/main"} {
+	for _, path := range []string{"/main", "/member", "/z", "/detached"} {
 		info.Root = path
 		info.IsLinked = path != "/main"
 		info.Detached = path == "/detached"
@@ -760,7 +774,7 @@ func TestCheckoutRoster(t *testing.T) {
 			Info:         info,
 		})
 	}
-	bindings.EXPECT().ListTaskLiveWorktrees(gomock.Any(), anchor).Return(siblings, nil)
+	bindings.EXPECT().ListTaskLiveWorktrees(gomock.Any(), anchor, mo.Some(anchor.Root)).Return(siblings, nil)
 	// Act on navigation only.
 	roster, err := reviewer.Checkouts(ctx, "task")
 	// Assert stable member grouping and named-before-detached order.
@@ -827,8 +841,13 @@ func TestRemovedCheckoutRoster(t *testing.T) {
 	)
 	origins := []ReviewOrigin{root, member, foreign}
 	bindings.EXPECT().SelectReviewOrigins(gomock.Any(), "task", mo.None[string]()).Return(origins, 0, nil)
-	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, review.ErrMissingDirectory)
-	bindings.EXPECT().ReviewWorktree(gomock.Any(), gomock.Any()).Return("", review.ErrMissingDirectory).Times(3)
+	bindings.EXPECT().ResolveTaskAnchor(gomock.Any(), origins).Return(TaskRepoAnchor{}, RootObservation{
+		Root:       "",
+		Info:       workspace.CheckoutInfo{},
+		Err:        review.ErrMissingDirectory,
+		InspectErr: nil,
+	}, review.ErrMissingDirectory)
+	bindings.EXPECT().ReviewWorktree(gomock.Any(), gomock.Any()).Return("", review.ErrMissingDirectory).Times(2)
 	// Act without a live anchor.
 	roster, err := reviewer.Checkouts(t.Context(), "task")
 	// Assert no main/linked role is inferred and unrelated launch evidence is excluded.

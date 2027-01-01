@@ -226,12 +226,20 @@ type LiveWorktree struct {
 	Info         workspace.CheckoutInfo // Observed Git facts.
 }
 
+// RootObservation preserves launch evidence independently of repository fallback.
+type RootObservation struct {
+	Root       string                 // Discovered top level, if available.
+	Info       workspace.CheckoutInfo // Git identity at the discovered root.
+	Err        error                  // Directory discovery or containment failure.
+	InspectErr error                  // Git metadata failure after discovery.
+}
+
 // WorkspaceCheckouts selects live review roots and observes their Git identity.
 type WorkspaceCheckouts interface {
 	// ResolveTaskAnchor selects a verified repository from the ordered task origins.
-	ResolveTaskAnchor(context.Context, []ReviewOrigin) (TaskRepoAnchor, error)
-	// ListTaskLiveWorktrees reads verified siblings of that repository.
-	ListTaskLiveWorktrees(context.Context, TaskRepoAnchor) ([]LiveWorktree, error)
+	ResolveTaskAnchor(context.Context, []ReviewOrigin) (TaskRepoAnchor, RootObservation, error)
+	// ListTaskLiveWorktrees returns ordered siblings excluding the observed launch root.
+	ListTaskLiveWorktrees(context.Context, TaskRepoAnchor, mo.Option[string]) ([]LiveWorktree, error)
 	// CheckoutGuarded reports lifecycle exclusions on a member checkout.
 	CheckoutGuarded(context.Context, string) (bool, error)
 	// TaskMentionDirectory verifies the registered task directory for task-only mentions.

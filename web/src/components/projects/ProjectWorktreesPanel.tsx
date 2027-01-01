@@ -24,8 +24,8 @@ import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
 import { type Unregistered, worktreeCountsQuery } from './worktreeCounts';
-import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
-import type { useProjectRoster } from './worktreeOverview';
+import { checkoutBranchLabel, newChatIn, uncommittedChanges } from './worktreeLabels';
+import type { useProjectStatus } from './worktreeOverview';
 
 /** Unavailable automatic checkout preview. */
 const gitUnavailable = 'Git status unavailable';
@@ -36,6 +36,27 @@ const labels = {
   import: 'Import',
   retry: 'Retry',
   stale: 'Out of date',
+  search: 'Search worktrees',
+  placeholder: 'Search branch or path',
+  refresh: 'Refresh worktrees',
+  list: 'Project worktrees',
+  empty: 'No matching worktrees',
+  unpushed: 'Unpushed commits',
+  missing: 'Missing on disk',
+  checking: 'Checking Git status…',
+  cleanup: 'Cleanup failed',
+  clean: 'Clean',
+  main: 'Main',
+  external: 'External',
+  history: 'In base history',
+  sameAs: (ref: string) => `Same as ${ref}`,
+  copyPath: (branch: string) => `Copy path for ${branch}`,
+  removeAction: (external: boolean, branch: string) =>
+    `${external ? 'Forget' : 'Remove'} ${branch}`,
+  activeChats: (count: number) => `${count} active ${count === 1 ? 'chat' : 'chats'}`,
+  running: (count: number) => `${count} running`,
+  forget: 'Forget worktree (keeps files on disk)',
+  remove: 'Remove worktree from disk',
 };
 /** Selection and launch share the same checkout identity as the Inspector. */
 interface CheckoutActions {
@@ -88,9 +109,9 @@ function CheckoutRow({
   const external = !outside && tree.ownership === 'external';
   const status = tree.status;
   const changes = uncommittedChanges(status);
-  const relation = sameAs ? `Same as ${sameAs}` : status?.merged ? 'In base history' : undefined;
-  const role = main ? 'Main' : external ? 'External' : undefined;
-  const counts = `${tree.active_chat_count} active ${tree.active_chat_count === 1 ? 'chat' : 'chats'}`;
+  const relation = sameAs ? labels.sameAs(sameAs) : status?.merged ? labels.history : undefined;
+  const role = main ? labels.main : external ? labels.external : undefined;
+  const counts = labels.activeChats(tree.active_chat_count);
   const path = abbreviateHomePath(tree.path, homePath);
   return (
     <div className="sf-project-worktree-row sf-checkout-row" data-selected={selected}>
@@ -111,14 +132,14 @@ function CheckoutRow({
             </strong>
             {role && <span className="sf-pill">{role}</span>}
             {!!status?.unpushed_count && (
-              <span className="sf-pill" title="Unpushed commits">
+              <span className="sf-pill" title={labels.unpushed}>
                 ↑{status.unpushed_count}
               </span>
             )}
             {missing ? (
-              <small>Missing on disk</small>
+              <small>{labels.missing}</small>
             ) : (
-              status && <small>{changes || 'Clean'}</small>
+              status && <small>{changes || labels.clean}</small>
             )}
             {relation && <small>{relation}</small>}
           </span>
@@ -127,7 +148,7 @@ function CheckoutRow({
             {tree.running_count > 0 && (
               <span className="sf-running-group" data-state="active">
                 <span className="sf-spin-ring" aria-hidden="true" />
-                {tree.running_count} running
+                {labels.running(tree.running_count)}
               </span>
             )}
             <span className="sf-project-ellipsis sf-checkout-path" title={tree.path}>
@@ -153,16 +174,16 @@ function CheckoutRow({
         ) : (
           <IconButton
             icon={<PlusOutlined />}
-            label={`New chat in ${branch}`}
+            label={newChatIn(branch)}
             disabled={!launch || !onLaunch || !!diagnostic}
             onClick={() => launch && onLaunch?.(launch)}
           />
         )}
-        <CopyButton text={tree.path} payload actionLabel={`Copy path for ${branch}`} />
+        <CopyButton text={tree.path} payload actionLabel={labels.copyPath(branch)} />
         {onRemove ? (
           <IconButton
-            title={external ? 'Forget worktree (keeps files on disk)' : 'Remove worktree from disk'}
-            label={`${external ? 'Forget' : 'Remove'} ${branch}`}
+            title={external ? labels.forget : labels.remove}
+            label={labels.removeAction(external, branch)}
             icon={external ? <DisconnectOutlined /> : <DeleteOutlined />}
             tone={external ? undefined : 'quiet-danger'}
             onClick={onRemove}
@@ -173,7 +194,7 @@ function CheckoutRow({
       </div>
       {diagnostic && (
         <details>
-          <summary>Cleanup failed</summary>
+          <summary>{labels.cleanup}</summary>
           <p className="sf-project-diagnostic">{diagnostic}</p>
         </details>
       )}
@@ -198,7 +219,7 @@ export function ProjectWorktreesPanel({
   onLaunch,
 }: CheckoutActions & {
   /** Live membership and Git observations shared with the header. */ roster: ReturnType<
-    typeof useProjectRoster
+    typeof useProjectStatus
   >;
   /** Watches worktree data when the tab is visible. */
   active: boolean;
@@ -253,9 +274,7 @@ export function ProjectWorktreesPanel({
     refetchOnWindowFocus: false,
   });
 
-  const statusLoading = useDelayedValue(
-    active && preview.isFetching ? 'Checking Git status…' : undefined,
-  );
+  const statusLoading = useDelayedValue(active && preview.isFetching ? labels.checking : undefined);
 
   const trees = listing?.worktrees ?? [];
   const main = listing?.main_checkout;
@@ -311,16 +330,17 @@ export function ProjectWorktreesPanel({
         <div className="sf-project-slot sf-project-worktrees">
           <div className="sf-project-toolbar">
             <Input
+              rootClassName="sf-worktree-search"
               size="small"
-              aria-label="Search worktrees"
-              placeholder="Search branch or path"
+              aria-label={labels.search}
+              placeholder={labels.placeholder}
               value={search}
               allowClear
               onChange={(event) => setSearch(event.target.value)}
             />
 
             <IconButton
-              label="Refresh worktrees"
+              label={labels.refresh}
               icon={<ReloadOutlined />}
               onClick={refresh}
               disabled={preview.isFetching || counts.isFetching}
@@ -332,7 +352,7 @@ export function ProjectWorktreesPanel({
               refresh={refresh}
             />
           )}
-          <section className="sf-project-list" aria-label="Project worktrees">
+          <section className="sf-project-list" aria-label={labels.list}>
             {filtered.map((tree) => {
               const { id } = tree;
               return (
@@ -380,7 +400,7 @@ export function ProjectWorktreesPanel({
               </section>
             )}
             {listing && term && !filtered.length && !outside.length && (
-              <small>No matching worktrees</small>
+              <small>{labels.empty}</small>
             )}
           </section>
           <div className="sf-project-message">
@@ -401,7 +421,7 @@ export function ProjectWorktreesPanel({
                   </span>
                 )}
                 <Button size="small" type="text" onClick={refresh}>
-                  Retry
+                  {labels.retry}
                 </Button>
               </div>
             ) : (

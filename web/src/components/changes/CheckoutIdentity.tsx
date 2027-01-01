@@ -46,7 +46,7 @@ export function CheckoutIdentity({
   children?: ReactNode;
   /** Shared identity is already visible. */ hasCheckoutBar?: boolean;
   /** Historical checkouts without a live switcher. */ removedWorkspaces?: readonly ReviewWorkspace[];
-} & Pick<CheckoutProps, 'checkout' | 'target' | 'linkedRoot'>) {
+} & Pick<CheckoutProps, 'checkout'>) {
   const { error } = checkout;
   const data = error && !checkout.recoverable ? undefined : checkout.data;
   const detail = error instanceof ApiError ? error.review : undefined;

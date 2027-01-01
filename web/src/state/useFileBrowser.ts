@@ -106,13 +106,16 @@ export function ancestorDirectories(path: string): string[] {
   return dirs;
 }
 
+/** Scoped Git observation retired along with its workspace files. */
+export const checkoutStatusFamily = 'checkoutStatus';
+
 /** Query families keyed directly by a workspace selector. */
 const workspaceFamilies = new Set([
   'projectFiles',
   'projectSearch',
   'fileDecorations',
   'browserFile',
-  'checkoutStatus',
+  checkoutStatusFamily,
   'checkoutObservation',
   'changes',
   'gitReview',

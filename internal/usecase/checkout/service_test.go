@@ -311,7 +311,7 @@ func TestTaskAnchor(t *testing.T) {
 	}
 	m.roots.EXPECT().Worktree(ctx, origin.PhysicalCWD).Return("/redirected", nil)
 	// Act on the live task.
-	_, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
+	_, _, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
 	// Assert another repository cannot supply inventory.
 	require.ErrorIs(t, err, review.ErrStale)
 	// Arrange a missing task and redirected surviving member.
@@ -324,14 +324,14 @@ func TestTaskAnchor(t *testing.T) {
 		Return(workspace.Project{}, workspace.ErrProjectNotFound)
 	m.roots.EXPECT().Worktree(ctx, member.PhysicalCWD).Return("/redirected", nil)
 	// Act on the fallback.
-	_, err = m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin, member})
+	_, _, err = m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin, member})
 	// Assert the same containment rule applies.
 	require.ErrorIs(t, err, review.ErrStale)
 	// Arrange a legitimate subdirectory.
 	m.roots.EXPECT().Worktree(ctx, origin.PhysicalCWD).Return(p.RootPath, nil)
 	m.git.EXPECT().InspectCheckout(ctx, p.RootPath).Return(checkoutFixture(p, p.RootPath, false, false), nil)
 	// Act on the contained task.
-	anchor, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
+	anchor, _, err := m.svc.ResolveTaskAnchor(ctx, []workbench.ReviewOrigin{origin})
 	// Assert main is the anchor, not an alternate.
 	require.NoError(t, err)
 	require.Equal(t, workbench.TaskRepoAnchor{
@@ -542,8 +542,13 @@ func TestMemberDirectory(t *testing.T) {
 	m.git.EXPECT().InspectCheckout(ctx, "/repo").Return(checkoutFixture(projectFixture(), "/repo", false, false), nil)
 	// Act on a foreign member and before and during removal.
 	_, foreign := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", mo.Some("foreign"), mo.None[string]())
-	var owner liveworkspace.ReviewOwner
-	owner.TaskID, owner.SessionID = "task", member
+	owner := liveworkspace.ReviewOwner{
+		TaskID:       "task",
+		SessionID:    member,
+		ProjectKey:   mo.None[string](),
+		WorktreeID:   mo.None[string](),
+		WorktreePath: mo.None[string](),
+	}
 	dir, err := m.svc.ResolveCheckoutIdentityDir(ctx, owner)
 	_, guarded := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", member, mo.None[string]())
 	reviewErr := m.svc.VerifyFileRoot(ctx, webfile.FileCheckout{

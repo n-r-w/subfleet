@@ -4,6 +4,7 @@ import type { DiffOptions } from '../api/client';
 import { formatLineHash } from '../api/lineHash';
 import type { ReviewSelection } from '../components/changes/reviewPair';
 import type { CodeLocation } from '../components/codenav/types';
+import { worktreePathParam } from './diffRoute';
 import { useNavigationHistory } from './NavigationHistoryContext';
 import {
   buildWorkbenchSearch,
@@ -64,7 +65,7 @@ export function projectDestination(
   const params = new URLSearchParams();
   if (panel) params.set('panel', panel);
   if (settings?.checkout) params.set('checkout', settings.checkout);
-  else if (settings?.worktreePath) params.set('worktree_path', settings.worktreePath);
+  else if (settings?.worktreePath) params.set(worktreePathParam, settings.worktreePath);
   if (settings) params.set('tab', 'general');
   return `${projectPath(project.projectKey)}${params.size ? `?${params}` : ''}`;
 }
@@ -149,7 +150,7 @@ function createReviewRoute(
     if (projectTab) params.set('tab', projectTab);
     if (!includeSelection) return params;
     if (worktree) params.set('worktree', worktree);
-    if (worktreePath) params.set('worktree_path', worktreePath);
+    if (worktreePath) params.set(worktreePathParam, worktreePath);
     if (detail && explicitSelection?.kind === 'root') params.set('checkout', 'root');
     if (checkout) params.set('checkout', checkout);
     return params;
@@ -196,7 +197,7 @@ function createReviewRoute(
   function selectTaskCheckout(next: TaskSelection, replace = false, run?: () => void) {
     const params = inspector(false);
     if (next.kind === 'session') params.set('worktree', next.sessionId);
-    else if (next.kind === 'path') params.set('worktree_path', next.worktreePath);
+    else if (next.kind === 'path') params.set(worktreePathParam, next.worktreePath);
     else if (session) params.set('checkout', 'root');
     visit(pathname, params, replace, run);
   }
@@ -204,7 +205,7 @@ function createReviewRoute(
     if (!project) return;
     const params = inspector(false);
     if (next.worktreeId) params.set('checkout', next.worktreeId);
-    else if (next.worktreePath) params.set('worktree_path', next.worktreePath);
+    else if (next.worktreePath) params.set(worktreePathParam, next.worktreePath);
     visit(pathname, params, replace, run);
   }
   function diff(root: string, path: string, scope?: DiffOptions, run?: () => void) {

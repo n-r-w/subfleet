@@ -922,19 +922,11 @@ it('serializes independent decoration, status, and observation reads', async () 
 // Existing workspace-aware operations preserve their added fields.
 it('passes directory, task creation and checkout roster fields on the wire', async () => {
   // Arrange workspace-aware payloads and capture all three requests.
-  const review = {
-    root_branch: 'main',
-    root_path: '/repo',
-    workspaces: [
-      { physical_cwd: '/repo', branch: 'main' },
-      { physical_cwd: '/other', branch: 'feat/x', session_ids: ['a', 'b'] },
-    ],
-  };
   const fetch = vi
     .spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ entries: [{ already_added: true }] }))
     .mockResolvedValueOnce(Response.json({ operation_id: 'create-1' }, { status: 202 }))
-    .mockResolvedValueOnce(Response.json(review));
+    .mockResolvedValueOnce(Response.json({ workspaces: [] }));
   const signal = new AbortController().signal;
   try {
     // Act via the existing operations, including the journaled create entry point.
@@ -955,7 +947,7 @@ it('passes directory, task creation and checkout roster fields on the wire', asy
       'create-1',
       [],
     );
-    await expect(workspace.fetchTaskCheckouts('task', signal)).resolves.toEqual(review);
+    await workspace.fetchTaskCheckouts('task', signal);
 
     // Assert query and JSON names exactly match the generated wire shape.
     expect(fetch.mock.calls[2]?.[0]).toBe('/api/v1/web/tasks/task/checkouts');

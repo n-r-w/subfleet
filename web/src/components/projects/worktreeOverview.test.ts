@@ -18,16 +18,23 @@ const ready: Worktree = {
 // Physical rows must not collide with main when neither has an ID.
 it.each([undefined, 'topic'])('updates path eligibility for branch %s', (branch) => {
   // Arrange
-  const tree = { ...ready, id: undefined, branch, detached: !!branch, importable: !branch };
+  const tree = {
+    ...ready,
+    id: undefined,
+    branch: branch ? undefined : 'before',
+    detached: !!branch,
+    importable: !branch,
+  };
   const main_checkout = { ...ready, id: undefined, path: '/main', branch: 'main' };
   // Act
   const merged = worktreeOverview(
     undefined,
     { main_checkout, worktrees: [], unregistered_worktrees: [tree] },
-    [{ key: 'path:/linked', started: 1, data: tree }],
+    [{ key: 'path:/linked', started: 1, data: { ...ready, id: undefined, branch } }],
   );
   // Assert
   expect(merged?.unregistered_worktrees?.[0]).toMatchObject({
+    branch,
     detached: !branch,
     importable: !!branch,
   });

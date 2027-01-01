@@ -69,7 +69,7 @@ func (s *Service) InspectWorktreeStatus(
 	var entries []workspace.LinkedWorktreeEntry
 	var listedPath string
 	// Removal always needs fresh membership and occupancy evidence.
-	if locked, known := params.KnownLocked.Get(); params.DisplayOnly && known {
+	if locked, known := params.DisplayLocked.Get(); known {
 		status.Locked = locked
 	} else {
 		entries, err = s.ListLinkedWorktrees(ctx, params.RepoRoot)
@@ -215,7 +215,7 @@ func readCommitStatus(ctx context.Context, params wsuc.StatusParams, status *wor
 	entries []workspace.LinkedWorktreeEntry, listedPath string, hasUpstream bool,
 ) error {
 	oid, ok := status.HeadOID.Get()
-	if !ok || (params.DisplayOnly && status.Detached) {
+	if !ok || (params.DisplayLocked.IsSome() && status.Detached) {
 		return nil
 	}
 	if status.Detached {
@@ -242,7 +242,7 @@ func readCommitStatus(ctx context.Context, params wsuc.StatusParams, status *wor
 		return err
 	}
 	status.UnpushedCount, err = unpushedCount(ctx, params.WorktreePath, defaultRef, remote, oid, hasUpstream)
-	if err != nil || params.DisplayOnly {
+	if err != nil || params.DisplayLocked.IsSome() {
 		return err
 	}
 	target, err := distinctMergeTarget(

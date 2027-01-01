@@ -48,7 +48,12 @@ describe('Project Workspace in the Workbench', () => {
       ownership: 'external',
     };
     let imported = false;
-    const calls = daemon(repo, (url) => {
+    let demand: MonitorDemand | undefined;
+    const calls = daemon(repo, (url, init) => {
+      if (url.pathname.endsWith('/monitor/demand')) {
+        demand = JSON.parse(String(init?.body)) as MonitorDemand;
+        return Response.json({ revision: demand.revision }, { status: 202 });
+      }
       if (url.pathname.endsWith('/worktrees/import')) {
         imported = true;
         return Response.json(created);
@@ -73,6 +78,22 @@ describe('Project Workspace in the Workbench', () => {
     });
     browse(`${route}?tab=general`, { browser: true });
     await connect();
+    await act(async () =>
+      StubEventSource.instances.at(-1)?.emitEvent('monitor_ready', { connection_id: 'general' }),
+    );
+    const paths = () =>
+      demand?.interests
+        .filter((i) => i.kind === 'row' && i.worktree_path)
+        .map((i) => i.worktree_path);
+    await waitFor(() =>
+      expect(demand?.interests.some((i) => i.kind === 'row' && i.worktree_id === linked.id)).toBe(
+        true,
+      ),
+    );
+    expect(paths()).toEqual([]);
+    expect(
+      demand?.interests.some((i) => i.kind === 'worktrees' && i.project_key === repo.key),
+    ).toBe(true);
     // Act
     fireEvent.click(await center().findByRole('button', { name: 'Checkout' }));
     const menu = within(await screen.findByRole('dialog', { name: 'Checkout' }));
@@ -93,12 +114,14 @@ describe('Project Workspace in the Workbench', () => {
       ).getByText(/3 active chats/),
     ).toBeVisible();
     expect(center().getByRole('button', { name: 'New chat' })).toBeEnabled();
+    await waitFor(() => expect(paths()).toEqual([outside.path]));
     expect(calls.mock.calls.some(([url]) => String(url).includes('include_status=true'))).toBe(
       false,
     );
     // Act
     fireEvent.click(center().getByRole('tab', { name: 'Worktrees' }));
     const group = within(await center().findByRole('region', { name: 'Unregistered worktrees' }));
+    await waitFor(() => expect(paths()).toHaveLength(3));
     expect(group.getAllByRole('button', { name: /Copy path/ })).toHaveLength(3);
     expect(group.queryByRole('button', { name: /Remove|Forget/ })).toBeNull();
     fireEvent.click(group.getByRole('button', { name: 'Import outside' }));

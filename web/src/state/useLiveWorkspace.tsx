@@ -59,6 +59,20 @@ export function monitorOwner(target: WorkspaceTarget, selected = true) {
   return { ...owner, ...(selected ? workspaceCheckoutParams(target) : {}) };
 }
 
+/** Matches checkout identity independently of panel-specific coverage fields. */
+export function matchesMonitorOwner(
+  interest: Omit<MonitorInterest, 'key'>,
+  owner: ReturnType<typeof monitorOwner>,
+) {
+  return (
+    interest.task_id === owner.task_id &&
+    interest.project_key === owner.project_key &&
+    interest.worktree_id === owner.worktree_id &&
+    interest.session_id === owner.session_id &&
+    interest.worktree_path === owner.worktree_path
+  );
+}
+
 /** Compares a monitor selector with a committed removal. */
 export function isMonitorOwnerRemoved(
   interest: Pick<MonitorInterest, 'project_key' | 'worktree_id' | 'task_id' | 'session_id'>,

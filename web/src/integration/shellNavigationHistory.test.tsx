@@ -44,7 +44,7 @@ it('holds Files while resolving Detail and retains root through roster recovery'
   // Arrange
   const normal = globalThis.fetch;
   let settle!: (response: Response) => void;
-  const first = new Promise<Response>((resolve) => {
+  let first = new Promise<Response>((resolve) => {
     settle = resolve;
   });
   const tree = vi.fn();
@@ -68,7 +68,16 @@ it('holds Files while resolving Detail and retains root through roster recovery'
   browse(`${session}?panel=files`);
   await screen.findByLabelText('Session detail');
   expect(tree).not.toHaveBeenCalled();
-  settle(Response.json({ workspaces: [root] }));
+  settle(Response.json({ error: 'roster denied' }, { status: 403 }));
+  const retry = await inspector().findByRole('button', { name: 'Retry' });
+  // Assert automatic failures remain neutral and keep the checkout unresolved.
+  expect(inspector().queryByText(/roster denied/)).toBeNull();
+  expect(tree).not.toHaveBeenCalled();
+  // Act: the operator retries the same scope before recovering.
+  fireEvent.click(retry);
+  expect(await inspector().findByRole('alert')).toHaveTextContent('roster denied');
+  first = Promise.resolve(Response.json({ workspaces: [root] }));
+  fireEvent.click(retry);
   await inspector().findByRole('button', { name: 'guide.md' });
   recovered = true;
   fireEvent.click(inspector().getByRole('button', { name: 'Show activity' }));

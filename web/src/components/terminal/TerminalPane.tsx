@@ -258,7 +258,6 @@ function ScopedTerminalPane({
           <strong>{labels.unavailable}</strong>
           <ReadIssue
             query={query}
-            label={query.error.message}
             diagnostic={
               checkoutMessage(code) ? (
                 <div role="alert">

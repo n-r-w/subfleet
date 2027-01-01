@@ -92,7 +92,7 @@ func (s *Service) reviewKey(ctx context.Context, owner FileCheckout, relativePat
 		root:         owner.ExpectedRoot,
 		checkoutID:   owner.WorktreeID.OrEmpty(),
 		isReadOnly:   false,
-		worktreePath: owner.WorktreePath.OrEmpty(),
+		worktreePath: owner.WorktreePath,
 		relativePath: relativePath,
 		path:         path,
 	}, nil

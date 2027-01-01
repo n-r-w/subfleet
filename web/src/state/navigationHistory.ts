@@ -4,6 +4,7 @@ import {
   type DiffSelection,
   parseDiffSelection,
   workbenchDiffSelection,
+  worktreePathParam,
 } from './diffRoute';
 import { randomId } from './workbenchJournal';
 /** Plain 4-coordinate symbol range (decoupled from CodeLocation API payload). */
@@ -120,7 +121,7 @@ export type WorkbenchInspection =
     };
 
 /** Parameters retained when replacing or dismissing an embedded inspection. */
-const workspaceParams = ['panel', 'worktree', 'checkout', 'worktree_path', 'tab'];
+const workspaceParams = ['panel', 'worktree', 'checkout', worktreePathParam, 'tab'];
 /** Standalone comparison routes take precedence over task sessions. */
 const standaloneDiff = /^\/(tasks|projects)\/[^/]+\/diff\/?$/;
 /** Task ancestry excludes any selected session. */
@@ -219,7 +220,7 @@ export function parseCheckoutSelection(pathname: string, p: URLSearchParams) {
     return v?.trim() ? v : undefined;
   };
   const checkout = value('checkout'),
-    path = value('worktree_path'),
+    path = value(worktreePathParam),
     session = value('worktree');
   if (pathname.startsWith('/projects/'))
     return checkout

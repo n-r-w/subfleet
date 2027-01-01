@@ -127,6 +127,7 @@ const InspectorCheckoutBar = lazy(() =>
     default: InspectorCheckoutBar,
   })),
 );
+/** Inline recovery title when the checkout switcher cannot load. */
 const CHECKOUT_BAR_LOAD_ERROR = 'Checkout switcher could not be loaded.';
 /** The Project View and its styles load only on a project route. */
 const ProjectWorkspace = lazy(() => import('../projects/ProjectWorkspace'));
@@ -435,7 +436,7 @@ function WorkbenchShell({
   // A direct Detail visit can precede the task update announcing this member.
   if (sessionId && !route.explicitSelection && !members.includes(sessionId))
     members.push(sessionId);
-  const roster = useTaskCheckouts(id, members, needsRoster, needsRoster);
+  const roster = useTaskCheckouts(id, members, needsRoster);
   const selection = useDetailCheckout(id, sessionId, route.explicitSelection, roster);
   const member = selection?.kind === 'session' ? selection.sessionId : undefined;
   const pathSelection = selection?.kind === 'path' ? selection.worktreePath : undefined;
@@ -487,9 +488,12 @@ function WorkbenchShell({
     unresolved && needsRoster ? checkoutLabels.loading : undefined,
     { delayInitial: true, resetKey: sessionId },
   );
-  const recovery = (roster.error || pendingCheckout) && (
+  const rosterIssue = roster.error && (
+    <ReadIssue query={roster} label={roster.stale ? checkoutLabels.stale : undefined} />
+  );
+  const recovery = (rosterIssue || pendingCheckout) && (
     <div className="sf-center-pad">
-      {roster.error ? <ReadIssue query={roster} label={roster.error.message} /> : pendingCheckout}
+      {rosterIssue ?? pendingCheckout}
       <Button size="small" onClick={() => route.selectTaskCheckout({ kind: 'root' })}>
         {checkoutLabels.root}
       </Button>
@@ -1636,7 +1640,7 @@ function WorkbenchShell({
         >
           {id && route.panel !== 'activity' && !unresolved && (
             <>
-              {(activeWorkspaces.length > 0 || !!member || !!pathSelection) && (
+              {hasCheckoutBar && (
                 <ChunkErrorBoundary key="checkout-bar" errorTitle={CHECKOUT_BAR_LOAD_ERROR}>
                   <Suspense fallback={null}>
                     <InspectorCheckoutBar
@@ -1655,7 +1659,7 @@ function WorkbenchShell({
                   </Suspense>
                 </ChunkErrorBoundary>
               )}
-              <ReadIssue query={roster} label={roster.stale ? checkoutLabels.stale : undefined} />
+              {rosterIssue}
             </>
           )}
           {unresolved && route.panel !== 'activity' ? (

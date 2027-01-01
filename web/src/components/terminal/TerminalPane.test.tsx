@@ -261,6 +261,21 @@ it('starts, switches, and closes shells without respawning an explicitly emptied
   expect(post).toHaveBeenLastCalledWith('chat', 'branch', 80, 24);
 });
 
+// Unclassified failures expose diagnostics only after an explicit retry.
+it('keeps automatic terminal failures neutral until retry', async () => {
+  // Arrange
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ error: 'upstream unavailable' }, { status: 503 }),
+  );
+  // Act
+  workbench();
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  // Assert
+  expect(screen.queryByText(/upstream unavailable/)).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByRole('alert')).toHaveTextContent('upstream unavailable');
+});
+
 // Losing a checkout keeps retained shells closable without allowing a new one.
 it('closes the last shell while listing is unavailable', async () => {
   // Arrange
@@ -282,7 +297,8 @@ it('closes the last shell while listing is unavailable', async () => {
   await client.invalidateQueries({ queryKey: ['webTerminals'] });
   // Assert
   expect(await screen.findByText('Terminal unavailable')).toBeVisible();
-  expect(screen.getByText('Working directory not found')).toBeVisible();
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
   expect(screen.getByText('Directory disappeared')).not.toBeVisible();
   expect(screen.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
   fireEvent.click(close);
@@ -303,7 +319,7 @@ it.each([false, true])(
 
     // Assert the inline error and that a retained tab can still be closed.
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Working directory not found');
+    expect(alert).toBeVisible();
     expect(screen.getByText(/Checkout was removed/)).not.toBeVisible();
     expect(alert).toHaveTextContent('Checkout was removed');
     expect(alert).toHaveTextContent('No such file or directory');

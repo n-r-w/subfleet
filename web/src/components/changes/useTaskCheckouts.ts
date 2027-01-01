@@ -24,21 +24,15 @@ export function selectedWorkspace(
 }
 
 /** Retain the last successful roster and the membership it actually observed together. */
-export function useTaskCheckouts(
-  taskId: string | undefined,
-  members: string[],
-  enabled: boolean,
-  watchEnabled: boolean,
-) {
+export function useTaskCheckouts(taskId: string | undefined, members: string[], enabled: boolean) {
   const signature = JSON.stringify(members);
   const { tick } = useMonitorInterest(
-    watchEnabled && taskId ? { kind: 'worktrees', task_id: taskId } : undefined,
+    enabled && taskId ? { kind: 'worktrees', task_id: taskId } : undefined,
   );
   const attempted = useRef<string>(undefined);
   const query = useQuery({
     queryKey: ['taskCheckouts', taskId],
     enabled: enabled && !!taskId,
-    retry: false,
     queryFn: taskId
       ? async ({ signal }) => {
           attempted.current = signature;

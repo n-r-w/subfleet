@@ -638,18 +638,18 @@ func (mr *MockWorkspaceCheckoutsMockRecorder) InspectReviewCheckout(ctx, root an
 }
 
 // ListTaskLiveWorktrees mocks base method.
-func (m *MockWorkspaceCheckouts) ListTaskLiveWorktrees(arg0 context.Context, arg1 TaskRepoAnchor) ([]LiveWorktree, error) {
+func (m *MockWorkspaceCheckouts) ListTaskLiveWorktrees(arg0 context.Context, arg1 TaskRepoAnchor, arg2 mo.Option[string]) ([]LiveWorktree, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListTaskLiveWorktrees", arg0, arg1)
+	ret := m.ctrl.Call(m, "ListTaskLiveWorktrees", arg0, arg1, arg2)
 	ret0, _ := ret[0].([]LiveWorktree)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListTaskLiveWorktrees indicates an expected call of ListTaskLiveWorktrees.
-func (mr *MockWorkspaceCheckoutsMockRecorder) ListTaskLiveWorktrees(arg0, arg1 any) *gomock.Call {
+func (mr *MockWorkspaceCheckoutsMockRecorder) ListTaskLiveWorktrees(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskLiveWorktrees", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ListTaskLiveWorktrees), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskLiveWorktrees", reflect.TypeOf((*MockWorkspaceCheckouts)(nil).ListTaskLiveWorktrees), arg0, arg1, arg2)
 }
 
 // ResolveCheckoutBinding mocks base method.
@@ -684,12 +684,13 @@ func (mr *MockWorkspaceCheckoutsMockRecorder) ResolveReviewRoot(ctx, selection, 
 }
 
 // ResolveTaskAnchor mocks base method.
-func (m *MockWorkspaceCheckouts) ResolveTaskAnchor(arg0 context.Context, arg1 []ReviewOrigin) (TaskRepoAnchor, error) {
+func (m *MockWorkspaceCheckouts) ResolveTaskAnchor(arg0 context.Context, arg1 []ReviewOrigin) (TaskRepoAnchor, RootObservation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveTaskAnchor", arg0, arg1)
 	ret0, _ := ret[0].(TaskRepoAnchor)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(RootObservation)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // ResolveTaskAnchor indicates an expected call of ResolveTaskAnchor.

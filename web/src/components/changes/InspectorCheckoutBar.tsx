@@ -19,17 +19,8 @@ export function InspectorCheckoutBar(
     /** Current Git observation. */ observation?: Pick<ReviewWorkspace, 'branch' | 'root'>;
   },
 ) {
-  const {
-    session,
-    worktreePath,
-    root,
-    activeWorkspaces,
-
-    linkedRoot,
-    observation,
-  } = props;
+  const { session, worktreePath, root, linkedRoot, observation } = props;
   const alternate = !!(session || worktreePath);
-  if (!alternate && !activeWorkspaces.length) return null;
   const current = selectedWorkspace(props, session, worktreePath);
   const path = observation?.root ?? current?.root ?? current?.physical_cwd ?? worktreePath;
   const main = current?.is_main ?? (!alternate && !linkedRoot);

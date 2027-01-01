@@ -112,7 +112,8 @@
   margin-inline-start: auto;
   flex: none;
 }
-.sf-project-content .sf-project-toolbar .ant-input-affix-wrapper {
+.sf-project-content .sf-project-toolbar .sf-worktree-search {
+  flex: 1 1 auto;
   max-width: 340px;
   min-width: 0;
 }
@@ -249,8 +250,7 @@
   .sf-project-content .sf-project-toolbar > .sf-icon-btn {
     flex: none;
   }
-  .sf-project-content .sf-project-toolbar .ant-input-affix-wrapper {
+  .sf-project-content .sf-project-toolbar .sf-worktree-search {
     max-width: none;
-    flex: 1 1 0;
   }
 }

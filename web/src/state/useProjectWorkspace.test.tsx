@@ -4,6 +4,8 @@ import type { PropsWithChildren } from 'react';
 import { useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workspaceTargetKey } from '../api/types';
+import { useProjectCounts } from '../components/projects/worktreeCounts';
+import { useProjectStatus } from '../components/projects/worktreeOverview';
 import { NavigationRouter } from '../test/NavigationRouter';
 import { useProjectWorkspace } from './useProjectWorkspace';
 
@@ -47,10 +49,90 @@ function workspace(
   const hook = renderHook(() => ({ ...useProjectWorkspace(options), location: useLocation() }), {
     wrapper,
   });
-  return { ...hook, ...options, fetch };
+  return { ...hook, ...options, fetch, client, wrapper };
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+// Scoped observations must not survive disappearance, recovery or removal.
+it('retires checkout probes by owner across availability and purge', async () => {
+  // Arrange
+  const main = { ...mainOnly.main_checkout, active_chat_count: 0 };
+  const linked = { ...main, id: 'w', path: '/linked' };
+  const outside = {
+    ...main,
+    path: '/outside:a',
+    branch: 'topic',
+    importable: true,
+    detached: false,
+  };
+  const data = { main_checkout: main, worktrees: [linked], unregistered_worktrees: [outside] };
+  const work = workspace(Response.json({ project, registered: true }), () => Response.json(data));
+  const { client, wrapper } = work;
+  await waitFor(() => expect(work.result.current.counts.isSuccess).toBe(true));
+  const rows = renderHook(
+    () => useProjectStatus('p', useProjectCounts('p', false, true), true, true, true),
+    { wrapper },
+  );
+  const key = (id: string, path: string, worktreeId?: string, worktreePath?: string) => [
+    'checkoutStatus',
+    workspaceTargetKey({ kind: 'project', projectKey: 'p', worktreeId, worktreePath }),
+    id,
+    path,
+  ];
+  const root = key('main', main.path);
+  const registered = key('id:w', linked.path, 'w');
+  const physical = key(`path:${outside.path}`, outside.path, undefined, outside.path);
+  await waitFor(() => expect(rows.result.current.status.isSuccess).toBe(true));
+  for (const k of [root, registered, physical]) expect(client.getQueryState(k)).toBeDefined();
+  const probe = (missing: boolean) => ({
+    started: performance.now(),
+    key: 'id:w',
+    data: { ...linked, missing_on_disk: missing },
+  });
+  client.setQueryData(registered, probe(false));
+  let aborted = false;
+  const pending = client
+    .fetchQuery({
+      queryKey: registered,
+      queryFn: ({ signal }) =>
+        new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            resolve();
+          }),
+        ),
+    })
+    .catch(() => undefined);
+  // Act
+  async function transition(missing: boolean) {
+    linked.missing_on_disk = missing;
+    await act(async () => {
+      await work.result.current.counts.refetch();
+    });
+    await waitFor(() =>
+      expect(work.result.current.counts.data?.worktrees[0]?.missing_on_disk).toBe(missing),
+    );
+  }
+  // Assert
+  await transition(true);
+  expect(aborted).toBe(true);
+  await pending;
+  await waitFor(() =>
+    expect(rows.result.current.inventory?.worktrees[0]?.missing_on_disk).toBe(true),
+  );
+  client.setQueryData(registered, probe(true));
+  await transition(false);
+  await waitFor(() =>
+    expect(rows.result.current.inventory?.worktrees[0]?.missing_on_disk).toBe(false),
+  );
+  client.setQueryData(registered, probe(false));
+  act(() => work.result.current.purgeCheckout('p', 'w'));
+  expect(client.getQueryData(registered)).toBeUndefined();
+  for (const k of [root, physical]) expect(client.getQueryState(k)).toBeDefined();
+  act(() => work.result.current.purgeProject('p'));
+  for (const k of [root, physical]) expect(client.getQueryState(k)).toBeUndefined();
+});
 
 // The physical route keeps its launch and editor capabilities tied to live membership.
 it('resolves a path across external registration, failure, disappearance and recovery', async () => {

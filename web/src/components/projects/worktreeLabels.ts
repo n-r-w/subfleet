@@ -7,6 +7,11 @@ export function checkoutBranchLabel(branch?: string) {
   return branch ?? detachedCheckoutLabel;
 }
 
+/** Accessible launch action for the selected or listed branch. */
+export function newChatIn(branch: string) {
+  return `New chat in ${branch}`;
+}
+
 /** Git status fields relevant to discarding uncommitted files. */
 type DirtyStatus = Pick<
   WorktreeGitStatus,

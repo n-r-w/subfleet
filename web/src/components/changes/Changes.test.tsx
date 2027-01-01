@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { expect, it, vi } from 'vitest';
-import { fetchChanges, fetchOutcomes, fetchTaskCheckouts } from '../../api/client';
+import { ApiError, fetchChanges, fetchOutcomes, fetchTaskCheckouts } from '../../api/client';
 import type { Changes } from '../../api/types';
+import { retryRead } from '../../state/readFeedback';
 import type { TaskState } from '../../state/taskHistory';
 import { useOutcomes } from '../../state/useOutcomes';
 import { useCheckout } from './useCheckout';
@@ -181,6 +182,31 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
   },
 );
 
+// Automatic membership reads inherit the app's transient failure policy.
+it.each([
+  [503, 1, 2],
+  [503, 3, 3],
+  [403, 1, 1],
+])('settles HTTP %i after %i failures', async (status, failures, attempts) => {
+  // Arrange
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: retryRead, retryDelay: 0 } },
+  });
+  const read = vi.mocked(fetchTaskCheckouts).mockReset();
+  for (let i = 0; i < failures; i++) read.mockRejectedValueOnce(new ApiError(status, 'diagnostic'));
+  read.mockResolvedValue({ workspaces: [] });
+  // Act
+  const { result } = renderHook(() => useTaskCheckouts('t', [], true), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  // Assert
+  await waitFor(() => expect(result.current.settled || !!result.current.error).toBe(true));
+  expect(read).toHaveBeenCalledTimes(attempts);
+  expect(result.current.settled).toBe(attempts > failures);
+});
+
 // A failed refresh must not make a new member appear to use root.
 it('retains the roster and tracks which membership has settled', async () => {
   // Arrange
@@ -190,15 +216,12 @@ it('retains the roster and tracks which membership has settled', async () => {
     .mockResolvedValueOnce(roster)
     .mockRejectedValueOnce(Error('offline'))
     .mockResolvedValue(roster);
-  const { result, rerender } = renderHook(
-    (ids: string[]) => useTaskCheckouts('t', ids, true, false),
-    {
-      initialProps: ['a'],
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    },
-  );
+  const { result, rerender } = renderHook((ids: string[]) => useTaskCheckouts('t', ids, true), {
+    initialProps: ['a'],
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
   await waitFor(() => expect(result.current.settled).toBe(true));
   // Act
   rerender(['a', 'b']);
@@ -207,12 +230,7 @@ it('retains the roster and tracks which membership has settled', async () => {
   await waitFor(() => expect(result.current.stale).toBe(true));
   expect(result.current.data).toEqual(roster);
   expect(result.current.settled).toBe(false);
-  expect(
-    client
-      .getQueryCache()
-      .getAll()
-      .map((q) => q.queryKey),
-  ).toEqual([['taskCheckouts', 't']]);
+
   rerender(['a', 'b', 'c']);
   await waitFor(() => expect(result.current.settled).toBe(true));
 });

@@ -2,6 +2,9 @@ import type { DiffOptions } from '../api/client';
 import { formatLineHash, type LineLocator, parseLineHash } from '../api/lineHash';
 import { type WorkspaceTarget, workspaceTargetKey } from '../api/types';
 
+/** URL selector for a checkout addressed by its physical path. */
+export const worktreePathParam = 'worktree_path';
+
 /** A single checkout comparison plus optional display hints. */
 export interface DiffSelection extends DiffOptions {
   /** Physical checkout returned by the daemon. */
@@ -96,7 +99,7 @@ export function buildDiffRoute(
   if (baseDir) query.set('baseDir', baseDir);
   if (target.kind === 'task' && target.sessionId) query.set('worktree', target.sessionId);
   else if (target.kind === 'project' && target.worktreeId) query.set('checkout', target.worktreeId);
-  else if (target.worktreePath) query.set('worktree_path', target.worktreePath);
+  else if (target.worktreePath) query.set(worktreePathParam, target.worktreePath);
   const owner =
     target.kind === 'task'
       ? `/tasks/${encodeURIComponent(target.taskId)}`

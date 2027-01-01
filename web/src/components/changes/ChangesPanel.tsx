@@ -4,7 +4,7 @@ import type { DiffOptions } from '../../api/client';
 import { GitApiError, type GitSchemas, git } from '../../api/git';
 import { type Changes, workspaceTargetKey } from '../../api/types';
 import { useDirtyGuard } from '../../state/DirtyGuardContext';
-import { monitorOwner } from '../../state/useLiveWorkspace';
+import { matchesMonitorOwner, monitorOwner } from '../../state/useLiveWorkspace';
 import { workspaceVisible } from '../../state/workspaceVisibility';
 import { CoverageNotice } from '../files/CoverageNotice';
 import {
@@ -97,14 +97,7 @@ export default function ChangesPanel(props: PanelProps) {
   return (
     <>
       <CoverageNotice
-        matches={(interest) =>
-          interest.kind === 'git' &&
-          interest.task_id === owner.task_id &&
-          interest.session_id === owner.session_id &&
-          interest.project_key === owner.project_key &&
-          interest.worktree_id === owner.worktree_id &&
-          interest.worktree_path === owner.worktree_path
-        }
+        matches={(interest) => interest.kind === 'git' && matchesMonitorOwner(interest, owner)}
         refresh={() => void props.checkout.refetch()}
       />
       <CheckoutChanges

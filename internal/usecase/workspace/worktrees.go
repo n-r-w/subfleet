@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -145,18 +144,6 @@ func (s *Service) unregisteredWorktrees(ctx context.Context, key string) ([]Live
 		return nil, err
 	}
 	rows = slices.DeleteFunc(rows, func(row LiveWorktree) bool { return slices.Contains(paths, row.PhysicalPath) })
-	slices.SortFunc(rows, func(a, b LiveWorktree) int {
-		if a.Info.Detached != b.Info.Detached {
-			if a.Info.Detached {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(
-			cmp.Compare(a.Info.Branch.OrEmpty(), b.Info.Branch.OrEmpty()),
-			cmp.Compare(a.PhysicalPath, b.PhysicalPath),
-		)
-	})
 	return rows, nil
 }
 
@@ -235,11 +222,10 @@ func (s *Service) observeCheckoutStatus(
 	locked mo.Option[bool],
 ) error {
 	status, err := s.git.InspectWorktreeStatus(ctx, StatusParams{
-		DisplayOnly:  locked.IsSome(),
-		KnownLocked:  locked,
-		RepoRoot:     p.RootPath,
-		WorktreePath: view.Path,
-		BaseRef:      view.BaseRef,
+		DisplayLocked: locked,
+		RepoRoot:      p.RootPath,
+		WorktreePath:  view.Path,
+		BaseRef:       view.BaseRef,
 	})
 	if err == nil {
 		view.GitStatus = mo.Some(status)

@@ -285,7 +285,7 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 		root:         "",
 		checkoutID:   "",
 		isReadOnly:   false,
-		worktreePath: "",
+		worktreePath: mo.None[string](),
 		relativePath: "",
 	})
 	_, err = svc.SaveFile(ctx, web.SaveFileCommand{

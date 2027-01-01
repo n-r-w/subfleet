@@ -1,9 +1,11 @@
 package checkout
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"github.com/samber/mo"
 
@@ -24,15 +26,16 @@ func (s *Service) ListProjectLiveWorktrees(ctx context.Context, key string) ([]w
 	if err != nil {
 		return nil, err
 	}
-	return s.listVerifiedWorktrees(ctx, anchor)
+	return s.listVerifiedWorktrees(ctx, anchor, mo.None[string]())
 }
 
 // ListTaskLiveWorktrees includes main only when it is an alternate to the chat checkout.
 func (s *Service) ListTaskLiveWorktrees(
 	ctx context.Context,
 	anchor workbench.TaskRepoAnchor,
+	launchRoot mo.Option[string],
 ) ([]workbench.LiveWorktree, error) {
-	rows, err := s.listVerifiedWorktrees(ctx, anchor)
+	rows, err := s.listVerifiedWorktrees(ctx, anchor, launchRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +96,7 @@ func (s *Service) inspectEntry(
 func (s *Service) listVerifiedWorktrees(
 	ctx context.Context,
 	anchor workbench.TaskRepoAnchor,
+	launchRoot mo.Option[string],
 ) ([]workspaceuc.LiveWorktree, error) {
 	entries, err := s.git.ListLinkedWorktrees(ctx, anchor.Root)
 	if err != nil {
@@ -100,6 +104,10 @@ func (s *Service) listVerifiedWorktrees(
 	}
 	var rows []workspaceuc.LiveWorktree
 	seen := make(map[string]bool)
+	// The launch checkout is already observed; a fallback anchor can still be an alternate.
+	if root, ok := launchRoot.Get(); ok {
+		seen[root] = true
+	}
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -123,6 +131,19 @@ func (s *Service) listVerifiedWorktrees(
 		seen[path] = true
 		rows = append(rows, row)
 	}
+	// Both rosters preserve this order after filtering claimed paths.
+	slices.SortFunc(rows, func(a, b workspaceuc.LiveWorktree) int {
+		if a.Info.Detached != b.Info.Detached {
+			if a.Info.Detached {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(
+			cmp.Compare(a.Info.Branch.OrEmpty(), b.Info.Branch.OrEmpty()),
+			cmp.Compare(a.PhysicalPath, b.PhysicalPath),
+		)
+	})
 	return rows, ctx.Err()
 }
 

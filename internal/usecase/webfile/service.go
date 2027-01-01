@@ -122,7 +122,7 @@ func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string 
 		root:         "",
 		checkoutID:   "",
 		isReadOnly:   false,
-		worktreePath: "",
+		worktreePath: mo.None[string](),
 		relativePath: "",
 	})
 }

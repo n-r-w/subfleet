@@ -98,17 +98,27 @@ func taskOpenOwner(id string) webfile.BrowserOpenOwner {
 // TestPathSearchWatch binds recursive search to the selected task worktree.
 func TestPathSearchWatch(t *testing.T) {
 	t.Parallel()
-	// Arrange
+	// Arrange a task search scoped to the linked checkout.
 	ctrl := gomock.NewController(t)
 	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	ctx := t.Context()
 	tasks.EXPECT().ResolveTaskCheckoutDirectory(ctx, "t", mo.None[string](), mo.Some("/linked")).Return("/linked", nil)
 	files.EXPECT().ResolveProjectDirectory(ctx, "/linked", "").Return("/linked", nil, nil)
-	var interest web.MonitorInterest
-	interest.Kind, interest.TaskID, interest.WorktreePath = web.MonitorSearch, "t", "/linked"
-	// Act
+	interest := web.MonitorInterest{
+		Key:          "",
+		Kind:         web.MonitorSearch,
+		ProjectKey:   "",
+		WorktreePath: "/linked",
+		WorktreeID:   "",
+		TaskID:       "t",
+		SessionID:    "",
+		Scope:        "",
+		Path:         "",
+		Token:        "",
+	}
+	// Act by resolving the browser watch.
 	binding, err := New(tasks, files).ResolveBrowserWatch(ctx, interest)
-	// Assert
+	// Assert the watch follows the selected directory.
 	require.NoError(t, err)
 	require.Equal(t, "/linked", binding.Path)
 }

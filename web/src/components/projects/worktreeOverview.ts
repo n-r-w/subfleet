@@ -1,15 +1,16 @@
 import { queryOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { ApiError, fetchCheckoutStatus } from '../../api/client';
-import type { ProjectWorktrees, Worktree } from '../../api/types';
+import { type ProjectWorktrees, type Worktree, workspaceTargetKey } from '../../api/types';
 import { getProjectWorktrees } from '../../api/workspace';
+import { checkoutStatusFamily } from '../../state/useFileBrowser';
 import { useMonitorRows, type WorktreeRowKey } from '../../state/useLiveWorkspace';
 import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisibility';
 import {
   isSelectableWorktree,
   retainPaths,
   type Unregistered,
-  useProjectCounts,
+  type useProjectCounts,
   worktreeCountsQuery,
 } from './worktreeCounts';
 
@@ -119,9 +120,10 @@ function rowKey(tree: Worktree | Unregistered): WorktreeRowKey {
 }
 
 /** Watches only roster rows represented in an exposed project view or settings panel. */
-export function useWorktreeOverview(
+function useWorktreeOverview(
   projectKey: string,
   exposed: boolean,
+  scanWorktrees: boolean,
   full?: StatusScan,
   live?: ProjectWorktrees,
   selected?: WorktreeRowKey,
@@ -131,7 +133,9 @@ export function useWorktreeOverview(
     ? [
         roster.main_checkout,
         ...roster.worktrees.filter(isSelectableWorktree),
-        ...(roster.unregistered_worktrees ?? []),
+        ...(roster.unregistered_worktrees ?? []).filter(
+          (tree) => scanWorktrees || rowKey(tree) === selected,
+        ),
       ]
     : [];
   const client = useQueryClient();
@@ -150,18 +154,19 @@ export function useWorktreeOverview(
   const requests = rows.map((tree) => {
     const key = rowKey(tree);
     const path = 'importable' in tree ? tree.path : undefined;
+    const worktreeId = 'importable' in tree ? undefined : tree.id;
+    const owner = workspaceTargetKey({
+      kind: 'project',
+      projectKey,
+      worktreeId,
+      worktreePath: path,
+    });
     return queryOptions({
-      queryKey: ['checkoutStatus', projectKey, key, tree.path],
+      queryKey: [checkoutStatusFamily, owner, key, tree.path],
       queryFn: async ({ signal }) => {
         try {
           const observation = await observe(() =>
-            fetchCheckoutStatus(
-              projectKey,
-              'importable' in tree ? undefined : tree.id,
-              true,
-              signal,
-              path,
-            ),
+            fetchCheckoutStatus(projectKey, worktreeId, true, signal, path),
           );
           return { ...observation, key };
         } catch (error) {
@@ -195,12 +200,6 @@ export function useWorktreeOverview(
   return worktreeOverview(full?.data, live, observed, full?.started, full?.pathsStarted);
 }
 
-/** Combines project membership with the scans visible in project settings. */
-export function useProjectRoster(key: string, enabled: boolean, isGit: boolean, exposed: boolean) {
-  const counts = useProjectCounts(key, enabled, isGit);
-  return useProjectStatus(key, counts, isGit, exposed, enabled && exposed);
-}
-
 /** Observes exposed checkout rows and requests a full scan only for visible worktree settings. */
 export function useProjectStatus(
   key: string,
@@ -217,6 +216,7 @@ export function useProjectStatus(
   const inventory = useWorktreeOverview(
     key,
     exposed && isGit,
+    worktreesTabExposed,
     isGit ? status.data : undefined,
     counts.data,
     selected,

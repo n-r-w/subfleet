@@ -298,7 +298,8 @@ func (s *Service) inventoryAnchor(
 	if err != nil {
 		return workbench.TaskRepoAnchor{}, err
 	}
-	return s.ResolveTaskAnchor(ctx, origins)
+	anchor, _, err := s.ResolveTaskAnchor(ctx, origins)
+	return anchor, err
 }
 
 // ResolveWorktreeInventoryRoot returns a live working tree, never its metadata directory.
