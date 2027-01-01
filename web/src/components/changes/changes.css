@@ -318,7 +318,7 @@
   min-width: 0;
 }
 .sf-git-command > span:not(.ant-btn-icon),
-.sf-git-scope-button > span:first-child {
+.sf-git-scope-label {
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -467,7 +467,7 @@ export function ScopeControls({
             aria-expanded={open}
             title={!scope.commit && !scope.uncommitted ? (base ?? label) : label}
           >
-            <span>
+            <span className="sf-git-scope-label">
               {label}
               {base && !scope.commit && !scope.uncommitted ? ` · ${formatRefLabel(base)}` : ''}
             </span>
