@@ -21,6 +21,9 @@ import {
 } from '../../api/client';
 import { type WebFileResponse, type WorkspaceTarget, workspaceTargetKey } from '../../api/types';
 import { useDirtyGuardRegistration } from '../../state/DirtyGuardContext';
+import { useNavigationHistory } from '../../state/NavigationHistoryContext';
+import { type NavigationReveal, navigationDocumentKey } from '../../state/navigationHistory';
+import type { FileEntryPosition } from '../../state/navigationPositions';
 import type { FileTarget } from '../../state/sourceFiles';
 import { ExternalEditorProvider } from '../../state/useExternalEditor';
 import {
@@ -34,13 +37,13 @@ import { useWorkspaceVisible, workspaceVisible } from '../../state/workspaceVisi
 import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
-import { codeRevision, useCodeHistory } from '../codenav/host';
-import type { CodeNavigation, CodePosition, TouchReferences } from '../codenav/types';
+import { codeRevision, toCodePosition } from '../codenav/host';
+import type { CodeLocation, CodePosition, TouchReferences } from '../codenav/types';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
 import '../find/FindViewport.css';
-import { FileViewerBody } from './FileViewerBody';
+import { type FileLinkTarget, FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
 import { deniesSnapshot } from './snapshotAccess';
 import { type PreviewMode, showsSource } from './sourceMode';
@@ -70,8 +73,20 @@ type ViewerSource =
 
 /** Navigation and path-copy context shared across viewer surfaces. */
 type ViewerProps = ViewerSource & {
-  /** Saved Markdown reading offsets. */
-  positions: Map<string, number>;
+  /** Legacy embedded hosts supply their own offset map. */
+  positions?: Map<string, number>;
+  /** Independent history slot for this inspection. */
+  visitId?: string;
+  /** Document identity used to validate saved snapshots. */
+  documentKey?: string;
+  /** Initial router locator or direct comparison range. */
+  navigationReveal?: NavigationReveal | CodePosition;
+  /** Acknowledge a completed locator. */
+  onRevealConsumed?: (visitId: string) => void;
+  /** Route the symbol with its live departure snapshot. */
+  onJump?: (destination: CodeLocation, origin: CodePosition, snapshot: FileEntryPosition) => void;
+  /** Sidebar control for a standalone comparison. */
+  changesToggle?: ReactNode;
   /** Distinguishes a viewer page from a preview embedded in the Workbench. */
   presentation: ViewerPresentation;
   /** Independent position identity for this preview stack entry. */
@@ -93,7 +108,7 @@ type ViewerProps = ViewerSource & {
   /** Changes the center-stage width. */
   onToggleFocus?: () => void;
   /** Opens a nested document link. */
-  onNavigateFile?: (target: FileTarget) => void;
+  onNavigateFile?: (target: FileLinkTarget) => void;
   /** Recovers a dead conversation grant using its original access path. */
   recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Covered viewers do not issue background reads. */
@@ -111,45 +126,22 @@ const htmlPreviewFindReason = 'Switch to Raw to find in source';
 /** Message shown once a file grant is revoked. */
 const revokedLinkMessage = 'The file link is no longer available.';
 
-/** Scope symbol history to the active browser, transcript or standalone inspection. */
-export function FileViewer(props: ViewerProps) {
-  const { token, navigationReveal, onJump, back } = useCodeHistory();
-  const source: ViewerProps = token
-    ? {
-        ...props,
-        token,
-        browserRequest: undefined,
-        lineStart: undefined,
-        lineEnd: undefined,
-        recoverGrant: undefined,
-        scrollKey: token,
-        onNavigateFile: undefined,
-      }
-    : props;
-  return (
-    <FileInspection
-      key={token}
-      {...source}
-      navigationReveal={navigationReveal}
-      onJump={onJump}
-      onBack={back ?? props.onBack}
-      onClose={props.onClose ?? (back && props.onBack)}
-    />
-  );
-}
+/** File hosts share the same inspection lifecycle. */
+export const FileViewer = FileInspection;
 
 /** Coordinates one granted file's editor, live reconciliation and download recovery. */
 export function FileInspection({
   onJump,
-  navigationReveal,
+  navigationReveal: requested,
+  visitId: requestedVisit,
+  documentKey: requestedKey,
+  onRevealConsumed,
   changesToggle,
   token = '',
-  positions,
   lineStart,
   lineEnd,
   presentation,
   browserRequest,
-  scrollKey,
   gitFilesTarget,
   registeredBase,
   onLoadedPath,
@@ -162,22 +154,46 @@ export function FileInspection({
   recoverGrant,
   exposed = true,
   revokedToken,
-}: ViewerProps & {
-  /** Transition owned by the active inspection stack. */
-  onJump: CodeNavigation['onJump'];
-  /** Range selected by a symbol jump or Back. */
-  navigationReveal?: CodePosition;
-  /** Sidebar control for a standalone comparison. */
-  changesToggle?: ReactNode;
-}) {
+}: ViewerProps) {
+  const history = useNavigationHistory();
+  const { positions, registerActiveCapture } = history;
+  const visitId = requestedVisit ?? history.visitId;
+  const location = useLocation();
+  const documentKey = requestedKey ?? navigationDocumentKey(location);
+  const revealRequest = requested ?? history.reveal;
+  const pending =
+    revealRequest && !('kind' in revealRequest)
+      ? { kind: 'symbol' as const, position: revealRequest }
+      : revealRequest;
+  // Freeze arrival data: pagehide and ordinary mode switches can update the store while mounted.
+  function arrive(previous: PreviewMode) {
+    const entry = positions.get(visitId, documentKey);
+    const saved = entry?.kind === 'file' ? entry : undefined;
+    const locator =
+      saved || history.consumedReveals.has(visitId)
+        ? undefined
+        : (pending ?? (lineStart ? { kind: 'lines' as const, lineStart, lineEnd } : undefined));
+    return {
+      visitId,
+      documentKey,
+      saved,
+      locator,
+      mode: saved?.mode ?? (locator ? ('raw' as const) : previous),
+    };
+  }
+  const [arrival, setArrival] = useState(() => arrive('preview'));
+  const { saved, locator, mode } = arrival;
+  if (arrival.visitId !== visitId || arrival.documentKey !== documentKey) setArrival(arrive(mode));
+  function setMode(next: PreviewMode) {
+    setArrival((current) => ({ ...current, mode: next }));
+  }
+  const navigationReveal = locator?.kind === 'symbol' ? locator.position : undefined;
   const [touchReferences, setTouchReferences] = useState<TouchReferences>();
   const [target, setTarget] = useState<EditorTarget>();
   const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
   const [saveDenial, setSaveDenial] = useState<WebFileApiError>();
   const [admittedSourceFile, setAdmittedSourceFile] = useState<WebFileResponse>();
-  const [mode, setMode] = useState<PreviewMode>(lineStart || navigationReveal ? 'raw' : 'preview');
   const [refreshingPreview, setRefreshingPreview] = useState(false);
-  const [locator, setLocator] = useState({ lineStart, lineEnd });
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findExtensions, setFindExtensions] = useState<readonly Extension[]>();
@@ -402,19 +418,8 @@ export function FileInspection({
     void refetch({ cancelRefetch: false });
   }, [buffer.dirty, buffer.state.diskDiverged, rawInspected, refetch]);
 
-  // React to same-token hash locator changes without remounting the viewer or losing unsaved edits.
-  const prevLocatorRef = useRef({ lineStart, lineEnd });
-  useLayoutEffect(() => {
-    const previous = prevLocatorRef.current;
-    if (previous.lineStart === lineStart && previous.lineEnd === lineEnd) return;
-    prevLocatorRef.current = { lineStart, lineEnd };
-    if (lineStart) {
-      setMode('raw');
-    } else if (!buffer.isDirty()) {
-      setMode('preview');
-    }
-    setLocator({ lineStart, lineEnd });
-  }, [lineStart, lineEnd, buffer.isDirty]);
+  const [sourceMounted, setSourceMounted] = useState(mode === 'raw');
+  if (!sourceMounted && (mode === 'raw' || buffer.dirty)) setSourceMounted(true);
 
   const saveBlocked = Boolean(
     buffer.state.conflict ||
@@ -597,8 +602,7 @@ export function FileInspection({
     },
     active,
   );
-  const location = useLocation();
-  const key = scrollKey ?? location.key;
+
   const loaded = refreshingPreview ? undefined : inspected;
   const loadedPath = loaded?.path;
   const copyNotice = useId();
@@ -606,7 +610,36 @@ export function FileInspection({
     onLoadedPath?.(loadedPath);
   }, [loadedPath, onLoadedPath]);
   const body = useRef<HTMLDivElement>(null);
-  const preview = !error && data?.preview_kind === 'markdown' && mode === 'preview';
+  const sourceVisible = !!inspected && showsSource(inspected.preview_kind, mode);
+  const sourceReady = sourceVisible && !!admittedSourceFile;
+  const saveSource = useCallback(
+    (snapshot: NonNullable<ReturnType<CodeSourceHandle['snapshot']>>) => {
+      positions.set(visitId, { kind: 'file', documentKey, mode: 'raw', ...snapshot });
+    },
+    [positions, visitId, documentKey],
+  );
+  const savePreview = useCallback(
+    (viewport: HTMLElement | null = body.current) => {
+      if (viewport)
+        positions.set(visitId, {
+          kind: 'file',
+          documentKey,
+          mode: 'preview',
+          scrollTop: viewport.scrollTop,
+          scrollLeft: viewport.scrollLeft,
+        });
+    },
+    [positions, visitId, documentKey],
+  );
+  const previewReady = !!inspected && !sourceVisible && !refreshingPreview;
+  useLayoutEffect(() => {
+    if (!exposed || (!sourceReady && !previewReady)) return;
+    return registerActiveCapture(() => {
+      if (previewReady) return savePreview();
+      const position = sourceHandleRef.current?.snapshot();
+      if (position) saveSource(position);
+    });
+  }, [registerActiveCapture, exposed, sourceReady, previewReady, savePreview, saveSource]);
   const [frameMounted, setFrameMounted] = useState(false);
   const showFrame =
     !refreshingPreview &&
@@ -637,12 +670,12 @@ export function FileInspection({
   }
   useLayoutEffect(() => {
     const element = body.current;
-    if (!element || !preview) return;
-    element.scrollTop = positions.get(key) ?? 0;
-    return () => {
-      positions.set(key, element.scrollTop);
-    };
-  }, [key, positions, preview]);
+    if (!element || !previewReady) return;
+    element.scrollTop = saved?.mode === 'preview' ? saved.scrollTop : 0;
+    element.scrollLeft = saved?.mode === 'preview' ? saved.scrollLeft : 0;
+    // Markdown captures before its content unmounts and the browser clamps scrolling.
+    if (inspected?.preview_kind !== 'markdown') return () => savePreview(element);
+  }, [previewReady, saved, savePreview, inspected?.preview_kind]);
 
   const viewer = useRef<HTMLDivElement>(null);
   const pendingDownload = useRef(false);
@@ -745,8 +778,7 @@ export function FileInspection({
     ) {
       closeFind(false);
     }
-    // Returning to Raw is not another navigation to the incoming link.
-    setLocator({ lineStart: undefined, lineEnd: undefined });
+
     setMode(next);
     if (data?.preview_kind !== 'html') return;
     // Mount a fresh iframe only after inspection reconciles the file and its grant.
@@ -784,7 +816,7 @@ export function FileInspection({
     <ExternalEditorProvider hostUser={inspected?.host_user}>
       <div ref={viewer} className="sf-viewer">
         <FileViewerHeader
-          touchReferences={touchReferences}
+          touchReferences={sourceVisible ? touchReferences : undefined}
           copyNotice={copyNotice}
           file={inspected}
           stale={stale}
@@ -804,8 +836,8 @@ export function FileInspection({
           frameMounted={showFrame}
           onDownloadFailure={recoverDownload}
           error={error instanceof WebFileApiError ? error : undefined}
-          lineRange={target?.selected ? target : undefined}
-          editorLine={target?.start}
+          lineRange={sourceVisible && target?.selected ? target : undefined}
+          editorLine={sourceVisible ? target?.start : undefined}
           presentation={presentation}
           registeredBase={registeredBase}
           mode={mode}
@@ -849,17 +881,33 @@ export function FileInspection({
           >
             <FileViewerBody
               navigation={
-                inspected && exposed && !stale && buffer.state.savedHash
+                sourceVisible && inspected && exposed && !stale && buffer.state.savedHash
                   ? {
                       source: { token: inspected.token },
                       path: inspected.path,
                       revision: codeRevision(buffer),
                       onTouchReferences: setTouchReferences,
-                      onJump,
+                      onJump: (destination, origin) => {
+                        const snapshot = sourceHandleRef.current?.snapshot();
+                        if (snapshot)
+                          onJump?.(destination, origin, {
+                            kind: 'file',
+                            documentKey,
+                            mode: 'raw',
+                            ...snapshot,
+                            originRange: toCodePosition(origin),
+                          });
+                      },
                     }
                   : undefined
               }
-              navigationReveal={buffer.state.savedHash ? navigationReveal : undefined}
+              visitId={visitId}
+              sourceMounted={sourceMounted}
+              onPreviewDeparture={savePreview}
+              onDeparture={sourceReady ? saveSource : undefined}
+              savedPosition={sourceReady && saved?.mode === 'raw' ? saved : undefined}
+              onRevealApplied={onRevealConsumed ?? history.acknowledgeReveal}
+              navigationReveal={sourceReady ? navigationReveal : undefined}
               file={inspected}
               sourceDoc={buffer.state.currentDoc}
               sourceFormat={buffer.state.format}
@@ -898,7 +946,8 @@ export function FileInspection({
               onTargetChange={setTarget}
               mode={mode}
               refreshingPreview={refreshingPreview}
-              {...(navigationReveal ? {} : locator)}
+              lineStart={sourceReady && locator?.kind === 'lines' ? locator.lineStart : undefined}
+              lineEnd={sourceReady && locator?.kind === 'lines' ? locator.lineEnd : undefined}
               onNavigateFile={onNavigateFile}
               findExtensions={findExtensions}
               sourceHandleRef={sourceHandleRef}

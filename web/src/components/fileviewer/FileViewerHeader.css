@@ -29,6 +29,16 @@
 
 /* Reclaim header space without reducing the file tools' hit areas. */
 @container (max-width: 480px) {
+  .sf-viewer-header :is(.sf-view-header-row, .sf-view-header-actions, .sf-view-header-group) {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .sf-viewer-header .sf-view-header-title {
+    flex-basis: 120px;
+  }
+  .sf-viewer-header .sf-view-header-actions {
+    margin-inline-start: auto;
+  }
   .sf-viewer-header :is(.sf-view-header-row, .sf-view-header-group) {
     column-gap: 4px;
   }

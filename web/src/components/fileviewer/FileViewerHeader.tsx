@@ -78,6 +78,8 @@ const FILE_HEADER_PATH_COPY_WIDTH = 42;
 const FILE_HEADER_SIZE_BADGE_WIDTH = 52;
 const FILE_HEADER_MODE_TOGGLE_WIDTH = 116;
 const FILE_HEADER_CLOSE_WIDTH = 44;
+/** Additional lifecycle icon and its group gap. */
+const FILE_HEADER_EXTRA_WIDTH = 26 + 6;
 /** Thresholds for the size badge and compact Save. */
 const FILE_HEADER_SIZE_BADGE_MIN_WIDTH = 481;
 const FILE_HEADER_SAVE_FULL_MIN_WIDTH = 520;
@@ -344,7 +346,8 @@ export function FileViewerHeader({
     (file && findButton !== 'hidden' ? ICON_ACTION_WIDTH : 0) +
     (touchReferences ? referenceWidth : 0) +
     (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
-    (onClose || changesToggle ? FILE_HEADER_CLOSE_WIDTH : 0);
+    (onClose || changesToggle ? FILE_HEADER_CLOSE_WIDTH : 0) +
+    (onClose && changesToggle ? FILE_HEADER_EXTRA_WIDTH : 0);
   const hideSizeBadge =
     Boolean(file) &&
     (isBelowWidth(headerWidth, FILE_HEADER_SIZE_BADGE_MIN_WIDTH) ||

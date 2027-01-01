@@ -1,13 +1,25 @@
 import { InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import type { Extension, Text } from '@codemirror/state';
 import { App as AntApp, Button, Spin } from 'antd';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileBlameResponse, WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { Markdown } from '../../markdown/Markdown';
 import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
-import { type CodeSourceHandle, CodeSourceSurface } from '../codeeditor/CodeSourceSurface';
+import {
+  type CodeSourceHandle,
+  CodeSourceSurface,
+  type CodeSourceSurfaceProps,
+} from '../codeeditor/CodeSourceSurface';
 import { EditorNotices } from '../codeeditor/EditorNotices';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import type { TextFormat } from '../codeeditor/textFormat';
@@ -67,8 +79,22 @@ const errorTitles: Record<WebFileErrorCode | 'conflict' | 'unreachable', string>
 // Avoid flashing a spinner on quick browser opens and HTML preview refreshes.
 const previewSpinnerDelay = 150;
 
+/** Link identity is relative to the live grant, which may have been refreshed. */
+export type FileLinkTarget = FileTarget & {
+  /** Reuses the displayed grant. */
+  sameDocument?: boolean;
+};
+
 // Inspection state and navigation inputs for the viewer body.
-interface BodyProps {
+interface BodyProps
+  extends Pick<
+    CodeSourceSurfaceProps,
+    'visitId' | 'savedPosition' | 'onDeparture' | 'onRevealApplied'
+  > {
+  /** Retain the editor while previews are visible. */
+  sourceMounted: boolean;
+  /** Capture the preview before removing its scrollable content. */
+  onPreviewDeparture?: (viewport: HTMLElement) => void;
   /** Source identity and revision for symbol requests. */
   navigation?: CodeNavigation;
   /** Range to select in the live editor. */
@@ -152,7 +178,7 @@ interface BodyProps {
   /** Display hint carried by native links to other granted documents. */
   registeredBase?: string;
   /** Omitted when the host cannot open nested file links. */
-  onNavigateFile?: (target: FileTarget) => void;
+  onNavigateFile?: (target: FileLinkTarget) => void;
   /** Optional deferred CM6 extensions attached while in-file find is open. */
   findExtensions?: readonly Extension[];
   /** Imperative CodeSourceSurface handle shared with FileFindBar. */
@@ -164,15 +190,21 @@ function MarkdownPreview({
   file,
   draftText,
   onNavigateFile,
+  onPreviewDeparture,
   registeredBase,
 }: {
   /** Document whose granted links can be followed. */
   file: WebFileResponse;
   /** Live draft text when viewing Preview with unsaved edits. */
   draftText?: string;
-} & Pick<BodyProps, 'onNavigateFile' | 'registeredBase'>) {
+} & Pick<BodyProps, 'onNavigateFile' | 'registeredBase' | 'onPreviewDeparture'>) {
   const available = useAvailableFiles(file.file_links);
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Removing the Markdown can collapse the viewport before the host's layout cleanup.
+    const viewport = ref.current?.parentElement;
+    if (viewport) return () => onPreviewDeparture?.(viewport);
+  }, [onPreviewDeparture]);
   const links = useMemo(
     () => file.file_links?.filter((link) => available.has(link.token)),
     [file.file_links, available],
@@ -193,11 +225,16 @@ function MarkdownPreview({
           l.line_start === target.lineStart &&
           l.line_end === target.lineEnd,
       );
-      if (link) onNavigateFile({ ...target, rawTarget: link.raw_target });
+      if (link)
+        onNavigateFile({
+          ...target,
+          rawTarget: link.raw_target,
+          sameDocument: target.token === file.token,
+        });
     }
     root.addEventListener('click', handleClick);
     return () => root.removeEventListener('click', handleClick);
-  }, [onNavigateFile, file.file_links]);
+  }, [onNavigateFile, file.file_links, file.token]);
   return (
     <Markdown
       text={draftText ?? file.text ?? ''}
@@ -206,6 +243,9 @@ function MarkdownPreview({
       registeredBase={registeredBase}
       allowAppRoutes={false}
       rootRef={ref}
+      onLineFragment={(lineStart, lineEnd) =>
+        onNavigateFile?.({ token: file.token, lineStart, lineEnd, sameDocument: true })
+      }
     />
   );
 }
@@ -440,6 +480,10 @@ function SourceEditorWithBlame(props: BodyProps & { file: WebFileResponse }) {
         language={file.preview_kind === 'markdown' ? 'markdown' : file.language}
         filename={file.name}
         editable={!stale && !file.read_only}
+        visitId={props.visitId}
+        savedPosition={props.savedPosition}
+        onDeparture={props.onDeparture}
+        onRevealApplied={props.onRevealApplied}
         navigation={props.navigation}
         navigationReveal={props.navigationReveal}
         lineStart={lineStart}
@@ -570,14 +614,7 @@ function FileContent(props: BodyProps) {
     );
   const kind = file.preview_kind;
   const isHtmlPreview = (frameMounted || kind === 'html') && mode === 'preview';
-  if (isHtmlPreview && refreshingPreview) {
-    // Do not fetch a frame using the old grant while inspection is pending.
-    return (
-      <div className="sf-empty-pad">
-        <Spin delay={previewSpinnerDelay} />
-      </div>
-    );
-  }
+
   const isMarkdownPreview = !isHtmlPreview && kind === 'markdown' && mode === 'preview';
   const isSource = !isHtmlPreview && !isMarkdownPreview && showsSource(kind, mode);
   if (isHtmlPreview || isMarkdownPreview || isSource) {
@@ -588,7 +625,11 @@ function FileContent(props: BodyProps) {
           showBlamePaused={isSource && props.blamePaused}
           showHtmlUnsaved={isHtmlPreview && dirty}
         />
-        {isHtmlPreview ? (
+        {isHtmlPreview && refreshingPreview ? (
+          <div className="sf-empty-pad">
+            <Spin delay={previewSpinnerDelay} />
+          </div>
+        ) : isHtmlPreview ? (
           <HtmlPreviewFrame
             file={file}
             generation={generation}
@@ -598,12 +639,21 @@ function FileContent(props: BodyProps) {
         ) : isMarkdownPreview ? (
           <MarkdownPreview
             file={file}
+            onPreviewDeparture={props.onPreviewDeparture}
             draftText={dirty ? markdownDraftText : undefined}
             onNavigateFile={onNavigateFile}
             registeredBase={registeredBase}
           />
-        ) : (
-          <SourceEditorWithBlame {...props} file={file} />
+        ) : null}
+        {(isSource || props.sourceMounted) && (
+          <div
+            className="sf-viewer-hidden-source"
+            hidden={!isSource}
+            inert={!isSource}
+            style={isSource ? { display: 'contents' } : undefined}
+          >
+            <SourceEditorWithBlame {...props} file={file} />
+          </div>
         )}
       </>
     );
