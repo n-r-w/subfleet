@@ -3,7 +3,6 @@ package memorydb
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -18,21 +17,22 @@ import (
 const (
 	literalPostingCap = 5000
 	literalMinPrefix  = 3
-	literalPostingSQL = `SELECT rowid FROM memory_chunks_fts WHERE memory_chunks_fts MATCH :expr LIMIT :cap`
+	literalPostingSQL = `SELECT count(*), json_group_array(id) FROM (
+ SELECT rowid AS id FROM memory_chunks_fts WHERE memory_chunks_fts MATCH :expr LIMIT :cap)`
 )
 
 // ScanLiteralCandidates streams possible folded matches newest first without reentering the store.
 func (s *Service) ScanLiteralCandidates(
 	ctx context.Context,
 	q memory.LiteralQuery,
-	visit func(memory.Chunk) (bool, error),
+	visit func(memory.Chunk) bool,
 ) (err error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if poolErr := s.poolError(); poolErr != nil {
 		return poolErr
 	}
-	if len(q.Conversations) == 0 || len(selectedKinds(q.Blocks)) == 0 {
+	if q.Probe == "" || len(q.Conversations) == 0 || len(selectedKinds(q.Blocks)) == 0 {
 		return ctx.Err()
 	}
 
@@ -62,9 +62,8 @@ func (s *Service) ScanLiteralCandidates(
 		if !allowed[chunk.ConversationKey] {
 			continue
 		}
-		more, visitErr := visit(chunk)
-		if visitErr != nil || !more {
-			return visitErr
+		if !visit(chunk) {
+			return nil
 		}
 	}
 	return rows.Err()
@@ -95,36 +94,16 @@ func (s *Service) literalPostings(ctx context.Context, probe string) (keys strin
 	if expr == "" {
 		return "", false, nil
 	}
-	var ids []int64
-	rows, err := s.reader.QueryContext(
-		ctx,
-		literalPostingSQL,
-		sql.Named("expr", expr),
-		sql.Named("cap", literalPostingCap+1),
-	)
+	var count int
+	err = s.reader.QueryRowContext(ctx, literalPostingSQL,
+		sql.Named("expr", expr), sql.Named("cap", literalPostingCap+1)).Scan(&count, &keys)
 	if err != nil {
 		return "", false, fmt.Errorf("query literal postings: %w", err)
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var id int64
-		if err = rows.Scan(&id); err != nil {
-			return "", false, fmt.Errorf("read literal posting: %w", err)
-		}
-		ids = append(ids, id)
+	if count == 0 || count > literalPostingCap {
+		return "", count == 0, ctx.Err()
 	}
-
-	if err = rows.Err(); err != nil {
-		return "", false, fmt.Errorf("iterate literal postings: %w", err)
-	}
-	if len(ids) == 0 || len(ids) > literalPostingCap {
-		return "", len(ids) == 0, ctx.Err()
-	}
-	data, err := json.Marshal(ids)
-	if err != nil {
-		return "", false, fmt.Errorf("encode literal postings: %w", err)
-	}
-	return string(data), false, nil
+	return keys, false, nil
 }
 
 // literalSQL drives selective probes from IDs and otherwise merges ordered category streams.

@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/mo"
 
@@ -31,8 +32,8 @@ type IndexStore interface {
 	LoadBlockPassages(ctx context.Context, ids []int64) (map[int64][]string, error)
 	SearchFTS(ctx context.Context, query FTSQuery) ([]LexicalMatch, error)
 	// ScanLiteralCandidates visits possible folded matches by descending creation time then ID.
-	// Returning false or an error stops the scan. The visitor must not reenter the store.
-	ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) (bool, error)) error
+	// Returning false stops the scan. The visitor must not reenter the store.
+	ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) bool) error
 	ScanVectors(ctx context.Context, filter ChunkFilter, fingerprint string, visit func(VectorChunk) error) error
 	LoadConversationVectors(ctx context.Context, conversationKey, fingerprint string) ([]VectorChunk, error)
 	// NextUnembeddedBatch returns up to limit unembedded prose chunks belonging to the newest pending managed root.
@@ -133,6 +134,11 @@ type Chunk struct {
 	CreatedAt       time.Time        // Time of the source row or block.
 	Text            string           // Sanitized verbatim text.
 	ContentHash     string           // Fingerprint of the text used to invalidate changed embeddings.
+}
+
+// mayHaveSiblingPassages recognizes continuations and first passages long enough to split.
+func (c *Chunk) mayHaveSiblingPassages() bool {
+	return c.Index > 0 || utf8.RuneCountInString(c.Text) >= passageMinBreak
 }
 
 // ChunkCursor identifies the last visited candidate in recency order.

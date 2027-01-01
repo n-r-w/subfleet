@@ -105,7 +105,7 @@ func (s *Service) ResolveDirectChildren(ctx context.Context, id string) ([]memor
 
 // memoryChildren keeps global identity even when two registrations share the same local ID.
 func (s *readSnapshot) memoryChildren(ctx context.Context, parent, project string) ([]memory.Conversation, error) {
-	const query = `SELECT ` + memoryMemberColumns + memoryMembership + `
+	const query = `SELECT ` + plainMemoryMemberColumns + memoryMembership + `
  WHERE coalesce(o.parent_session_id,own.task_id)=?1 ORDER BY s.created_at_ms,s.id`
 	return readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (memory.Conversation, error) {
 		member, err := scanMemoryMember(row)

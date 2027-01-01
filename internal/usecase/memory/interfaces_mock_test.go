@@ -204,7 +204,7 @@ func (mr *MockIndexStoreMockRecorder) SaveEmbeddings(ctx, fingerprint, vectors a
 }
 
 // ScanLiteralCandidates mocks base method.
-func (m *MockIndexStore) ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) (bool, error)) error {
+func (m *MockIndexStore) ScanLiteralCandidates(ctx context.Context, query LiteralQuery, visit func(Chunk) bool) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ScanLiteralCandidates", ctx, query, visit)
 	ret0, _ := ret[0].(error)

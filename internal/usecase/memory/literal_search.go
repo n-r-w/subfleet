@@ -21,7 +21,11 @@ func (s *Service) literalPool(
 	filter ChunkFilter,
 	limit int,
 ) (searchPool, error) {
-	out := searchPool{matches: nil, mode: memory.ModeExact, diagnostic: nil}
+	out := searchPool{
+		matches:    nil,
+		mode:       memory.ModeExact,
+		diagnostic: nil,
+	}
 	needle := foldText(query)
 	// A rebuild can hold the store lock even for StorageError. Never wait for it here.
 	s.fenceMu.Lock()
@@ -98,7 +102,7 @@ func (s *Service) literalTail(
 		if after != (Watermark{}) && len(history.turns) > 0 {
 			stale[c.Key] = first
 		}
-		matches = appendLiteralBlocks(matches, c, history.turns, filter, needle)
+		matches = appendLiteralBlocks(matches, c, history.turns, filter, needle, limit)
 	}
 	if !usable {
 		stale = nil
@@ -113,6 +117,7 @@ func appendLiteralBlocks(
 	turns []historyTurn,
 	filter ChunkFilter,
 	needle string,
+	limit int,
 ) []rankedMatch {
 	for _, turn := range turns {
 		for _, block := range turn.blocks {
@@ -143,12 +148,22 @@ func appendLiteralBlocks(
 			)
 		}
 	}
+	// Only the newest page can survive later merges; release discarded block text now.
+	if len(matches) > limit {
+		return slices.Clone(newestLiteral(matches, limit))
+	}
 	return matches
 }
 
 // literalMatch marks a verified literal as lexical evidence for presentation and optional reranking.
 func literalMatch(chunk Chunk) rankedMatch {
-	return rankedMatch{chunk: chunk, score: 0, best: 0, lexical: true, vector: false}
+	return rankedMatch{
+		chunk:   chunk,
+		score:   0,
+		best:    0,
+		lexical: true,
+		vector:  false,
+	}
 }
 
 // newestLiteral keeps the first copy of each block (durable before derived), then orders by fragment recency.
@@ -214,7 +229,7 @@ func (s *Service) indexedLiteral(
 	var ids []int64
 	for i := range matches {
 		chunk := &matches[i].chunk
-		if chunk.ID != 0 && mayHaveSiblingPassages(chunk) {
+		if chunk.ID != 0 && chunk.mayHaveSiblingPassages() {
 			ids = append(ids, chunk.ID)
 		}
 	}
@@ -281,26 +296,29 @@ func (s *Service) scanLiteral(
 	for {
 		var batch []Chunk
 		var last ChunkCursor
-		err := s.store.ScanLiteralCandidates(ctx, q, func(chunk Chunk) (bool, error) {
+		err := s.store.ScanLiteralCandidates(ctx, q, func(chunk Chunk) bool {
 			// Exhaust the cutoff millisecond: row IDs do not determine the final tie order.
 			if len(matches) >= limit && chunk.CreatedAt.Before(matches[limit-1].chunk.CreatedAt) {
-				return false, nil
+				return false
 			}
 			if first, ok := stale[chunk.ConversationKey]; ok && chunk.Turn >= first {
-				return true, nil
+				return true
 			}
 			key := keyForBlock(&chunk)
 			if seen[key] || !containsFolded(chunk.Text, probe) {
-				return true, nil
+				return true
 			}
 			seen[key] = true
 			if !long {
 				matches = append(matches, literalMatch(chunk))
-				return true, nil
+				return true
 			}
 			batch = append(batch, chunk)
-			last = ChunkCursor{CreatedAt: chunk.CreatedAt, ID: chunk.ID}
-			return len(batch) < batchSize, nil
+			last = ChunkCursor{
+				CreatedAt: chunk.CreatedAt,
+				ID:        chunk.ID,
+			}
+			return len(batch) < batchSize
 		})
 		if err != nil {
 			return nil, err

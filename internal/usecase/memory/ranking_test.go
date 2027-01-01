@@ -97,8 +97,10 @@ func TestQueryTermsCompoundIdentifiersAndStopwords(t *testing.T) {
 	for _, tc := range cases {
 		// Act by tokenizing each query.
 		got := queryTerms(tc.query)
+		present := hasQueryTerms(tc.query)
 		// Assert compound tokens survive whole while surrounding punctuation and stopwords are removed.
 		require.Equal(t, tc.want, got, "query=%q", tc.query)
+		require.Equal(t, len(got) != 0, present, "query=%q", tc.query)
 	}
 }
 

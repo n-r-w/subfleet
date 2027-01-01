@@ -278,10 +278,12 @@ func verifyIdleParentSearch(
 		IncludeDelegated:  true,
 		IncludeWatermarks: true,
 	})
-	// Assert there is no further parent lag to replay and indexed results are unchanged.
+	// Assert there is no further parent lag to replay.
 	require.NoError(t, err)
 	require.Equal(t, next, eligible.Watermarks[c.Key])
+	// Act after the idle child suspension.
 	caughtUp, err := svc.SearchHistory(ctx, req)
+	// Assert indexed results still match durable replay.
 	require.NoError(t, err)
 	require.Equal(t, fallback, caughtUp)
 }

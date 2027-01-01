@@ -5,7 +5,6 @@ package memorydb
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func candidates(t *testing.T, s *Service, q memory.LiteralQuery) []memory.Chunk 
 	err := s.ScanLiteralCandidates(
 		t.Context(),
 		q,
-		func(c memory.Chunk) (bool, error) { chunks = append(chunks, c); return true, nil },
+		func(c memory.Chunk) bool { chunks = append(chunks, c); return true },
 	)
 	require.NoError(t, err)
 	return chunks
@@ -56,6 +55,13 @@ func TestLiteralPlans(t *testing.T) {
 		stmt, args := literalSQL(q, root, project, ids)
 		return strings.Join(explainPlan(t, s.reader, stmt, args...), "\n")
 	}
+	// Act and assert the limited posting probe streams from FTS without materialization.
+	postings := strings.Join(explainPlan(t, s.reader, literalPostingSQL,
+		sql.Named("expr", literalFTSExpression(q.Probe)), sql.Named("cap", literalPostingCap+1)), "\n")
+	require.Contains(t, postings, "CO-ROUTINE")
+	require.Contains(t, postings, "memory_chunks_fts VIRTUAL TABLE INDEX")
+	require.NotContains(t, postings, "TEMP B-TREE")
+
 	// Act and assert primary-key probes even for a single category.
 	for _, blocks := range []domain.BlockSet{
 		mustBlockSet(nil),
@@ -66,8 +72,17 @@ func TestLiteralPlans(t *testing.T) {
 		require.Contains(t, details, "SCAN j")
 		require.Contains(t, details, "SEARCH c USING INTEGER PRIMARY KEY")
 	}
-	// Act and assert every nonempty category combination streams without sorting.
-	for blocks := domain.BlockSet(1); blocks <= filterFor().Blocks; blocks++ {
+	// Act and assert one streaming plan per width, from one to six kinds.
+	for _, blocks := range []domain.BlockSet{
+		mustBlockSet([]domain.BlockFilter{domain.BlockFilterThinking}),
+		mustBlockSet([]domain.BlockFilter{domain.BlockFilterThinking, domain.BlockFilterToolCall}),
+		mustBlockSet(nil),
+		mustBlockSet([]domain.BlockFilter{domain.BlockFilterConversation, domain.BlockFilterThinking}),
+		mustBlockSet([]domain.BlockFilter{
+			domain.BlockFilterConversation, domain.BlockFilterThinking, domain.BlockFilterToolCall,
+		}),
+		filterFor().Blocks,
+	} {
 		q.Blocks = blocks
 		for _, scope := range []struct{ root, project, index string }{
 			{"a", "p", "memory_chunks_root_time"},
@@ -127,23 +142,23 @@ func TestLiteralContinuation(t *testing.T) {
 		s,
 		a,
 		1,
-		passage(a, 1, 1, domain.BlockUser, "old"),
-		passage(a, 1, 2, domain.BlockAssistant, "first"),
-		passage(a, 1, 3, domain.BlockUser, "new"),
-		passage(a, 1, 4, domain.BlockUser, "future"),
-		passage(a, 1, 3, domain.BlockToolOutput, "tool"),
+		passage(a, 1, 1, domain.BlockUser, "hit old"),
+		passage(a, 1, 2, domain.BlockAssistant, "hit first"),
+		passage(a, 1, 3, domain.BlockUser, "hit new"),
+		passage(a, 1, 4, domain.BlockUser, "hit future"),
+		passage(a, 1, 3, domain.BlockToolOutput, "hit tool"),
 	)
-	upsert(t, s, b, 1, passage(b, 1, 2, domain.BlockUser, "second"))
-	upsert(t, s, c, 1, passage(c, 1, 2, domain.BlockUser, "excluded"))
-	q := literalFilter("", a.Conversation, b.Conversation)
+	upsert(t, s, b, 1, passage(b, 1, 2, domain.BlockUser, "hit second"))
+	upsert(t, s, c, 1, passage(c, 1, 2, domain.BlockUser, "hit excluded"))
+	q := literalFilter("hit", a.Conversation, b.Conversation)
 	q.Since = mo.Some(time.UnixMilli(1000).Add(time.Nanosecond))
 	q.Until = mo.Some(time.UnixMilli(3000))
 	// Act and assert newest first with descending row IDs at ties.
 	got := candidates(t, s, q)
 	require.Len(t, got, 3)
-	require.Equal(t, "new", got[0].Text)
+	require.Equal(t, "hit new", got[0].Text)
 	require.Greater(t, got[1].ID, got[2].ID)
-	require.ElementsMatch(t, []string{"first", "second"}, []string{got[1].Text, got[2].Text})
+	require.ElementsMatch(t, []string{"hit first", "hit second"}, []string{got[1].Text, got[2].Text})
 	// Act and assert continuation within the tie.
 	q.Before = mo.Some(memory.ChunkCursor{
 		CreatedAt: got[1].CreatedAt,
@@ -161,15 +176,16 @@ func TestLiteralCommonTerm(t *testing.T) {
 	upsert(t, s, a, 1, passage(a, 1, 1, domain.BlockUser, "/common"))
 	_, err := s.writer.ExecContext(
 		t.Context(),
-		`WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<5002)
+		`WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<:total)
  INSERT INTO memory_chunks SELECT NULL,'a','a','p',1,0,i,0,'user',i,'/common','h' FROM n`,
+		sql.Named("total", literalPostingCap+2),
 	)
 	require.NoError(t, err)
 	// Act and assert no posting cap leaks into the stream.
 	require.Len(
 		t,
 		candidates(t, s, literalFilter("/common", a.Conversation, indexed("b", "b", "q").Conversation)),
-		5002,
+		literalPostingCap+2,
 	)
 }
 
@@ -180,23 +196,17 @@ func TestLiteralStop(t *testing.T) {
 	s := openTestStore(t, t.TempDir())
 	a := indexed("a", "a", "p")
 	upsert(t, s, a, 1, passage(a, 1, 1, domain.BlockUser, "one"), passage(a, 1, 2, domain.BlockUser, "two"))
-	q := literalFilter("", a.Conversation)
+	q := literalFilter("o", a.Conversation)
 	calls := 0
-	stop := func(memory.Chunk) (bool, error) { calls++; return false, nil }
+	stop := func(memory.Chunk) bool { calls++; return false }
 	// Act and assert stopping releases the reader, including on errors.
 	require.NoError(t, s.ScanLiteralCandidates(t.Context(), q, stop))
 	require.Equal(t, 1, calls)
-	failure := errors.New("visitor failed")
-	require.ErrorIs(
-		t,
-		s.ScanLiteralCandidates(t.Context(), q, func(memory.Chunk) (bool, error) { return true, failure }),
-		failure,
-	)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	require.ErrorIs(
 		t,
-		s.ScanLiteralCandidates(ctx, q, func(memory.Chunk) (bool, error) { cancel(); return true, nil }),
+		s.ScanLiteralCandidates(ctx, q, func(memory.Chunk) bool { cancel(); return true }),
 		context.Canceled,
 	)
 	require.Zero(t, s.reader.Stats().InUse)

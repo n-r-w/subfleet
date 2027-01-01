@@ -35,7 +35,7 @@ func TestMemoryExactRecovery(t *testing.T) {
 	// The query starts before the overlap and ends beyond the first 1200-rune passage.
 	tail := strings.Repeat("z", 60)
 	long := strings.Repeat("y", 180) + memoryLiteral + tail
-	prompt := strings.Repeat("x", 1000) + long
+	prompt := strings.Repeat("x", 1000) + long + strings.Repeat("f", 400)
 	sendMemoryTurn(t, h, first, "newest", prompt)
 	filters := url.Values{"exact": {"1"}}
 
@@ -55,7 +55,7 @@ func TestMemoryExactRecovery(t *testing.T) {
 	require.True(t, middle.CreatedAt.After(oldest.CreatedAt))
 	require.Equal(t, "😀 "+memoryLiteral, middle.Snippet)
 	require.Equal(t, []webapi.WebMemoryMatchRange{{Start: 3, End: 14}}, middle.MatchRanges)
-	require.Equal(t, "…"+strings.Repeat("y", 120)+memoryLiteral+tail, latest.Snippet)
+	require.Equal(t, "…"+strings.Repeat("y", 120)+memoryLiteral+tail+strings.Repeat("f", 60)+"…", latest.Snippet)
 	require.Equal(t, []webapi.WebMemoryMatchRange{{Start: 121, End: 132}}, latest.MatchRanges)
 
 	// Act after rebuild and background document embeddings finish.
@@ -72,7 +72,7 @@ func TestMemoryExactRecovery(t *testing.T) {
 	hit := boundary.Hits[0]
 	require.Equal(t, first, hit.TaskId)
 	require.Equal(t, latest.AnchorCursor, hit.AnchorCursor)
-	require.Equal(t, "…"+strings.Repeat("x", 120)+long, hit.Snippet)
+	require.Equal(t, "…"+strings.Repeat("x", 120)+long+strings.Repeat("f", 120)+"…", hit.Snippet)
 	require.Equal(t, []webapi.WebMemoryMatchRange{{Start: 121, End: 121 + len(long)}}, hit.MatchRanges)
 	// Act using direct In-Chat Find as the durable anchor reference.
 	query := url.Values{"task_id": {first}, "q": {long}}

@@ -9,9 +9,10 @@ import (
 
 // Passage dimensions are measured in runes, not UTF-8 bytes.
 const (
-	passageTarget  = 1200
-	passageCap     = 1600
-	passageOverlap = 160
+	passageTarget   = 1200
+	passageCap      = 1600
+	passageOverlap  = 160
+	passageMinBreak = passageTarget - passageOverlap
 )
 
 // splitPassage partitions a logical block into overlapping rune-bounded passages.
@@ -42,7 +43,7 @@ func joinPassages(passages []string) string {
 // passageBoundary chooses a preferred break near the target.
 func passageBoundary(runes []rune) int {
 	var newline, word int
-	for end := passageTarget; end >= passageTarget-passageOverlap; end-- {
+	for end := passageTarget; end >= passageMinBreak; end-- {
 		switch r := runes[end-1]; {
 		case r == '\n':
 			if runes[end-2] == '\n' {

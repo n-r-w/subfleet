@@ -17,11 +17,6 @@ const (
 	snippetEllipsis     = "…"
 )
 
-// mayHaveSiblingPassages recognizes continuations and first passages long enough to split.
-func mayHaveSiblingPassages(chunk *Chunk) bool {
-	return chunk.Index > 0 || utf8.RuneCountInString(chunk.Text) >= passageTarget-passageOverlap
-}
-
 // completeWebSnippets checks only displayed hits whose ranked passage could omit a literal.
 func (s *Service) completeWebSnippets(
 	ctx context.Context,
@@ -32,7 +27,7 @@ func (s *Service) completeWebSnippets(
 	var ids []int64
 	for i := range hits {
 		chunk := &matches[i].chunk
-		if len(hits[i].MatchRanges) != 0 || !mayHaveSiblingPassages(chunk) {
+		if len(hits[i].MatchRanges) != 0 || !chunk.mayHaveSiblingPassages() {
 			continue
 		}
 		ids = append(ids, chunk.ID)

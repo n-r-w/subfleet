@@ -55,16 +55,19 @@ func TestPunctuationSearchUsesIndex(t *testing.T) {
 	store.EXPECT().
 		ListIndexedConversations(gomock.Any()).
 		Return([]IndexedConversation{{
-			Conversation: child, Watermark: Watermark{SourceCursor: 21, EventSeq: 1}, UpdatedAt: time.Now(),
+			Conversation: child, Watermark: Watermark{
+				SourceCursor: 21,
+				EventSeq:     1,
+			}, UpdatedAt: time.Now(),
 		}}, nil)
 	store.EXPECT().
 		ScanLiteralCandidates(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) (bool, error)) error {
+		DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) bool) error {
 			require.Equal(t, []Conversation{child}, q.Conversations)
 			ch := rankChunk(7, 21, memory.BlockAssistant, "search for [.*]")
 			ch.ConversationKey = child.Key
-			_, err := visit(ch)
-			return err
+			visit(ch)
+			return nil
 		})
 	// Act by searching punctuation without requesting a regular expression or forcing Exact.
 	request := operatorSearch("[.*]", memory.ScopeCurrent)
@@ -603,21 +606,24 @@ func TestRecallTargetAndExclusion(t *testing.T) {
 						rows,
 						IndexedConversation{
 							Conversation: c,
-							Watermark:    Watermark{SourceCursor: 1, EventSeq: 1},
-							UpdatedAt:    time.Now(),
+							Watermark: Watermark{
+								SourceCursor: 1,
+								EventSeq:     1,
+							},
+							UpdatedAt: time.Now(),
 						},
 					)
 				}
 				store.EXPECT().ListIndexedConversations(gomock.Any()).Return(rows, nil)
 				store.EXPECT().
 					ScanLiteralCandidates(gomock.Any(), gomock.Any(), gomock.Any()).
-					DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) (bool, error)) error {
+					DoAndReturn(func(_ context.Context, q LiteralQuery, visit func(Chunk) bool) error {
 						require.Equal(t, selected, q.Conversations)
 						for i, c := range selected {
 							ch := rankChunk(int64(len(selected)-i), 1, memory.BlockAssistant, query)
 							ch.ConversationKey, ch.RootID = c.Key, c.RootID
-							if _, err := visit(ch); err != nil {
-								return err
+							if !visit(ch) {
+								return nil
 							}
 						}
 						return nil

@@ -608,11 +608,13 @@ func TestMemorySourceReads(t *testing.T) {
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,outcome)
  VALUES (7,'orch-1',2,'turn_finished','end','completed');
  INSERT INTO session_activity(task_id,caller_id,managed_event,created_at_ms) VALUES ('orch-1','orch-1',7,100)`)
+	// Act from the previous settlement cursor.
 	later, err := source.ReadManagedConversation(ctx, memory.ConversationRead{
 		Key:         "orch-1",
 		After:       managed.Watermark,
 		SettledOnly: true,
 	})
+	// Assert only the newly settled attempt advanced.
 	require.NoError(t, err)
 	require.Len(t, later.Attempts, 1)
 	require.Equal(t, int64(2), later.Attempts[0].ID)

@@ -146,7 +146,7 @@ func (s *Service) recallEligible(
 	ctx context.Context, g generation, caller mcp.CallerContext, req mcp.RecallRequest, scope memory.Scope,
 ) (EligibleConversations, error) {
 	filter := HistoryFilter{
-		IncludeWatermarks: len(queryTerms(req.Query)) == 0,
+		IncludeWatermarks: !hasQueryTerms(req.Query),
 		Scope:             scope,
 		RootID:            caller.RootID,
 		ProjectKey:        caller.RootProjectKey,

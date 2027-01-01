@@ -12,7 +12,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	policy "github.com/n-r-w/subfleet/internal/domain/memory"
 	"github.com/n-r-w/subfleet/internal/domain/projectgroup"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
@@ -41,9 +40,10 @@ func memoryRootQuery(single, include bool) string {
 	if single {
 		prefix = `WITH RECURSIVE ` + taskroot.SingleRootCTE
 	}
-	columns := managedMemoryColumns
+	columns := managedMemoryColumns + `,0`
 	if include {
-		columns += `,coalesce((SELECT a.cursor FROM session_activity a WHERE a.task_id=n.id AND a.session_id IS NULL
+		columns = managedMemoryColumns + `,coalesce((SELECT a.cursor FROM session_activity a
+ WHERE a.task_id=n.id AND a.session_id IS NULL
  AND (a.caller_id IS NULL OR a.caller_id=n.id) ORDER BY a.cursor DESC LIMIT 1),0)`
 	}
 	return prefix + columns + managedMemoryRoots
@@ -93,19 +93,15 @@ type memoryRootRow struct {
 }
 
 // scanMemoryRoot resolves the navigation origin with the same project identity as lifecycle operations.
-func scanMemoryRoot(row *sql.Rows, include bool) (memoryRootRow, error) {
+func scanMemoryRoot(row *sql.Rows) (memoryRootRow, error) {
 	var record memoryRootRow
 	root, tree := &record.root, &record.tree
 	var common, dir string
 	var created, updated int64
-	dest := []any{
+	err := row.Scan(
 		&root.RootID, &common, &dir, &root.Title, &root.WorkStage, &root.Archived, &created, &updated,
-		&record.bound, &tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status,
-	}
-	if include {
-		dest = append(dest, &record.cursor)
-	}
-	err := row.Scan(dest...)
+		&record.bound, &tree.path, &tree.lastKnownBranch, &tree.createdBranch, &tree.status, &record.cursor,
+	)
 	identity := projectid.Identity(common, dir)
 	root.ProjectKey, root.ProjectName = projectid.Key(common, dir), identity.Name
 	root.CreatedAt, root.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
@@ -129,9 +125,7 @@ func (s *readSnapshot) memoryRootRows(ctx context.Context, id string, include bo
 	if id != "" {
 		args = append(args, id)
 	}
-	records, err := readCheckoutRows(ctx, s.tx, query, func(row *sql.Rows) (memoryRootRow, error) {
-		return scanMemoryRoot(row, include)
-	}, args...)
+	records, err := readCheckoutRows(ctx, s.tx, query, scanMemoryRoot, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -209,23 +203,17 @@ const memoryMembership = ` FROM sessions s JOIN orchestrators o ON o.id=s.orches
 const memoryMemberColumns = `s.id,own.task_id,coalesce(o.parent_session_id,own.task_id),s.local_session_id,s.agent,
  coalesce(s.updated_at_ms,s.created_at_ms)`
 
-// scan fills child identity from the durable owner relation.
-func (m *memoryMember) scan(rows *sql.Rows, include bool) error {
-	var ms int64
-	c := &m.conversation
-	dest := []any{&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms}
-	if include {
-		dest = append(dest, &m.watermark.EventSeq, &m.watermark.SourceCursor)
-	}
-	err := rows.Scan(dest...)
-	m.updated = time.UnixMilli(ms).UTC()
-	return err
-}
+// plainMemoryMemberColumns preserves the scanner shape without reading activity bounds.
+const plainMemoryMemberColumns = memoryMemberColumns + `,0,0`
 
-// scanMemoryMember decodes a child without reading its history or opening prompt.
+// scanMemoryMember decodes child identity and optional replay bounds.
 func scanMemoryMember(row *sql.Rows) (memoryMember, error) {
 	var member memoryMember
-	err := member.scan(row, false)
+	var ms int64
+	c := &member.conversation
+	err := row.Scan(&c.Key, &c.RootID, &c.ParentID, &c.LocalSessionID, &c.Role, &ms,
+		&member.watermark.EventSeq, &member.watermark.SourceCursor)
+	member.updated = time.UnixMilli(ms).UTC()
 	return member, err
 }
 
@@ -352,17 +340,13 @@ func collectEligibleMemoryRoots(
 // memoryChildrenQuery bounds delegated replay by native events, caller phases and
 // target admissions, and terminal child events (not idle handle releases).
 func memoryChildrenQuery(include bool) string {
-	columns := memoryMemberColumns
+	columns := plainMemoryMemberColumns
 	if include {
-		columns += `,s.last_event_seq,max(
+		columns = memoryMemberColumns + `,s.last_event_seq,max(
  coalesce((SELECT a.cursor FROM session_activity a WHERE a.session_id=s.id ORDER BY a.seq DESC LIMIT 1),0),
- coalesce((SELECT max(max(coalesce(a.cursor,0),coalesce(h.cursor,0))) FROM managed_calls c
- LEFT JOIN session_activity a ON a.call_id=c.id
- LEFT JOIN execution_attempts p ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
- LEFT JOIN session_events x ON x.session_id=p.session_id AND x.seq=p.evidence_seq
- AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
- LEFT JOIN session_activity h ON h.session_id=x.session_id AND h.seq=x.seq
- WHERE c.caller_session=s.id),0),
+ coalesce((SELECT max(max(coalesce(a.cursor,0),coalesce(h.cursor,0))) FROM managed_calls t
+ LEFT JOIN session_activity a ON a.call_id=t.id` + targetAdmissionJoin + `
+ WHERE t.caller_session=s.id),0),
  coalesce((SELECT max(a.cursor) ` + directChildEvents + ` WHERE child_owner.parent_session_id=s.id),0))`
 	}
 	return `SELECT ` + columns + memoryMembership + ` WHERE (?1='' OR own.task_id=?1)`
@@ -379,11 +363,7 @@ func (s *readSnapshot) eligibleMemoryChildren(
 		ctx,
 		s.tx,
 		memoryChildrenQuery(include),
-		func(row *sql.Rows) (memoryMember, error) {
-			var member memoryMember
-			err := member.scan(row, include)
-			return member, err
-		},
+		scanMemoryMember,
 		rootID,
 	)
 	if err != nil {
@@ -443,7 +423,7 @@ func (s *readSnapshot) memoryIdentity(ctx context.Context, key string) (mo.Optio
 	if value, ok := root.Get(); ok {
 		return mo.Some(rootMemoryConversation(value)), nil
 	}
-	const query = `SELECT ` + memoryMemberColumns + memoryMembership + ` WHERE s.id=?`
+	const query = `SELECT ` + plainMemoryMemberColumns + memoryMembership + ` WHERE s.id=?`
 	members, err := readCheckoutRows(ctx, s.tx, query, scanMemoryMember, key)
 	if err != nil || len(members) == 0 {
 		return mo.None[memory.Conversation](), err

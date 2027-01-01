@@ -18,6 +18,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// targetAdmissionJoin links managed call t to its accepted or steered event and activity cursor.
+const targetAdmissionJoin = `
+ LEFT JOIN execution_attempts p ON p.session_id=t.target_id AND p.attempt_id=t.target_attempt
+ LEFT JOIN session_events x ON x.session_id=p.session_id AND x.seq=p.evidence_seq
+ AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
+ LEFT JOIN session_activity h ON h.session_id=x.session_id AND h.seq=x.seq`
+
 // verifiedToolsSQL adapts the closed domain list to an SQL IN predicate.
 func verifiedToolsSQL() string {
 	return `('` + strings.Join(delegation.VerifiedTools(), `','`) + `')`
@@ -122,11 +129,7 @@ func readActions(ctx context.Context, tx dbtx, selected string, args ...any) (_ 
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity e ON e.call_id=t.id AND e.phase='tool_effect'
  LEFT JOIN session_activity r ON r.call_id=t.id AND r.phase='tool_result'
- LEFT JOIN sessions s ON s.id=t.target_id
- LEFT JOIN execution_attempts p ON p.session_id=t.target_id AND p.attempt_id=t.target_attempt
- LEFT JOIN session_events x ON x.session_id=p.session_id AND x.seq=p.evidence_seq
- AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
- LEFT JOIN session_activity h ON h.session_id=x.session_id AND h.seq=x.seq
+ LEFT JOIN sessions s ON s.id=t.target_id` + targetAdmissionJoin + `
  LEFT JOIN call_targets g ON g.call_id=t.id
  WHERE t.tool IN ` + verifiedToolsSQL() + ` AND t.id IN (`
 	const order = `) ORDER BY i.cursor,g.ordinal`
