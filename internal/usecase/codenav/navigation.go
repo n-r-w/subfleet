@@ -2,8 +2,6 @@ package codenav
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"unicode/utf16"
@@ -11,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 )
 
 // Bound picker output and the context around each reference in UTF-16 columns.
@@ -39,8 +38,7 @@ func (s *Service) NavigateCode(ctx context.Context, cmd web.CodeNavigationComman
 	text, dirty := cmd.Content.Get()
 	if !dirty {
 		// Inspection hashes the exact disk bytes, including BOM and line endings.
-		digest := sha256.Sum256([]byte(source.Raw))
-		current := hex.EncodeToString(digest[:])
+		current := filerevision.Hash([]byte(source.Raw))
 		if current != cmd.ExpectedHash.OrEmpty() {
 			return web.CodeNavigationResult{}, &web.FileConflictError{
 				CurrentHash: current,

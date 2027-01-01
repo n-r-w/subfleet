@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
@@ -60,13 +61,13 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 		root,
 		"sub/app.go",
 		updated,
-		hostfile.HashBytes(initial),
+		filerevision.Hash(initial),
 		policy,
 	)
 
 	// Assert atomic replacement, exact bytes, digest, and preserved executable permissions.
 	require.NoError(t, err)
-	require.Equal(t, hostfile.HashBytes(updated), outcome.ContentHash)
+	require.Equal(t, filerevision.Hash(updated), outcome.ContentHash)
 	require.Equal(t, int64(len(updated)), outcome.Size)
 	require.Equal(t, regular, outcome.ResolvedPath)
 	gotBytes, err := os.ReadFile(regular)
@@ -78,7 +79,7 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 
 	// Act and assert stale hash returns ConflictError without altering disk.
 	_, conflictErr := browser.WriteProjectFile(
-		t.Context(), root, "sub/app.go", []byte("stale"), hostfile.HashBytes(initial), policy,
+		t.Context(), root, "sub/app.go", []byte("stale"), filerevision.Hash(initial), policy,
 	)
 	var conflict *webfile.ConflictError
 	require.ErrorAs(t, conflictErr, &conflict)
@@ -90,7 +91,7 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 		require.ErrorIs(t, err, webfile.ErrNonRegular, rel)
 	}
 	missing := filepath.Join(subDir, "missing.go")
-	_, err = browser.WriteProjectFile(t.Context(), root, "sub/missing.go", []byte("x"), hostfile.HashBytes(nil), policy)
+	_, err = browser.WriteProjectFile(t.Context(), root, "sub/missing.go", []byte("x"), filerevision.Hash(nil), policy)
 	require.ErrorIs(t, err, webfile.ErrNotFound)
 	_, statErr := os.Lstat(missing)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
@@ -100,7 +101,7 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 		require.ErrorIs(t, err, webfile.ErrInvalidPath, invalid)
 	}
 	_, err = browser.WriteProjectFile(
-		t.Context(), root, "private/secret.txt", []byte("x"), hostfile.HashBytes([]byte("secret")), policy,
+		t.Context(), root, "private/secret.txt", []byte("x"), filerevision.Hash([]byte("secret")), policy,
 	)
 	require.ErrorIs(t, err, webfile.ErrDenied)
 }
@@ -133,7 +134,7 @@ func TestWriteProjectFileTargetEligibilityLimits(t *testing.T) {
 	// Act and assert binary/invalid-UTF-8 targets fail with ErrBinaryFile even when expected_hash matches disk.
 	for name, raw := range map[string][]byte{"nul.bin": nulBytes, "bad.txt": badUTF8} {
 		_, writeErr := browser.WriteProjectFile(
-			t.Context(), root, name, []byte("text\n"), hostfile.HashBytes(raw), grantPolicy,
+			t.Context(), root, name, []byte("text\n"), filerevision.Hash(raw), grantPolicy,
 		)
 		require.ErrorIs(t, writeErr, webfile.ErrBinaryFile, name)
 		var conflict *webfile.ConflictError
@@ -142,14 +143,14 @@ func TestWriteProjectFileTargetEligibilityLimits(t *testing.T) {
 
 	// Act and assert a 1.5 MiB text file is rejected under the 1 MiB diff limit, yet accepted under the 2 MiB grant limit.
 	_, diffErr := browser.WriteProjectFile(
-		t.Context(), root, "large.txt", []byte("shrunk\n"), hostfile.HashBytes(midSizeBytes), diffPolicy,
+		t.Context(), root, "large.txt", []byte("shrunk\n"), filerevision.Hash(midSizeBytes), diffPolicy,
 	)
 	require.ErrorIs(t, diffErr, webfile.ErrFileTooLarge)
 	outcome, grantErr := browser.WriteProjectFile(
-		t.Context(), root, "large.txt", []byte("shrunk\n"), hostfile.HashBytes(midSizeBytes), grantPolicy,
+		t.Context(), root, "large.txt", []byte("shrunk\n"), filerevision.Hash(midSizeBytes), grantPolicy,
 	)
 	require.NoError(t, grantErr)
-	require.Equal(t, hostfile.HashBytes([]byte("shrunk\n")), outcome.ContentHash)
+	require.Equal(t, filerevision.Hash([]byte("shrunk\n")), outcome.ContentHash)
 }
 
 // TestConcurrentDualRouteSaveSynchronization ensures simultaneous Project and Host writes serialize
@@ -162,7 +163,7 @@ func TestConcurrentDualRouteSaveSynchronization(t *testing.T) {
 	target := filepath.Join(root, "shared.txt")
 	initial := []byte("v0\n")
 	require.NoError(t, os.WriteFile(target, initial, 0o600))
-	initialHash := hostfile.HashBytes(initial)
+	initialHash := filerevision.Hash(initial)
 
 	host := hostfile.New()
 	browser := NewBrowser(host, "")

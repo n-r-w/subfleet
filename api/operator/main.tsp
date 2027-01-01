@@ -4594,12 +4594,8 @@ model WebCodeNavigationResponse {
   truncated?: boolean;
 }
 
-@post
-@route("/api/v1/web/code/definition")
-@operationId("FindWebCodeDefinition")
-@tag("web")
-@doc("Find symbol definition in the active source revision.")
-op findWebCodeDefinition(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse
+/** Shared source, checkout and analysis failures for symbol lookups. */
+alias WebCodeNavigationFailure =
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: WebFileErrorDetail | WebReviewError; }
   | { @statusCode status: 404; @body detail: WebFileErrorDetail | WebReviewError; }
@@ -4610,19 +4606,18 @@ op findWebCodeDefinition(@body input: WebCodeNavigationRequest): WebCodeNavigati
   | { @statusCode status: 503; @body detail: WebReviewError; };
 
 @post
+@route("/api/v1/web/code/definition")
+@operationId("FindWebCodeDefinition")
+@tag("web")
+@doc("Find symbol definition in the active source revision.")
+op findWebCodeDefinition(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse | WebCodeNavigationFailure;
+
+@post
 @route("/api/v1/web/code/references")
 @operationId("FindWebCodeReferences")
 @tag("web")
 @doc("Find symbol references in the active source revision.")
-op findWebCodeReferences(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse
-  | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: WebFileErrorDetail | WebReviewError; }
-  | { @statusCode status: 404; @body detail: WebFileErrorDetail | WebReviewError; }
-  | { @statusCode status: 409; @body detail: WebFileConflictError | WebFileErrorDetail | WebReviewError; }
-  | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
-  | { @statusCode status: 422; @body detail: WebFileErrorDetail | WebReviewError; }
-  | { @statusCode status: 500; @body detail: WebFileErrorDetail; }
-  | { @statusCode status: 503; @body detail: WebReviewError; };
+op findWebCodeReferences(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse | WebCodeNavigationFailure;
 
 model WebFileAvailability {
   /** Granted tokens that currently resolve to regular files on disk. */

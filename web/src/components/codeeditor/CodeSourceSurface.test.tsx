@@ -136,7 +136,7 @@ describe('CodeSourceSurface', () => {
   it.each([
     [409, 'conflict', /reload the file/i],
     [409, 'stale', /checkout/i],
-    [500, 'internal_error', /could not/i],
+    [500, 'internal_error', undefined],
   ] as const)('guides recovery for %s %s', async (status, code, message) => {
     // Arrange
     const handleRef = createRef<CodeSourceHandle>();
@@ -164,8 +164,17 @@ describe('CodeSourceSurface', () => {
     // Act
     fireEvent.click(view.contentDOM.firstElementChild as HTMLElement, { ctrlKey: true });
     // Assert
-    expect(await screen.findByRole('dialog')).toHaveTextContent(message);
-    expect(!!screen.queryByRole('button', { name: 'Retry' })).toBe(status === 500);
+    const dialog = await screen.findByRole('dialog');
+    if (message) expect(dialog).toHaveTextContent(message);
+    if (status === 500) {
+      // Act by retrying the failed lookup.
+      request.mockResolvedValueOnce(Response.json({ status: 'ok', locations: [] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      // Assert the editor dispatches a second lookup.
+      expect(request).toHaveBeenCalledTimes(2);
+    } else {
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    }
     request.mockRestore();
     log.mockRestore();
   });

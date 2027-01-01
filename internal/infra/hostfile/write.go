@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
@@ -59,12 +59,6 @@ type ReplaceRequest struct {
 	Reverify func() (VerifiedTarget, error)
 	// MapError translates filesystem errors into webfile write sentinels.
 	MapError func(error) error
-}
-
-// HashBytes computes the lowercase hex SHA-256 digest of data.
-func HashBytes(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // WriteHostFile enforces host path policy across symlink hops, validates target eligibility and expectedHash,
@@ -157,7 +151,7 @@ func (s *Service) ReplaceInRoot(ctx context.Context, req ReplaceRequest) (webfil
 		return webfile.WriteOutcome{}, err
 	}
 	return webfile.WriteOutcome{
-		ContentHash:  HashBytes(req.Content),
+		ContentHash:  filerevision.Hash(req.Content),
 		Size:         int64(len(req.Content)),
 		ResolvedPath: resolvedPath,
 	}, nil
@@ -251,7 +245,7 @@ func readAndHashEligibleTarget(
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return "", webfile.ErrBinaryFile
 	}
-	return HashBytes(data), nil
+	return filerevision.Hash(data), nil
 }
 
 // stageRootTempFile creates and writes a unique sibling temp file inside root preserving exact permissions.

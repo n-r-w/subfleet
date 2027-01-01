@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
@@ -30,7 +31,7 @@ func TestWriteHostFileAtomicAndModePreservation(t *testing.T) {
 		MaxTargetBytes: 2 << 20,
 		AllowTarget:    nil,
 	}
-	initialHash := HashBytes(initial)
+	initialHash := filerevision.Hash(initial)
 
 	// Act by saving updated bytes with the matching expected hash.
 	updated := []byte("\xef\xbb\xbf#!/bin/sh\r\necho two\r\n")
@@ -38,7 +39,7 @@ func TestWriteHostFileAtomicAndModePreservation(t *testing.T) {
 
 	// Assert exact bytes, digest, size, and original permission bits are preserved.
 	require.NoError(t, err)
-	require.Equal(t, HashBytes(updated), outcome.ContentHash)
+	require.Equal(t, filerevision.Hash(updated), outcome.ContentHash)
 	require.Equal(t, int64(len(updated)), outcome.Size)
 	require.Equal(t, target, outcome.ResolvedPath)
 	gotBytes, err := os.ReadFile(target)
@@ -66,7 +67,7 @@ func TestWriteHostFileAtomicAndModePreservation(t *testing.T) {
 
 	// Assert confirmed retry succeeds and updates disk cleanly.
 	require.NoError(t, err)
-	require.Equal(t, HashBytes(finalBytes), retryOutcome.ContentHash)
+	require.Equal(t, filerevision.Hash(finalBytes), retryOutcome.ContentHash)
 	finalOnDisk, err := os.ReadFile(target)
 	require.NoError(t, err)
 	require.Equal(t, finalBytes, finalOnDisk)
@@ -103,11 +104,11 @@ func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 
 	// Act by saving through an admitted symlink.
 	next := []byte("after\n")
-	outcome, err := svc.WriteHostFile(t.Context(), linkPath, next, HashBytes(initial), policy)
+	outcome, err := svc.WriteHostFile(t.Context(), linkPath, next, filerevision.Hash(initial), policy)
 
 	// Assert the resolved target is updated while the symlink itself remains intact.
 	require.NoError(t, err)
-	require.Equal(t, HashBytes(next), outcome.ContentHash)
+	require.Equal(t, filerevision.Hash(next), outcome.ContentHash)
 	require.Equal(t, realFile, outcome.ResolvedPath)
 	linkInfo, err := os.Lstat(linkPath)
 	require.NoError(t, err)
@@ -118,21 +119,21 @@ func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 
 	// Act and assert missing files, dangling symlinks, denied paths, and non-regular files fail cleanly.
 	missing := filepath.Join(root, "missing.txt")
-	_, err = svc.WriteHostFile(t.Context(), missing, []byte("nope"), HashBytes(nil), policy)
+	_, err = svc.WriteHostFile(t.Context(), missing, []byte("nope"), filerevision.Hash(nil), policy)
 	require.ErrorIs(t, err, webfile.ErrNotFound)
 	_, statErr := os.Lstat(missing)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	_, err = svc.WriteHostFile(t.Context(), dangling, []byte("nope"), HashBytes(nil), policy)
+	_, err = svc.WriteHostFile(t.Context(), dangling, []byte("nope"), filerevision.Hash(nil), policy)
 	require.ErrorIs(t, err, webfile.ErrNotFound)
 
 	for _, denied := range []string{protectedFile, deniedLink} {
-		_, err = svc.WriteHostFile(t.Context(), denied, []byte("nope"), HashBytes([]byte("secret")), policy)
+		_, err = svc.WriteHostFile(t.Context(), denied, []byte("nope"), filerevision.Hash([]byte("secret")), policy)
 		require.ErrorIs(t, err, webfile.ErrDenied, denied)
 	}
 
 	for _, nonRegular := range []string{root, fifo} {
-		_, err = svc.WriteHostFile(t.Context(), nonRegular, []byte("nope"), HashBytes(nil), policy)
+		_, err = svc.WriteHostFile(t.Context(), nonRegular, []byte("nope"), filerevision.Hash(nil), policy)
 		require.ErrorIs(t, err, webfile.ErrNonRegular, nonRegular)
 	}
 }
@@ -168,7 +169,7 @@ func TestWriteHostFileTargetEligibilityRejectsBinaryOversizedAndDisallowedMedia(
 			t.Parallel()
 			target := filepath.Join(root, tc.file)
 			require.NoError(t, os.WriteFile(target, tc.onDisk, 0o600))
-			diskHash := HashBytes(tc.onDisk)
+			diskHash := filerevision.Hash(tc.onDisk)
 
 			// Act with both a stale hash and the exact on-disk hash (simulating confirmed overwrite).
 			for _, hash := range []string{"stale-hash", diskHash} {
@@ -188,7 +189,7 @@ func TestWriteHostFileTargetEligibilityRejectsBinaryOversizedAndDisallowedMedia(
 	exactTarget := filepath.Join(root, "exact.txt")
 	exactBytes := []byte(strings.Repeat("a", limit))
 	require.NoError(t, os.WriteFile(exactTarget, exactBytes, 0o600))
-	outcome, err := svc.WriteHostFile(t.Context(), exactTarget, []byte("ok\n"), HashBytes(exactBytes), policy)
+	outcome, err := svc.WriteHostFile(t.Context(), exactTarget, []byte("ok\n"), filerevision.Hash(exactBytes), policy)
 	require.NoError(t, err)
-	require.Equal(t, HashBytes([]byte("ok\n")), outcome.ContentHash)
+	require.Equal(t, filerevision.Hash([]byte("ok\n")), outcome.ContentHash)
 }

@@ -2,11 +2,10 @@ package webfile
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 )
 
 // CheckFileBlameStatus validates the grant and checks Git eligibility.
@@ -38,7 +37,7 @@ func (s *Service) BlameFile(ctx context.Context, token string) (web.FileBlameVie
 	if err != nil {
 		return web.FileBlameView{}, key.hostError(mapBlameError(err))
 	}
-	return blameView(sha256Hex(source.data), result), nil
+	return blameView(filerevision.Hash(source.data), result), nil
 }
 
 // openBlameSource restricts Git operations to files eligible for inline source previews.
@@ -51,12 +50,6 @@ func (s *Service) openBlameSource(ctx context.Context, token string) (grantKey, 
 		return grantKey{}, sourceSnapshot{}, key.hostError(web.ErrBlameUnsupportedFile)
 	}
 	return key, source, nil
-}
-
-// sha256Hex identifies the exact inline source bytes used by inspection and attribution.
-func sha256Hex(data []byte) string {
-	hash := sha256.Sum256(data)
-	return hex.EncodeToString(hash[:])
 }
 
 // hasLoneCR identifies viewer row separators that Git does not treat as newlines.

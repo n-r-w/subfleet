@@ -80,7 +80,6 @@ func (s *Browser) NavigationPaths(ctx context.Context, root string) (_ []string,
 	if errors.Is(err, errTruncated) {
 		truncated, err = true, nil
 	}
-	slices.Sort(paths)
 	return paths, truncated, err
 }
 

@@ -104,7 +104,7 @@ func TestImports(t *testing.T) {
 			if !strings.HasPrefix(tc.target, "/w/") {
 				q.Root = ""
 			}
-			// Act.
+			// Act on the imported name.
 			got, err := New().Navigate(t.Context(), q)
 			// Assert the exported symbol range, not the alias.
 			require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestReferences(t *testing.T) {
 			"/w/a.tsx": "import {Card as View} from './z'\nconst x=<View/>",
 		},
 	)
-	// Act.
+	// Act by finding references to the draft definition.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert current first and UTF-16 columns.
 	require.NoError(t, err)
@@ -197,15 +197,15 @@ func TestMethods(t *testing.T) {
 		"func(a A) Run(){}\nfunc(b B) Run(){}\nfunc f(x *B){x.Run(); y.Run()}"
 	engine := New()
 	q := query(t, path, code, 4, 16, false, nil)
-	// Act.
+	// Act on the receiver with a known type.
 	got, err := engine.Navigate(t.Context(), q)
-	// Assert.
+	// Assert only B.Run matches.
 	require.NoError(t, err)
 	require.Equal(t, []nav.Location{hit(path, 3, 10, 3)}, got.Locations)
 	// Act on an unresolved receiver in the draft.
 	q.Character = 25
 	got, err = engine.Navigate(t.Context(), q)
-	// Assert.
+	// Assert both methods remain possible in source order.
 	require.NoError(t, err)
 	require.Equal(t, []nav.Location{hit(path, 2, 10, 3), hit(path, 3, 10, 3)}, got.Locations)
 }
@@ -229,7 +229,7 @@ func TestReceiverTypes(t *testing.T) {
 			t.Parallel()
 			// Arrange two classes with a common method.
 			q := query(t, tc.path, tc.code, tc.line, tc.col, false, nil)
-			// Act.
+			// Act on the method call.
 			got, err := New().Navigate(t.Context(), q)
 			// Assert the receiver selects the second declaration.
 			require.NoError(t, err)
@@ -246,9 +246,9 @@ func TestMethodReferences(t *testing.T) {
 	const text = "export class A { run(){} }\nclass B {}\nconst b=new B(); b.run()"
 	files := map[string]string{"/w/main.ts": "import {A as Widget} from './ui'\nconst w=new Widget(); w.run()"}
 	q := query(t, path, text, 0, 18, true, files)
-	// Act.
+	// Act by finding references to the exported class method.
 	got, err := New().Navigate(t.Context(), q)
-	// Assert.
+	// Assert only the call on the imported class matches.
 	require.NoError(t, err)
 	require.Equal(t, []nav.Location{hit("/w/main.ts", 1, 24, 3)}, got.Locations)
 }
@@ -259,7 +259,7 @@ func TestInitializer(t *testing.T) {
 	// Arrange an inner declaration initialized from its namesake.
 	const path = "/w/a.go"
 	q := query(t, path, "package p\nvar x=1\nfunc f(){ x:=x+1; _=x }", 1, 4, true, nil)
-	// Act.
+	// Act by finding references to the package variable.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert only the initializer refers to the package variable.
 	require.NoError(t, err)
@@ -274,9 +274,9 @@ func TestRevision(t *testing.T) {
 	files := map[string]string{"/w/b.go": "package p\nvar g=F", "/w/c.go": "package other\nvar x=F"}
 	q := query(t, path, "package p\nfunc F(){}\nfunc g(){ { F:=1; _=F }; F() }", 1, 5, true, files)
 	engine := New()
-	// Act.
+	// Act by looking up references across the package.
 	got, err := engine.Navigate(t.Context(), q)
-	// Assert.
+	// Assert only the unshadowed calls match.
 	require.NoError(t, err)
 	require.Equal(t, []nav.Location{hit(path, 2, 25, 1), hit("/w/b.go", 1, 6, 1)}, got.Locations)
 	// Act after both files change.
@@ -341,10 +341,10 @@ func TestLexicalIdentity(t *testing.T) {
 // A Python loop assigns to an existing parameter in the same function.
 func TestLoopAssignment(t *testing.T) {
 	t.Parallel()
-	// Arrange.
+	// Arrange a loop reusing a function parameter.
 	const path = "/w/reuse.py"
 	q := query(t, path, "def f(x):\n for x in items: print(x)", 0, 6, true, nil)
-	// Act.
+	// Act by finding references to the parameter.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert both the write and read use the parameter.
 	require.NoError(t, err)
@@ -357,7 +357,7 @@ func TestNestedAssignment(t *testing.T) {
 	// Arrange an inner local assignment shadowing an outer parameter.
 	const path = "/w/nested.py"
 	q := query(t, path, "def f(x):\n def g():\n  x=1\n  return x", 3, 9, false, nil)
-	// Act.
+	// Act on the inner return expression.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert the inner assignment creates its own binding.
 	require.NoError(t, err)
@@ -382,7 +382,7 @@ func TestSiblingMethods(t *testing.T) {
 			q := query(t, "/w/a.go", "package p\nfunc f("+tc.receiver+"){\nv.Run()\n}", 2, 2, false, map[string]string{
 				sibling: "package p\ntype A struct{}; func(a A) Run(){}\n" + tc.decl,
 			})
-			// Act.
+			// Act on the method call in the importing file.
 			got, err := New().Navigate(t.Context(), q)
 			// Assert the sibling's exact receiver.
 			require.NoError(t, err)
@@ -397,7 +397,7 @@ func TestSearchBudget(t *testing.T) {
 	// Arrange many independent bindings of the same name.
 	const path = "/w/dense.js"
 	q := query(t, path, "let x=1; x;"+strings.Repeat("{let x=2; x;}", 3000), 0, 4, true, nil)
-	// Act.
+	// Act by finding references to the outer binding.
 	got, err := New().Navigate(t.Context(), q)
 	// Assert the incomplete search is surfaced without conflating bindings.
 	require.NoError(t, err)
@@ -408,25 +408,25 @@ func TestSearchBudget(t *testing.T) {
 // Unsupported languages, oversized drafts and cancellation have distinct outcomes.
 func TestLimits(t *testing.T) {
 	t.Parallel()
-	// Arrange.
+	// Arrange an unsupported text file.
 	e := New()
 	q := query(t, "/w/file.txt", "name", 0, 0, false, nil)
-	// Act.
+	// Act on the unsupported language.
 	got, err := e.Navigate(t.Context(), q)
-	// Assert.
+	// Assert analysis is unavailable.
 	require.NoError(t, err)
 	require.True(t, got.Unavailable)
 	// Act with a large source.
 	q.Path = "/w/file.ts"
 	q.Text = strings.Repeat("x", 2<<20)
 	got, err = e.Navigate(t.Context(), q)
-	// Assert.
+	// Assert the source exceeds the analysis budget.
 	require.NoError(t, err)
 	require.True(t, got.Truncated)
 	// Act after cancellation.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = e.Navigate(ctx, q)
-	// Assert.
+	// Assert cancellation takes precedence over the size limit.
 	require.ErrorIs(t, err, context.Canceled)
 }

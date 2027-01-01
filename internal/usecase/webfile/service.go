@@ -11,6 +11,7 @@ import (
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -95,7 +96,8 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) web.FileA
 func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 	s.grants.revoke(func(key grantKey) bool {
 		origin := key.origin
-		return (key.sessionID != "" && slices.Contains(sessionIDs, key.sessionID)) ||
+		sessionID, selected := key.sessionID.Get()
+		return (selected && slices.Contains(sessionIDs, sessionID)) ||
 			(origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, origin.ID)) ||
 			(origin.Kind == web.FileOriginSession && slices.Contains(sessionIDs, origin.ID))
 	})
@@ -105,7 +107,7 @@ func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	return s.issueGrant(grantKey{
 		origin:       origin,
-		sessionID:    "",
+		sessionID:    mo.None[string](),
 		scope:        grantScopeHost,
 		path:         resolvedPath,
 		root:         "",
@@ -130,7 +132,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	}
 	hash := mo.None[string]()
 	if source.format.isSource() {
-		hash = mo.Some(sha256Hex(source.data))
+		hash = mo.Some(filerevision.Hash(source.data))
 	}
 	return s.buildInspectView(token, key, source, hash), nil
 }
@@ -143,7 +145,7 @@ func (s *Service) buildInspectView(
 	contentHash mo.Option[string],
 ) web.FileInspectView {
 	view := web.FileInspectView{
-		ReadOnly:          key.scope == grantScopeExternal,
+		ReadOnly:          key.readOnly(),
 		HomePath:          mo.EmptyableToOption(s.homeDir),
 		HostUser:          s.hostUser,
 		Token:             token,

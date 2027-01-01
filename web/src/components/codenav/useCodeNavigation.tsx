@@ -17,7 +17,7 @@ interface Lookup {
   /** Operation determines whether a unique result can open immediately. */
   operation: Parameters<typeof navigateCode>[0];
   /** Response or recoverable failure; absent while pending. */
-  result?: CodeNavigationResponse | string;
+  result?: CodeNavigationResponse | keyof typeof errors;
 }
 
 /** Project and task sessions share the Inspector's checkout selector. */
@@ -28,6 +28,9 @@ function identity(source: CodeNavigation['source']) {
     target.kind === 'task' ? { task_id: target.taskId } : { project_key: target.projectKey };
   return { root, path, ...owner, ...workspaceCheckoutParams(target) };
 }
+
+/** Only transient lookup failures can be retried against the same revision. */
+const retryable = 'failure';
 
 /** Human-readable recovery guidance for explicit lookups. */
 const errors = {
@@ -104,9 +107,9 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
           result:
             error instanceof ApiError && error.status === 409
               ? error.review?.code === 'stale'
-                ? errors.checkout
-                : errors.changed
-              : errors.failure,
+                ? 'checkout'
+                : 'changed'
+              : retryable,
         });
       },
     );
@@ -126,10 +129,11 @@ export function useCodeNavigation(navigation?: CodeNavigation, reveal?: CodePosi
     popover: lookup && (
       <NavigationPopover
         {...lookup}
+        result={typeof lookup.result === 'string' ? errors[lookup.result] : lookup.result}
         dismiss={dismiss}
         choose={(destination) => jump(lookup, destination)}
         retry={
-          lookup.result === errors.failure
+          lookup.result === retryable
             ? () => start(lookup.view, lookup.hit, lookup.operation)
             : undefined
         }

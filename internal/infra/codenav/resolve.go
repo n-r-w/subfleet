@@ -3,8 +3,9 @@ package codenav
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/samber/lo"
 
 	nav "github.com/n-r-w/subfleet/internal/usecase/codenav"
 )
@@ -61,22 +62,20 @@ func (idx *index) resolve(ctx context.Context, docs []*document, selected *occur
 	if len(targets) == 0 {
 		return nil
 	}
+	if !references {
+		return lo.Map(targets, func(target symbol, _ int) nav.Location {
+			return target.location()
+		})
+	}
 	wanted := make(map[nav.Location]bool)
 	names := make(map[string]bool)
 	var out []nav.Location
 	for _, target := range targets {
-		loc := target.location()
-		wanted[loc] = true
+		wanted[target.location()] = true
 		names[target.doc.words[target.decl.word].name] = true
 		for _, name := range target.decl.exported {
 			names[name] = true
 		}
-		if !references {
-			out = append(out, loc)
-		}
-	}
-	if !references {
-		return out
 	}
 	for _, doc := range docs {
 		for _, w := range doc.words {
@@ -181,8 +180,11 @@ func (idx *index) member(doc *document, w occurrence) []symbol {
 func (idx *index) imported(doc *document, b binding, name string) []symbol {
 	var found []symbol
 	for _, candidate := range idx.candidates(name) {
-		if candidate.decl.owner == "" && slices.Contains(candidate.decl.exported, name) &&
-			b.matches(doc, candidate.doc) {
+		// Private script names are indexed for local lookup only.
+		if candidate.doc.lang == javascript && len(candidate.decl.exported) == 0 {
+			continue
+		}
+		if candidate.decl.owner == "" && b.matches(doc, candidate.doc) {
 			found = append(found, candidate)
 		}
 	}

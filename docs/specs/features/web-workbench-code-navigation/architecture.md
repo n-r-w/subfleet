@@ -2,7 +2,7 @@
 
 ## Architectural Goals and Constraints
 
-Implement [Go to Definition and Find References](proposal.md) offline, inside the browser, without installing tools, downloading grammars or starting language servers. Reuse the [shared editor](../web-workbench-file-editing/architecture.md), the desktop [context menu](../web-workbench-editor-context-menu/proposal.md), inspection history and dirty-buffer protection. Navigation is read-only: it does not rename, format, refactor or save files. A user can still edit an ordinarily writable destination.
+Implement [Go to Definition and Find References](proposal.md) in the browser with offline analysis in the daemon, without installing tools, downloading grammars or starting language servers. Reuse the [shared editor](../web-workbench-file-editing/architecture.md), the desktop [context menu](../web-workbench-editor-context-menu/proposal.md), inspection history and dirty-buffer protection. Navigation is read-only: it does not rename, format, refactor or save files. A user can still edit an ordinarily writable destination.
 
 ## Key definitions and abbreviations
 
@@ -18,7 +18,7 @@ The Workbench and daemon ship together. CodeMirror owns hit testing and reveal. 
 ## Solution Overview
 
 1. On a symbol action the active editor sends the position, document selector and revision. Hover alone never starts a search.
-2. Verify the grant or live review selection, read the source and reject a stale clean revision. Pass the selected text and a request-scoped view of permitted files to the engine.
+2. Verify the grant or live review selection, read the source and reject a stale clean revision. Pass the full logical text of the active revision and a request-scoped view of permitted files to the engine.
 3. Analyze identifiers and bindings in the active document and admitted neighbors. Match uses to declarations, preserving alternatives when the receiver is ambiguous.
 4. Check targets before projecting paths, grants and compact reference previews. Reveal in place or open a token-backed destination with a return location.
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
@@ -21,7 +23,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		}
 		key = grantKey{
 			origin:       owner.origin(),
-			sessionID:    "",
+			sessionID:    mo.None[string](),
 			scope:        grantScopeProject,
 			path:         resolved.Path,
 			root:         resolved.Root,
@@ -35,7 +37,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		}
 		key = grantKey{
 			origin:       owner.origin(),
-			sessionID:    "",
+			sessionID:    mo.None[string](),
 			scope:        grantScopeHost,
 			path:         path,
 			root:         "",

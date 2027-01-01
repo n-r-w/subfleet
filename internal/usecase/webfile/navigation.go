@@ -54,12 +54,8 @@ func (n *Navigation) OpenNavigation(ctx context.Context, selection codenav.Selec
 	if err != nil {
 		return codenav.Source{}, err
 	}
-	root := key.root
-	if key.scope == grantScopeExternal {
-		root = ""
-	}
 	return codenav.Source{
-		Root: root,
+		Root: key.navigationRoot(),
 		Path: source.path,
 		Raw:  string(source.data),
 		Files: &navigationWorkspace{
@@ -139,7 +135,7 @@ func (n *Navigation) reviewKey(ctx context.Context, s codenav.Selection) (grantK
 	return grantKey{
 		origin:       origin,
 		scope:        scope,
-		sessionID:    s.SessionID.OrEmpty(),
+		sessionID:    s.SessionID,
 		root:         auth.Root,
 		checkoutID:   s.WorktreeID.OrEmpty(),
 		relativePath: s.Path,
@@ -182,10 +178,11 @@ var (
 
 // Paths never crawls directories implied only by host or external file names.
 func (w *navigationWorkspace) Paths(ctx context.Context) (paths []string, truncated bool, err error) {
-	if w.source.root == "" || w.source.scope == grantScopeExternal {
+	root := w.source.navigationRoot()
+	if root == "" {
 		return nil, false, nil
 	}
-	return w.nav.browser.NavigationPaths(ctx, w.source.root)
+	return w.nav.browser.NavigationPaths(ctx, root)
 }
 
 // Read supplies normalized logical text after admission.
@@ -217,7 +214,7 @@ func (w *navigationWorkspace) Grant(ctx context.Context, path string) (codenav.T
 	return codenav.Target{
 		Token:       token,
 		DisplayPath: display,
-		ReadOnly:    key.scope == grantScopeExternal,
+		ReadOnly:    key.readOnly(),
 	}, nil
 }
 
@@ -229,10 +226,11 @@ func (w *navigationWorkspace) admit(ctx context.Context, path string) (grantKey,
 	key := w.source
 	if path != w.physical {
 		key.path = path
-		rel, err := filepath.Rel(key.root, path)
-		if key.root != "" && key.scope != grantScopeExternal && err == nil && filepath.IsLocal(rel) {
+		root := key.navigationRoot()
+		rel, err := filepath.Rel(root, path)
+		if root != "" && err == nil && filepath.IsLocal(rel) {
 			key.relativePath = filepath.ToSlash(rel)
-			if _, err = w.nav.browser.NavigationFile(ctx, key.root, key.relativePath); err != nil {
+			if _, err = w.nav.browser.NavigationFile(ctx, root, key.relativePath); err != nil {
 				return grantKey{}, sourceSnapshot{}, browserAdmissionError(err)
 			}
 		} else {

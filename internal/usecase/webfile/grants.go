@@ -34,13 +34,24 @@ const (
 
 // grantKey uniquely identifies a file grant within one origin and opening scope.
 type grantKey struct {
-	origin       web.FileOrigin // Owner of the file grant.
-	sessionID    string         // Selected member of a task review, if any.
-	scope        grantScope     // Opening scope governing write admission and deduplication.
-	path         string         // Resolved host path authorized by the grant.
-	root         string         // Admitted checkout root for project-scoped grants.
-	checkoutID   string         // Linked checkout selector for linked-worktree project grants.
-	relativePath string         // Checkout-relative path, retained as an anchor for linked external grants.
+	origin       web.FileOrigin    // Owner of the file grant.
+	sessionID    mo.Option[string] // Selected member of a task review, if any.
+	scope        grantScope        // Opening scope governing write admission and deduplication.
+	path         string            // Resolved host path authorized by the grant.
+	root         string            // Admitted checkout root for project-scoped grants.
+	checkoutID   string            // Linked checkout selector for linked-worktree project grants.
+	relativePath string            // Checkout-relative path, retained as an anchor for linked external grants.
+}
+
+// readOnly reports whether the grant permits inspection but not edits.
+func (k grantKey) readOnly() bool { return k.scope == grantScopeExternal }
+
+// navigationRoot excludes retained checkout anchors that cannot authorize discovery.
+func (k grantKey) navigationRoot() string {
+	if k.readOnly() {
+		return ""
+	}
+	return k.root
 }
 
 // browserOwner reconstructs the browser admission identity for a project-scoped grant.
@@ -72,7 +83,7 @@ func (k grantKey) reviewSelection() codenav.Selection {
 	return codenav.Selection{
 		Token:      "",
 		TaskID:     k.origin.ID,
-		SessionID:  mo.EmptyableToOption(k.sessionID),
+		SessionID:  k.sessionID,
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 		Root:       k.root,

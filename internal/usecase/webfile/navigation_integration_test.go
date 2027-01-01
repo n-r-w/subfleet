@@ -118,12 +118,13 @@ func TestNavigationSession(t *testing.T) {
 	require.Equal(t, root, next.Root)
 	require.Equal(t, "local.ts", local.DisplayPath)
 	require.False(t, local.ReadOnly)
-	// Act on a session-scoped save, then revoke only that session.
+	// Act on a session-scoped save.
 	saved, err := nav.SaveFile(ctx, web.SaveFileCommand{
 		Token:        local.Token,
 		Content:      "next",
 		ExpectedHash: view.ContentHash.MustGet(),
 	})
+	// Assert the authorized write targets the checkout sibling.
 	require.NoError(t, err)
 	require.Equal(t, sibling, saved.Path)
 	// Arrange a lost checkout and a removed session with unchanged target bytes.
@@ -147,6 +148,7 @@ func TestNavigationSession(t *testing.T) {
 		require.NoError(t, readErr)
 		require.Equal(t, "next", string(data))
 	}
+	// Act by revoking only the selected session and reopening its grant.
 	files.RevokeOrigins(nil, []string{"member"})
 	_, err = files.InspectFile(ctx, local.Token)
 	// Assert the session capability expires independently of its parent task.

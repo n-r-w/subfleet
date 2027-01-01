@@ -26,6 +26,9 @@ const destination: CodeLocation = {
   read_only: true,
 };
 
+/** Draft with a declaration at column two and a use at column six. */
+const draft = '  x=> x';
+
 /** Exercise host actions separately from pointer hit testing. */
 function Surface({
   navigation,
@@ -38,13 +41,16 @@ function Surface({
   editable: boolean;
   onDocChange?: (doc: Text) => void;
 }) {
+  const revision = navigation?.revision;
   return (
     <>
-      <output data-testid="revision">{JSON.stringify(navigation?.revision)}</output>
+      <output data-testid="revision">
+        {revision && ('content' in revision ? revision.content.toString() : revision.expected_hash)}
+      </output>
       <output data-testid="source">{JSON.stringify(navigation?.source)}</output>
       <output data-testid="position">{navigationReveal?.character}</output>
       {editable && (
-        <button type="button" onClick={() => onDocChange?.(Text.of(['']))}>
+        <button type="button" onClick={() => onDocChange?.(Text.of([draft]))}>
           Edit
         </button>
       )}
@@ -134,6 +140,7 @@ it.each(['embedded', 'standalone'])(
         });
       return Response.json(page);
     });
+    // Act by opening the working diff in this host.
     if (mode === 'embedded')
       browse('/tasks/orch-alpha?panel=changes&root=%2Frepo&diff=file.ts&layer=local');
     else {
@@ -144,7 +151,7 @@ it.each(['embedded', 'standalone'])(
         </ConfigProvider>,
       );
     }
-    // Act and assert
+    // Assert the working revision identifies the task checkout.
     await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'), {
       timeout: 5000,
     });
@@ -153,19 +160,24 @@ it.each(['embedded', 'standalone'])(
       root: '/repo',
       path: 'file.ts',
     });
+    // Act by following the external definition.
     fireEvent.click(screen.getByText('External'));
+    // Assert the host reveals a read-only destination.
     await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('external'));
     expect(screen.getByTestId('position')).toHaveTextContent('2');
     expect(screen.queryByText('Edit')).toBeNull();
     expect(screen.getByLabelText('Read only')).toBeInTheDocument();
+    // Act by returning through the host's navigation controls.
     if (mode === 'standalone') {
       const show = screen.getByRole('button', { name: 'Show Changes' });
       fireEvent.click(show);
+      // Assert the changes overlay takes over interaction.
       expect(show.closest('[inert]')).not.toBeNull();
+      // Act by dismissing the overlay before going back.
       fireEvent.keyDown(window, { key: 'Escape' });
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     } else fireEvent.keyDown(window, { key: 'Escape' });
-    // Assert
+    // Assert the original working position is restored.
     await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('working'));
     expect(screen.getByTestId('position')).toHaveTextContent('6');
   },
@@ -213,17 +225,19 @@ it('returns through the original browser request only after discard', async () =
   await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('file'));
   fireEvent.click(screen.getByText('Peer'));
   await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('peer'));
+  // Act by editing the peer and requesting a return.
   fireEvent.click(screen.getByText('Edit'));
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  // Assert
+  // Act by confirming the discard prompt.
   fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  // Assert the browser returns to the original location without closing.
   await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('file'));
   expect(screen.getByTestId('position')).toHaveTextContent('6');
   expect(close).not.toHaveBeenCalled();
 });
 
 /** Same-document jumps preserve the live draft, while crossing files asks first. */
-it('keeps an empty draft through a same-file round trip and a cancelled exit', async () => {
+it('keeps a changed draft through a same-file round trip and a cancelled exit', async () => {
   // Arrange
   vi.stubGlobal('fetch', async (input: string) =>
     Response.json(input.endsWith('/files/file') ? file : {}),
@@ -234,14 +248,20 @@ it('keeps an empty draft through a same-file round trip and a cancelled exit', a
       <App />
     </ConfigProvider>,
   );
-  // Act and assert
   await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('first'));
+  // Act by editing and following a local definition.
   fireEvent.click(screen.getByText('Edit'));
   fireEvent.click(screen.getByText('Local'));
+  // Assert the destination is revealed.
   expect(screen.getByTestId('position')).toHaveTextContent('2');
+  // Act by returning within the same editor.
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  // Assert the draft and original position survived the round trip.
   expect(screen.getByTestId('position')).toHaveTextContent('6');
+  expect(screen.getByTestId('revision').textContent).toBe(draft);
+  // Act by cancelling a jump out of the dirty editor.
   fireEvent.click(screen.getByText('External'));
   fireEvent.click(await screen.findByText('Cancel'));
-  expect(screen.getByTestId('revision')).toHaveTextContent('{"content":[""]}');
+  // Assert cancellation preserves the draft.
+  expect(screen.getByTestId('revision').textContent).toBe(draft);
 });

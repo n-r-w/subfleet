@@ -151,6 +151,7 @@ interface BodyProps {
   onDownloadFailure: () => void;
   /** Display hint carried by native links to other granted documents. */
   registeredBase?: string;
+  /** Omitted when the host cannot open nested file links. */
   onNavigateFile?: (target: FileTarget) => void;
   /** Optional deferred CM6 extensions attached while in-file find is open. */
   findExtensions?: readonly Extension[];

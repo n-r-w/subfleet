@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 )
 
 // TestGrantProvenanceSeparatesProjectAndHostOpens verifies that opening the same physical file through
@@ -63,7 +64,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 		Content: seekable(initial),
 	}, nil).Times(4)
 	projectWriter.EXPECT().
-		WriteProjectFile(ctx, root, rel, []byte(savedProject), sha256Hex([]byte(initial)), gomock.Any()).
+		WriteProjectFile(ctx, root, rel, []byte(savedProject), filerevision.Hash([]byte(initial)), gomock.Any()).
 		DoAndReturn(func(
 			_ any,
 			_, _ string,
@@ -75,14 +76,14 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 			require.NotNil(t, policy.AllowTarget)
 			require.True(t, policy.AllowTarget(abs))
 			return WriteOutcome{
-				ContentHash:  sha256Hex([]byte(savedProject)),
+				ContentHash:  filerevision.Hash([]byte(savedProject)),
 				Size:         int64(len(savedProject)),
 				ResolvedPath: abs,
 			}, nil
 		})
 
 	hostWriter.EXPECT().
-		WriteHostFile(ctx, abs, []byte(savedHost), sha256Hex([]byte(savedProject)), gomock.Any()).
+		WriteHostFile(ctx, abs, []byte(savedHost), filerevision.Hash([]byte(savedProject)), gomock.Any()).
 		DoAndReturn(func(
 			_ any,
 			_ string,
@@ -94,7 +95,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 			require.NotNil(t, policy.AllowTarget)
 			require.True(t, policy.AllowTarget(abs))
 			return WriteOutcome{
-				ContentHash:  sha256Hex([]byte(savedHost)),
+				ContentHash:  filerevision.Hash([]byte(savedHost)),
 				Size:         int64(len(savedHost)),
 				ResolvedPath: abs,
 			}, nil
@@ -135,12 +136,12 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	projSaved, err := svc.SaveFile(ctx, web.SaveFileCommand{
 		Token:        projView1.Token,
 		Content:      savedProject,
-		ExpectedHash: sha256Hex([]byte(initial)),
+		ExpectedHash: filerevision.Hash([]byte(initial)),
 	})
 	require.NoError(t, err)
 	require.Equal(t, projView1.Token, projSaved.Token)
 	require.Equal(t, mo.Some(savedProject), projSaved.Text)
-	require.Equal(t, mo.Some(sha256Hex([]byte(savedProject))), projSaved.ContentHash)
+	require.Equal(t, mo.Some(filerevision.Hash([]byte(savedProject))), projSaved.ContentHash)
 	require.Len(t, projSaved.FileLinks, 1)
 	require.Equal(t, "other.txt", projSaved.FileLinks[0].RawTarget)
 
@@ -148,12 +149,12 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	hostSaved, err := svc.SaveFile(ctx, web.SaveFileCommand{
 		Token:        hostView1.Token,
 		Content:      savedHost,
-		ExpectedHash: sha256Hex([]byte(savedProject)),
+		ExpectedHash: filerevision.Hash([]byte(savedProject)),
 	})
 	require.NoError(t, err)
 	require.Equal(t, hostView1.Token, hostSaved.Token)
 	require.Equal(t, mo.Some(savedHost), hostSaved.Text)
-	require.Equal(t, mo.Some(sha256Hex([]byte(savedHost))), hostSaved.ContentHash)
+	require.Equal(t, mo.Some(filerevision.Hash([]byte(savedHost))), hostSaved.ContentHash)
 }
 
 // TestSaveFileValidationAndErrors covers validation caps, conflict hashes, stale checkouts, and policy denials.
@@ -278,7 +279,7 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	// Act and assert unknown grant scopes fail explicitly with ErrFileGrantInvalid instead of calling hostWriter.
 	unknownScopeToken := svc.grants.issue(grantKey{
 		origin:       sessionOrigin("s1"),
-		sessionID:    "",
+		sessionID:    mo.None[string](),
 		scope:        grantScope("unknown"),
 		path:         "/host.txt",
 		root:         "",
@@ -425,7 +426,7 @@ func TestSaveFileBuildsViewFromCommittedOutcomeWithoutReopening(t *testing.T) {
 
 	const linkPath, resolvedPath = "/links/doc.md", "/real/dir/doc.md"
 	const submitted = "See [Spec](spec.txt)\n"
-	submittedHash := sha256Hex([]byte(submitted))
+	submittedHash := filerevision.Hash([]byte(submitted))
 
 	reader.EXPECT().IsDenied(linkPath).Return(false).Times(2)
 	reader.EXPECT().IsDenied("/real/dir/spec.txt").Return(false)

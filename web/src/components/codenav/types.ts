@@ -12,7 +12,10 @@ export type CodePosition = Pick<CodeLocation, 'line' | 'character' | 'end_line' 
 export interface CodeNavigation {
   /** Viewer grant or working-tree selector. */
   source:
-    | { token: string }
+    | {
+        /** Grant selecting the inspected source file. */
+        token: string;
+      }
     | {
         /** Owning checkout selector. */
         target: WorkspaceTarget;
