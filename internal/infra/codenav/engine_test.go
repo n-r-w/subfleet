@@ -127,6 +127,14 @@ func TestScopedImports(t *testing.T) {
 	}{
 		{"/w/pkg/a.py", "from . import ui as u\nu.Card()", "/w/pkg/ui.py", "class Card: pass", 1, 2, 6, 4},
 		{"/w/src/a.rs", "use crate::ui as u;\nfn f(){u::Card()}", "/w/src/ui.rs", "pub fn Card(){}", 1, 10, 7, 4},
+		{
+			"/w/pkg/a.py", "class C: pass\ndef f():\n from .ui import Card as C\n return C()\nC()",
+			"/w/pkg/ui.py", "class Card: pass", 3, 8, 6, 1,
+		},
+		{
+			"/w/pkg/a.py", "def f(u):\n def g():\n  from . import ui as u\n  return u.Card()",
+			"/w/pkg/ui.py", "class Card: pass", 3, 11, 6, 4,
+		},
 		{"/w/a.py", local, "/w/ui.py", "class Card: pass", 2, 8, 6, 1},
 		{"/w/a.py", local, "/w/other.py", "class Tile: pass", 5, 8, 6, 1},
 	} {
@@ -290,6 +298,8 @@ func TestLexicalIdentity(t *testing.T) {
 		use, definition int
 	}{
 		{"/w/loop.js", "const x=1; for(const x of xs){console.log(x)}; x", 6, []int{47}, 42, 21},
+		{"/w/reuse.js", "function f(xs){var x; for(var x of xs){print(x)} return x}", 19, []int{30, 45, 56}, 45, 19},
+		{"/w/fresh.js", "function f(xs){for(var x of xs){print(x)} return x}", 23, []int{38, 49}, 49, 23},
 		{"/w/assign.js", "let x; for(x of xs){print(x)}", 4, []int{11, 26}, 26, 4},
 		{"/w/catch.ts", "let x=1; try {} catch(x) { console.log(x) }; x", 4, []int{45}, 39, 22},
 		{"/w/loop.py", "for x in items: print(x)", 4, []int{22}, 22, 4},

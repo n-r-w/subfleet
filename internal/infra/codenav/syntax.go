@@ -118,6 +118,19 @@ func (d *document) explicitPaths() []string {
 	return paths
 }
 
+// visibleAt excludes member names, shadowed initializers and out-of-scope uses.
+func (decl declaration) visibleAt(offset uint32, lang string) bool {
+	if decl.owner != "" {
+		return false
+	}
+	scope, scoped := decl.scope.Get()
+	if !scoped {
+		return lang != golang || decl.hint != ""
+	}
+	return offset >= scope.start && offset < scope.end &&
+		(offset < decl.excluded.start || offset >= decl.excluded.end)
+}
+
 // local selects the innermost visible declaration and handles a cursor on a definition itself.
 func (d *document) local(name string, offset uint32) (declaration, bool) {
 	var best declaration
@@ -127,22 +140,20 @@ func (d *document) local(name string, offset uint32) (declaration, bool) {
 		if start == offset {
 			return decl, true
 		}
-		if decl.owner != "" {
+		if !decl.visibleAt(offset, d.lang) {
 			continue
 		}
 		scope, scoped := decl.scope.Get()
-		if scoped {
-			if offset < scope.start || offset >= scope.end ||
-				(offset >= decl.excluded.start && offset < decl.excluded.end) {
-				continue
-			}
-		} else if d.lang == golang && decl.hint == "" {
-			continue
-		}
 		previous, hasScope := best.scope.Get()
 		if !found || !hasScope || scoped && scope.start >= previous.start {
 			best = decl
 			found = true
+		}
+	}
+	// A function-local Python import shadows declarations in enclosing scopes.
+	if found && d.lang == python {
+		if b, ok := d.importAt(name, offset); ok && b.scope.start > best.scope.OrEmpty().start {
+			return declaration{}, false
 		}
 	}
 	return best, found
@@ -217,7 +228,7 @@ func parse(ctx context.Context, root, path, text, lang string) (*document, error
 // scopeName identifies a writable binding; Go parameters share the body’s closing brace.
 type scopeName struct {
 	name     string // Local spelling.
-	boundary uint32 // Go closing brace or Python body start, zero at module level.
+	boundary uint32 // Go or script scope end or Python body start, zero at module level.
 }
 
 // scanner supplements Canopy declarations with lexical and non-call identifier syntax.
@@ -383,11 +394,19 @@ func (s *scanner) indexWord(n *ts.Node, name string, loc nav.Location) {
 	s.declare(n, name, wordIndex)
 }
 
+// functionVar recognizes both ordinary and loop-header JavaScript var declarations.
+func (s *scanner) functionVar(parent *ts.Node, kind string) bool {
+	return s.doc.lang == javascript && (kind == nodeForInStatement && s.field(parent, fieldKind) == nodeVar ||
+		kind == nodeVariableDeclarator && parent.Parent().Type(s.lang) == nodeVariableDeclaration)
+}
+
 // declare keeps one identity for repeated writes in the same scope.
 func (s *scanner) declare(n *ts.Node, name string, wordIndex int) {
 	parent := n.Parent()
-	decl := s.binding(n, wordIndex)
-	if s.doc.lang == golang || s.doc.lang == python {
+	kind := parent.Type(s.lang)
+	functionVar := s.functionVar(parent, kind)
+	decl := s.binding(n, wordIndex, functionVar)
+	if s.doc.lang == golang || s.doc.lang == python || s.doc.lang == javascript {
 		scope := decl.scope.OrEmpty()
 		key := scopeName{
 			name:     name,
@@ -398,8 +417,8 @@ func (s *scanner) declare(n *ts.Node, name string, wordIndex int) {
 			key.boundary = scope.start
 		}
 		// Subsequent assignments and reused short-declaration names are writes, not shadows.
-		short := parent.Type(s.lang) == nodeExpressionList && parent.Parent().Type(s.lang) == nodeShortVarDeclaration
-		if s.bound[key] && (parent.Type(s.lang) == nodeAssignment || parent.Type(s.lang) == nodeForStatement || short) {
+		short := kind == nodeExpressionList && parent.Parent().Type(s.lang) == nodeShortVarDeclaration
+		if s.bound[key] && (kind == nodeAssignment || kind == nodeForStatement || short || functionVar) {
 			return
 		}
 		if decl.owner == "" {
@@ -504,7 +523,7 @@ func (s *scanner) isMapType(parent *ts.Node) bool {
 }
 
 // binding walks outward from a name, keeping parameters inside the function but its name outside.
-func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
+func (s *scanner) binding(n *ts.Node, wordIndex int, functionVar bool) declaration {
 	parent := n.Parent()
 	d := declaration{
 		word:     wordIndex,
@@ -549,7 +568,7 @@ func (s *scanner) binding(n *ts.Node, wordIndex int) declaration {
 		case nodeBlock, nodeStatementBlock, nodeForStatement, nodeIfStatement,
 			nodeExpressionSwitchStatement, nodeTypeSwitchStatement, nodeExpressionCase, nodeTypeCase,
 			nodeDefaultCase, nodeForInStatement, nodeCatchClause:
-			if s.doc.lang == python {
+			if s.doc.lang == python || functionVar {
 				continue
 			}
 			d.scope = mo.Some(s.visibility(parent, p))

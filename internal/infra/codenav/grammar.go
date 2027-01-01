@@ -98,6 +98,8 @@ const (
 	nodeUseDeclaration                     = "use_declaration"
 	nodeVarSpec                            = "var_spec"
 	nodeVariableDeclarator                 = "variable_declarator"
+	nodeVariableDeclaration                = "variable_declaration"
+	nodeVar                                = "var"
 )
 
 // Tree-sitter child fields.
