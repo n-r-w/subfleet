@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+
+/** Accommodate cold lazy-chunk imports and heavy CodeMirror/AntD mounts under constrained CI runners. */
+const ASYNC_UTIL_TIMEOUT_MS = 5000;
+
+configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
 
 Element.prototype.scrollIntoView ??= vi.fn();
 Element.prototype.scrollBy ??= vi.fn();
