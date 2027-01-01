@@ -1,4 +1,4 @@
-import { App, Button } from 'antd';
+import { App } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { TaskCard } from '../../api/types';
@@ -6,6 +6,7 @@ import type { useProjectRoster } from '../../state/useProjectWorkspace';
 import type { LaunchPreset } from '../../state/useWorkbench';
 import { ProjectMemoryTab } from '../memory/ProjectMemoryTab';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { DraftActions, joinDirtyScopeLabels } from '../ui/DraftActions';
 import { ProjectGeneral } from './ProjectGeneral';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
@@ -30,10 +31,8 @@ const tabs = [
 /** Labels shared by navigation and draft actions. */
 const labels = {
   settings: 'Project settings',
-  save: 'Save',
-  discard: 'Discard',
   loadError: 'Settings could not be loaded.',
-};
+} as const;
 /** Tab identifiers carried alongside checkout and Inspector state. */
 type Tab = (typeof tabs)[number]['key'];
 /** Keeps edited forms mounted while tabs or inline previews obscure them. */
@@ -87,6 +86,7 @@ export default function ProjectSettings({
     if (tab !== failed) select(failed);
   });
   const dirty = dirtyTabs.size > 0;
+  const dirtyNames = joinDirtyScopeLabels(visible, dirtyTabs);
   return (
     <ProjectDrafts.Provider value={register}>
       <div
@@ -104,22 +104,15 @@ export default function ProjectSettings({
           dirty={dirtyTabs}
           checkoutCount={count}
         />
-        {(dirty || (tab !== 'worktrees' && tab !== 'memory')) && (
+        {(dirty || saving || (tab !== 'worktrees' && tab !== 'memory')) && (
           <div className="sf-project-save">
-            {dirty && (
-              <Button size="small" disabled={saving} onClick={discard}>
-                {labels.discard}
-              </Button>
-            )}
-            <Button
-              size="small"
-              type={dirty ? 'primary' : 'default'}
-              disabled={!dirty}
-              loading={saving}
-              onClick={() => void save()}
-            >
-              {dirtyTabs.size > 1 ? `${labels.save} (${dirtyTabs.size})` : labels.save}
-            </Button>
+            <DraftActions
+              dirty={dirty}
+              saving={saving}
+              dirtyNames={dirtyNames}
+              onSave={() => void save()}
+              onDiscard={discard}
+            />
           </div>
         )}
         <div className="sf-project-content">

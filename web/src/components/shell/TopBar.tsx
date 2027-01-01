@@ -7,7 +7,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { App as AntApp, type MenuProps } from 'antd';
-import { lazy, memo, type RefObject, Suspense, useEffect, useRef } from 'react';
+import { lazy, memo, type RefObject, Suspense, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
 import type { ThemeMode } from '../../state/theme';
@@ -165,7 +165,6 @@ function SettingsHost({
   /** Active TopBar trigger (Settings button or overflow menu trigger) receiving focus on close. */
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const open = activeTab !== null;
   const restoreFocus = () => {
     triggerRef.current?.focus();
     // Re-apply focus on the next frame after AntD modal unmount releases its focus trap.
@@ -175,21 +174,6 @@ function SettingsHost({
     setActiveTab(null);
     restoreFocus();
   };
-  useEffect(() => {
-    if (!open) return;
-    // Bubble-phase fallback handles Escape dispatched outside the modal dialog (e.g. on window)
-    // without preempting nested Select dropdowns inside the modal.
-    function close(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')) return;
-      e.preventDefault();
-      setActiveTab(null);
-      triggerRef.current?.focus();
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [open, setActiveTab, triggerRef]);
   if (activeTab === null) return null;
   return (
     <ChunkErrorBoundary errorTitle={settingsLoadError}>

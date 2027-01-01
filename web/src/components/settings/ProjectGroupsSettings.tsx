@@ -37,7 +37,6 @@ const RETRY_LABEL = 'Retry';
 const NO_PROJECTS_ASSIGNED = 'No projects assigned';
 const RENAME_TITLE = 'Rename';
 const DELETE_TITLE = 'Delete';
-const SAVE_LABEL = 'Save';
 const CANCEL_LABEL = 'Cancel';
 const DELETE_GROUP_LABEL = 'Delete group';
 const DELETE_EMPTY_DESCRIPTION = 'No projects use this group.';
@@ -93,6 +92,7 @@ function formatCatalogMutationError(
 function ProjectGroupRow({
   group,
   renaming,
+  deferPrimary,
   onStartRename,
   onStopRename,
 }: {
@@ -100,6 +100,8 @@ function ProjectGroupRow({
   group: ProjectGroup;
   /** True while this row is currently in inline rename mode. */
   renaming: boolean;
+  /** Keeps inline actions neutral while the surrounding modal footer owns primary emphasis. */
+  deferPrimary: boolean;
   /** Switches this row into inline rename mode. */
   onStartRename: (id: string) => void;
   /** Exits inline rename mode. */
@@ -209,12 +211,12 @@ function ProjectGroupRow({
             />
             <Button
               size="small"
-              type="primary"
+              type={deferPrimary ? 'default' : 'primary'}
               htmlType="submit"
               disabled={!draft.trim() || update.isPending}
               loading={update.isPending}
             >
-              {SAVE_LABEL}
+              {RENAME_TITLE}
             </Button>
             <Button size="small" onClick={cancelRename} disabled={update.isPending}>
               {CANCEL_LABEL}
@@ -280,7 +282,12 @@ function ProjectGroupRow({
 }
 
 /** Global Settings tab for creating, renaming, and deleting durable project groups. */
-export default function ProjectGroupsSettings() {
+export default function ProjectGroupsSettings({
+  deferPrimary = false,
+}: {
+  /** Yields primary button emphasis when the hosting modal footer already displays a primary Save action. */
+  deferPrimary?: boolean;
+}) {
   const [newName, setNewName] = useState('');
   const [createValidationError, setCreateValidationError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -324,7 +331,7 @@ export default function ProjectGroupsSettings() {
         />
         <Button
           size="small"
-          type="primary"
+          type={deferPrimary ? 'default' : 'primary'}
           htmlType="submit"
           disabled={!newName.trim() || create.isPending}
           loading={create.isPending}
@@ -358,6 +365,7 @@ export default function ProjectGroupsSettings() {
               key={group.id}
               group={group}
               renaming={renamingId === group.id}
+              deferPrimary={deferPrimary}
               onStartRename={setRenamingId}
               onStopRename={() => setRenamingId(null)}
             />

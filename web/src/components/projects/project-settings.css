@@ -20,12 +20,6 @@
   gap: 5px;
   font-size: 12px;
 }
-.sf-project-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--sf-accent);
-}
 .sf-project-save {
   display: flex;
   align-items: center;
@@ -48,8 +42,7 @@
 .sf-project-content [hidden] {
   display: none;
 }
-.sf-project-content .sf-project-slot,
-.sf-project-content .sf-settings-slot {
+.sf-project-content .sf-project-slot {
   height: auto;
   max-height: none;
   min-height: 0;
@@ -74,9 +67,6 @@
     .sf-chat-title-settings-slot
   ) {
   flex: 1;
-}
-.sf-project-content .sf-git-settings-actions:empty {
-  display: none;
 }
 .sf-project-content .sf-prompt-workspace {
   flex: 1;

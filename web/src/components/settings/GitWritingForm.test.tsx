@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SettingsSchemas } from '../../api/settings';
-import { projectPreferences } from '../../test/projectSettings';
+import { globalPreferences, projectPreferences } from '../../test/projectSettings';
 import { GitWritingForm } from './GitWritingForm';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -61,7 +61,7 @@ it.each([undefined, 'project/key'])(
 
     render(
       <QueryClientProvider client={new QueryClient()}>
-        {project ? projectPreferences(project, 'git') : <GitWritingForm />}
+        {project ? projectPreferences(project, 'git') : globalPreferences('git')}
       </QueryClientProvider>,
     );
     // Act
@@ -99,10 +99,12 @@ it.each([undefined, 'project/key'])(
         name: `${project ? 'Reset to inherited' : 'Reset'}: Instructions`,
       }),
     );
-    if (project) fireEvent.click(screen.getByRole('radio', { name: 'MR / PR' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'MR / PR' }));
     fireEvent.click(save);
     // Assert
-    expect(await screen.findByText('Rejected instructions')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Rejected instructions')).toBeVisible());
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveClass('ant-input-status-error');
     expect(patch).toHaveBeenLastCalledWith(`${base}/git.commit`, {
       values: {},
       reset: ['instructions'],
@@ -192,8 +194,19 @@ it('applies thinking quick chips and previews the full prompt live', async () =>
   expect(pre.textContent).not.toContain('Custom commit style.');
   expect(pre.querySelectorAll('.sf-git-prompt-fixed')).toHaveLength(2);
 
-  // Act by switching to the MR / PR tab and expanding its prompt preview.
-  fireEvent.click(screen.getByRole('radio', { name: 'MR / PR' }));
+  // Assert a single shared section switcher remains mounted and announces unsaved sub-sections.
+  expect(document.querySelectorAll('[role="radiogroup"]')).toHaveLength(1);
+  const switcher = screen.getByRole('radiogroup', { name: 'Writing preferences' });
+  expect(switcher).toHaveAttribute('aria-description', 'Unsaved changes in Commit');
+
+  // Act by focusing and clicking the MR / PR radio, then verifying it retains focus and displays its preview.
+  const mrRadio = within(switcher).getByRole('radio', { name: 'MR / PR' });
+  act(() => {
+    mrRadio.focus();
+  });
+  fireEvent.click(mrRadio);
+  expect(mrRadio).toBeChecked();
+  expect(mrRadio).toHaveFocus();
   const reviewSummary = visibleSummary();
   fireEvent.click(reviewSummary);
   const reviewPre = (reviewSummary.closest('details') as HTMLElement).querySelector(

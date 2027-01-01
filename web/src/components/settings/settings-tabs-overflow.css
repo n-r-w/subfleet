@@ -1,5 +1,7 @@
 :is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs {
   overflow-x: auto;
+}
+.sf-project-settings .sf-project-tabs {
   scrollbar-width: thin;
 }
 :is(.sf-settings-dialog, .sf-project-settings) .sf-project-tabs button {

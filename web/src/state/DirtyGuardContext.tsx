@@ -33,6 +33,8 @@ export interface DirtyGuardHandler {
   routeOnly?: boolean;
   /** Reports whether the active buffer currently differs from its saved snapshot. */
   isDirty: () => boolean;
+  /** Reports whether an existing save for this handler is already in flight. */
+  isSaving?: () => boolean;
   /** Saves the active draft and resolves true only when the save succeeds cleanly. */
   save: () => Promise<boolean>;
   /** Discards local edits and resets the buffer back to the saved snapshot. */
@@ -206,6 +208,22 @@ export function DirtyGuardProvider({ children }: PropsWithChildren) {
           onCancel?.();
           return;
         }
+        // Join an in-flight save instead of offering Discard over a write already sent to the server.
+        if (active.isSaving?.()) {
+          promptingRef.current = true;
+          void active.save().then(
+            (ok) => {
+              promptingRef.current = false;
+              if (ok && !active.isDirty()) next();
+              else onCancel?.();
+            },
+            () => {
+              promptingRef.current = false;
+              onCancel?.();
+            },
+          );
+          return;
+        }
         promptingRef.current = true;
         let settled = false;
         const instance = modal.confirm({
@@ -274,6 +292,7 @@ export function useDirtyGuardRegistration(handler: DirtyGuardHandler | null, dir
         return handlerRef.current?.routeOnly;
       },
       isDirty: () => Boolean(handlerRef.current?.isDirty()),
+      isSaving: () => Boolean(handlerRef.current?.isSaving?.()),
       save: () => handlerRef.current?.save() ?? Promise.resolve(false),
       discard: () => handlerRef.current?.discard(),
       get label() {

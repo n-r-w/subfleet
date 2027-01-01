@@ -208,7 +208,9 @@ it('saves dirty tabs together and keeps failed edits available for discard', asy
     fireEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
     const input = await screen.findByDisplayValue('original');
     fireEvent.change(input, { target: { value: 'pending' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save (2)' }));
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    expect(saveButton).toHaveClass('sf-stable-loading');
+    fireEvent.click(saveButton);
     // Assert
     await screen.findByRole('alert');
     expect(input).toHaveValue('pending');

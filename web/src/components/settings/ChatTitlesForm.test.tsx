@@ -4,7 +4,7 @@ import { ConfigProvider } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ChatTitleSchemas } from '../../api/chatTitles';
 import type { SettingsSchemas } from '../../api/settings';
-import { projectPreferences } from '../../test/projectSettings';
+import { globalPreferences, projectPreferences } from '../../test/projectSettings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
 import { ChatTitlesForm } from './ChatTitlesForm';
 
@@ -35,11 +35,7 @@ it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (pr
     return Response.json({ namespaces: [namespace] });
   });
   renderForm(
-    project ? (
-      projectPreferences(project, 'suggestions')
-    ) : (
-      <ChatTitlesForm suggestions onClose={vi.fn()} />
-    ),
+    project ? projectPreferences(project, 'suggestions') : globalPreferences('suggestions'),
   );
 
   // Act
@@ -247,7 +243,7 @@ it('renders global default-off state with editable fields, no failure banner, an
   );
 
   // Act by rendering the global chat title form.
-  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
+  renderForm(globalPreferences('titles'));
 
   // Assert toggle is off without a redundant Custom badge, fields stay editable, and banners stay absent.
   const toggle = await screen.findByRole('switch', { name: 'Automatic chat titles' });
@@ -334,10 +330,10 @@ it('saves sparse bool and string edits and invalidates status diagnostics after 
     }),
   );
 
-  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
+  renderForm(globalPreferences('titles'));
 
   // Assert the failure banner displays backend, relative time tooltip, and verbatim diagnostic.
-  expect(await screen.findByText('Last generation failed')).toBeVisible();
+  await waitFor(() => expect(screen.getByText('Last generation failed')).toBeVisible());
   expect(screen.getByText(/codex/)).toBeVisible();
   const timeEl = screen.getByText(formatRelativeAgo(occurredAtMs, nowMs));
   expect(timeEl).toHaveAttribute('title', formatFullDateTime(new Date(occurredAtMs).toISOString()));
@@ -417,10 +413,10 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
     }),
   );
 
-  renderForm(<ChatTitlesForm onClose={vi.fn()} />);
+  renderForm(globalPreferences('titles'));
 
   // Assert ReadIssue surfaces the unavailable status without falsely claiming zero backends.
-  expect(await screen.findByText('Data unavailable')).toBeVisible();
+  await waitFor(() => expect(screen.getByText('Data unavailable')).toBeVisible());
   expect(screen.queryByText('No eligible text-generation backend is configured.')).toBeNull();
 
   // Act by retrying after status recovers with zero configured backends.
@@ -455,13 +451,20 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
   expect(textarea).toHaveAttribute('placeholder', 'Optional title instructions');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-  // Assert inline alert appears, edits remain dirty, and reset list carried instructions.
+  // Assert inline alert appears, control reflects error state, edits remain dirty, and reset list carried instructions.
   expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
+  expect(textarea).toHaveAttribute('aria-invalid', 'true');
+  expect(textarea).toHaveClass('ant-input-status-error');
   expect(patch).toHaveBeenLastCalledWith('/api/v1/web/settings/chat.title', {
     values: {},
     reset: ['instructions'],
   });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+
+  // Act by editing the field again and assert the error state clears.
+  fireEvent.change(textarea, { target: { value: 'Shorter instructions.' } });
+  expect(textarea).not.toHaveAttribute('aria-invalid');
+  expect(textarea).not.toHaveClass('ant-input-status-error');
 });
 
 // Single-source prompt preview updates live for non-empty, blank, global placeholder, and project display names.
@@ -492,7 +495,7 @@ it('renders live single-source prompt previews in global and project modes', asy
 
   const { unmount } = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm project="proj/subfleet" projectName="subfleet-go" onClose={vi.fn()} />
+      <ChatTitlesForm project="proj/subfleet" projectName="subfleet-go" />
     </QueryClientProvider>,
   );
 
@@ -521,11 +524,7 @@ it('renders live single-source prompt previews in global and project modes', asy
   // Act by rendering a project name containing quotes, backslashes, repeated whitespace, and literal dollar patterns.
   const { unmount: unmountEscaped } = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm
-        project="proj/demo"
-        projectName={'Demo   "API" \\ $& $$ core'}
-        onClose={vi.fn()}
-      />
+      <ChatTitlesForm project="proj/demo" projectName={'Demo   "API" \\ $& $$ core'} />
     </QueryClientProvider>,
   );
   const escapedSummary = await screen.findByText('View full prompt');
@@ -555,11 +554,7 @@ it('renders live single-source prompt previews in global and project modes', asy
       return Response.json({ namespaces: [makeNamespace()] });
     }),
   );
-  render(
-    <QueryClientProvider client={testQueryClient()}>
-      <ChatTitlesForm onClose={vi.fn()} />
-    </QueryClientProvider>,
-  );
+  renderForm(globalPreferences('titles'));
   const globalSummary = await screen.findByText('View full prompt');
   fireEvent.click(globalSummary);
   const globalPre = globalSummary.closest('details')?.querySelector('pre') as HTMLElement;
@@ -672,10 +667,9 @@ it('refetches chatTitleStatus when reactivated while preserving unsaved edits', 
   );
 
   const client = testQueryClient();
-  const onClose = vi.fn();
   const { rerender } = render(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active onClose={onClose} />
+      <ChatTitlesForm active />
     </QueryClientProvider>,
   );
 
@@ -686,12 +680,12 @@ it('refetches chatTitleStatus when reactivated while preserving unsaved edits', 
 
   rerender(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active={false} onClose={onClose} />
+      <ChatTitlesForm active={false} />
     </QueryClientProvider>,
   );
   rerender(
     <QueryClientProvider client={client}>
-      <ChatTitlesForm active onClose={onClose} />
+      <ChatTitlesForm active />
     </QueryClientProvider>,
   );
 

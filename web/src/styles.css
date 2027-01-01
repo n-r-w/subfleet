@@ -1106,7 +1106,8 @@ details[open] > summary > .sf-chevron,
 .sf-stable-loading > :last-child {
   grid-area: 1 / 2;
 }
-.sf-stable-loading > :only-child {
+/* Ignore AntD's transient click-wave wrapper div so clicking never nudges a lone label or icon off center. */
+.sf-stable-loading > :last-child:only-of-type {
   transform: translateX(calc(-0.5em - 4px));
 }
 .sf-stable-loading.ant-btn.ant-btn-block {
@@ -1115,7 +1116,7 @@ details[open] > summary > .sf-chevron,
   grid-template-columns: 1em auto 1em;
   column-gap: 6px;
 }
-.sf-stable-loading.ant-btn.ant-btn-block > :only-child {
+.sf-stable-loading.ant-btn.ant-btn-block > :last-child:only-of-type {
   transform: none;
 }
 /* Keep non-block text continuation labels flush left with a reserved trailing spinner slot. */
@@ -1130,7 +1131,8 @@ details[open] > summary > .sf-chevron,
 .sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) > :last-child {
   grid-area: 1 / 1;
 }
-.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block) > :only-child {
+.sf-load-more.sf-stable-loading.ant-btn.ant-btn-text:not(.ant-btn-block)
+  > :last-child:only-of-type {
   transform: none;
 }
 /* Preserve readable label contrast and vivid ring contrast during active continuation loads. */

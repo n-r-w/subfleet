@@ -13,7 +13,7 @@ import {
   stringSettingValue,
 } from '../../api/settings';
 import { formatFullDateTime, formatRelativeAgo } from '../../utils/time';
-import { editOverride, useProjectDraft } from '../projects/projectDrafts';
+import { editOverride, editStringOverride, useProjectDraft } from '../projects/projectDrafts';
 import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 import './chat-title-settings.css';
@@ -61,8 +61,6 @@ const COPY = {
     'Automatic chat titles are currently off in global Settings. Backend, model, and toggle are inherited globally.',
   globalBackendErrorPrefix: 'Inherited backend in global Settings: ',
   viewFullPrompt: 'View full prompt',
-  close: 'Close',
-  save: 'Save',
   reset: 'Reset',
   resetToInherited: 'Reset to inherited',
   clear: 'Clear',
@@ -124,7 +122,6 @@ export function ChatTitlesForm({
   projectName,
   active = true,
   suggestions = false,
-  onClose,
 }: {
   /** Edit prompt suggestions instead of chat titles. */
   suggestions?: boolean;
@@ -134,8 +131,6 @@ export function ChatTitlesForm({
   projectName?: string;
   /** Refetches global status diagnostics when a kept-mounted global tab becomes active again. */
   active?: boolean;
-  /** Dismisses the containing settings dialog. */
-  onClose?: () => void;
 }) {
   const settings = useQuery({
     queryKey: ['settings', project],
@@ -181,25 +176,12 @@ export function ChatTitlesForm({
           statusData={status.data}
           project={project}
           projectName={projectName}
-          onClose={onClose}
         />
       ) : (
-        <>
-          <div className="sf-settings-slot sf-chat-title-settings-slot">
-            {issues}
-            {settings.isPending && <Spin />}
-          </div>
-          {!project && (
-            <div className="sf-project-footer">
-              <Button size="small" onClick={onClose}>
-                {COPY.close}
-              </Button>
-              <Button size="small" type="primary" disabled>
-                {COPY.save}
-              </Button>
-            </div>
-          )}
-        </>
+        <div className="sf-chat-title-settings-slot">
+          {issues}
+          {settings.isPending && <Spin />}
+        </div>
       )}
     </section>
   );
@@ -349,7 +331,6 @@ function ChatTitlesNamespaceForm({
   statusData,
   project,
   projectName,
-  onClose,
 }: {
   /** Query failure diagnostics rendered inside the scrollable form slot. */
   issues: ReactNode;
@@ -361,8 +342,6 @@ function ChatTitlesNamespaceForm({
   project?: string;
   /** Visible project display name for prompt preview substitution. */
   projectName?: string;
-  /** Dismisses the containing settings dialog. */
-  onClose?: () => void;
 }) {
   const suggestions = namespace.namespace === suggestionNamespace;
   const copy = suggestions ? suggestionCopy : COPY;
@@ -400,14 +379,14 @@ function ChatTitlesNamespaceForm({
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
       setError(reason instanceof Error ? reason : Error(String(reason)));
-      if (project) throw reason;
+      throw reason;
     } finally {
       setBusy(false);
     }
   };
   useProjectDraft(
     suggestions ? 'suggestions' : 'titles',
-    !!project && !!Object.keys(edits).length,
+    Object.keys(edits).length > 0,
     () => persist(),
     () => {
       setEdits({});
@@ -469,35 +448,39 @@ function ChatTitlesNamespaceForm({
     };
   };
 
-  const renderFieldErrors = (key: string) =>
+  const fieldErrorsFor = (key: string) =>
     error instanceof SettingsValidationError
-      ? error.field_errors
-          .filter((item) => item.field === key)
-          .map(({ message }) => (
-            <div role="alert" key={message}>
-              {message}
-            </div>
-          ))
+      ? error.field_errors.filter((item) => item.field === key)
+      : [];
+
+  const renderFieldErrors = (key: string) => {
+    const items = fieldErrorsFor(key);
+    return items.length > 0
+      ? items.map(({ message }) => (
+          <div role="alert" key={message}>
+            {message}
+          </div>
+        ))
       : null;
+  };
 
   const renderStringField = (field: Field) => {
     const { value, explicit, disabled, label, badge } = stringFieldState(field);
+    const hasError = fieldErrorsFor(field.key).length > 0;
     const change = (next: string | null) => {
-      if (project) setError(undefined);
-      setEdits((previous) =>
-        project
-          ? editOverride<EditValue>(
-              previous,
-              field.key,
-              next,
-              field.explicit ? (field.value.string_value ?? '') : null,
-            )
-          : { ...previous, [field.key]: next },
-      );
+      setError(undefined);
+      setEdits((previous) => editStringOverride<EditValue>(previous, field, next, project));
     };
     const resetField = () => change(null);
     return (
-      <div key={field.key} className="sf-chat-title-field">
+      <div
+        key={field.key}
+        className={
+          field.key === FIELD_KEYS.interval
+            ? 'sf-chat-title-field sf-chat-title-field-interval'
+            : 'sf-chat-title-field'
+        }
+      >
         <div className="sf-chat-title-label">
           <span>{label}</span>
           {badge && <small data-override={badge.override ? 'true' : undefined}>{badge.text}</small>}
@@ -533,6 +516,8 @@ function ChatTitlesNamespaceForm({
             popupAlign={pickerAlign}
             size="small"
             aria-label={label}
+            aria-invalid={hasError || undefined}
+            status={hasError ? 'error' : undefined}
             value={value}
             onChange={(next) => (next === '' ? resetField() : change(next))}
             disabled={disabled}
@@ -562,6 +547,8 @@ function ChatTitlesNamespaceForm({
         ) : field.key === promptKey ? (
           <Input.TextArea
             aria-label={label}
+            aria-invalid={hasError || undefined}
+            status={hasError ? 'error' : undefined}
             placeholder={
               suggestions
                 ? suggestionCopy.promptPlaceholder
@@ -579,6 +566,8 @@ function ChatTitlesNamespaceForm({
             <Input
               size="small"
               aria-label={label}
+              aria-invalid={hasError || undefined}
+              status={hasError ? 'error' : undefined}
               type={field.key === FIELD_KEYS.interval ? 'number' : 'text'}
               min={field.key === FIELD_KEYS.interval ? 1 : undefined}
               onBlur={() => {
@@ -635,14 +624,10 @@ function ChatTitlesNamespaceForm({
   );
 
   return (
-    <form
-      className="sf-chat-title-settings-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!project) void persist();
-      }}
-    >
-      <div className="sf-settings-slot sf-chat-title-settings-slot">
+    <form className="sf-chat-title-settings-form">
+      {/* Enables native Enter submission across multi-input forms when Save lives in the shared host footer. */}
+      <button type="submit" tabIndex={-1} aria-hidden="true" className="sf-hidden-submit" />
+      <div className="sf-chat-title-settings-slot">
         {issues}
         {!project && enabledField && (
           <div className="sf-chat-title-field">
@@ -657,9 +642,17 @@ function ChatTitlesNamespaceForm({
                 aria-label={copy.toggleHeading}
                 checked={boolFieldValue(enabledField)}
                 disabled={busy}
-                onChange={(checked) =>
-                  setEdits((previous) => ({ ...previous, [enabledField.key]: checked }))
-                }
+                onChange={(checked) => {
+                  setError(undefined);
+                  setEdits((previous) =>
+                    editOverride<EditValue>(
+                      previous,
+                      enabledField.key,
+                      checked,
+                      Boolean(enabledField.value.bool_value),
+                    ),
+                  );
+                }}
               />
             </div>
             {renderFieldErrors(enabledField.key)}
@@ -695,23 +688,6 @@ function ChatTitlesNamespaceForm({
         ))}
         {showGenericError && error && <div role="alert">{error.message}</div>}
       </div>
-      {!project && (
-        <div className="sf-project-footer">
-          <Button size="small" onClick={onClose}>
-            {COPY.close}
-          </Button>
-          <Button
-            type="primary"
-            htmlType="submit"
-            size="small"
-            className="sf-stable-loading"
-            loading={busy}
-            disabled={!Object.keys(edits).length}
-          >
-            {COPY.save}
-          </Button>
-        </div>
-      )}
     </form>
   );
 }

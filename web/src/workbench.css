@@ -1592,6 +1592,7 @@ body .ant-message .ant-message-notice-title {
   display: none;
 }
 .sf-project-tabs button {
+  position: relative;
   flex: 0 0 auto;
   height: var(--sf-project-control);
   padding-inline: 10px;
@@ -1602,6 +1603,19 @@ body .ant-message .ant-message-notice-title {
   border: 0;
   border-bottom: 2px solid transparent;
   cursor: pointer;
+}
+.sf-project-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sf-accent);
+  flex: none;
+}
+/* Place dirty tab dots inside the tab's right padding so labels never shift or trigger overflow. */
+.sf-project-tabs .sf-project-dot {
+  position: absolute;
+  top: 5px;
+  right: 3px;
 }
 .sf-project-tabs button[aria-selected="true"] {
   color: var(--sf-text);
@@ -1655,11 +1669,26 @@ body .ant-message .ant-message-notice-title {
 .sf-project-toolbar .ant-input-affix-wrapper .ant-input {
   min-height: 0;
 }
+/* Visually hidden native submitter restoring Enter submission when Save lives outside the form element. */
+.sf-hidden-submit {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-project-dialog .ant-modal-footer {
+  margin-top: 0;
+}
 .sf-project-footer {
   justify-content: flex-end;
-  height: 36px;
+  gap: 8px;
   border-top: 1px solid var(--sf-border);
-  margin-top: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
 }
 .sf-project-footer[data-spread] > :last-child,
 .sf-project-browser-hint > :last-child {

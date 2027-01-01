@@ -1,7 +1,45 @@
-import type { ComponentProps } from 'react';
+import { ConfigProvider } from 'antd';
+import { type ComponentProps, useState } from 'react';
 import { MemoryRouter, useSearchParams } from 'react-router';
 import ProjectSettings from '../components/projects/ProjectSettings';
+import SettingsModal, { type SettingsTab } from '../components/settings/SettingsModal';
+import type { NotificationPreferences } from '../state/useNotifications';
 import { useProjectRoster } from '../state/useProjectWorkspace';
+
+/** No-op browser notification stub for tests mounting SettingsModal. */
+const stubNotifications: NotificationPreferences = {
+  enabled: true,
+  intervalSeconds: 3,
+  setEnabled: () => {},
+  setIntervalSeconds: () => {},
+};
+
+/** Stateful SettingsModal host used by tests exercising global shared save controls. */
+function GlobalSettingsHost({
+  initialTab,
+  onClose,
+}: {
+  /** Initially selected settings tab. */ initialTab: SettingsTab;
+  /** Invoked when SettingsModal confirms dismissal. */ onClose?: () => void;
+}) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  return (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <SettingsModal
+        activeTab={tab}
+        onSelectTab={setTab}
+        sending={['queue', () => {}]}
+        notifications={stubNotifications}
+        onClose={onClose ?? (() => {})}
+      />
+    </ConfigProvider>
+  );
+}
+
+/** Mount a global settings form inside SettingsModal with its real shared save controls. */
+export function globalPreferences(tab: SettingsTab, onClose?: () => void) {
+  return <GlobalSettingsHost initialTab={tab} onClose={onClose} />;
+}
 
 /** Scope inventory fixtures to tests that actually visit the checkout list. */
 export function ProjectSettingsView(props: Omit<ComponentProps<typeof ProjectSettings>, 'roster'>) {

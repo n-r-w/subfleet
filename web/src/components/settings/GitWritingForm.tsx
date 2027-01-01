@@ -1,7 +1,7 @@
 import { RightOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Input, Segmented, Select, Spin } from 'antd';
-import { type ReactNode, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { fetchWritingBackends } from '../../api/git';
 import {
   fetchSettings,
@@ -9,12 +9,15 @@ import {
   type SettingsSchemas,
   SettingsValidationError,
 } from '../../api/settings';
-import { editOverride, useProjectDraft } from '../projects/projectDrafts';
+import { editStringOverride, useProjectDraft } from '../projects/projectDrafts';
 import { pickerAlign } from '../ui/popupAlign';
 import { ReadIssue } from '../ui/ReadIssue';
 
 /** Git writing namespaces can be edited and reset independently. */
 const sections = { 'git.commit': 'Commit', 'git.review': 'MR / PR' } as const;
+/** Accessible and tooltip text naming unsaved edits in Git writing sub-sections. */
+const UNSAVED_CHANGES_LABEL = 'Unsaved changes';
+const UNSAVED_CHANGES_IN_PREFIX = 'Unsaved changes in ';
 /** Fixed prompt parts framing optional style instructions in the daemon format. */
 const basePrompts: Record<keyof typeof sections, { task: string; outputFormat: string }> = {
   'git.commit': {
@@ -51,12 +54,20 @@ type Edits = Record<string, string | null>;
 /** Editing UI shared by global and project Git preferences. */
 export function GitWritingForm({
   project,
-  onClose,
 }: {
   /** Project key, or global preferences if omitted. */ project?: string;
-  /** Dismisses the containing settings dialog. */ onClose?: () => void;
 }) {
   const [section, setSection] = useState<keyof typeof sections>('git.commit');
+  const [dirtySections, setDirtySections] = useState<ReadonlySet<string>>(() => new Set());
+  const onDirtyChange = useCallback((namespaceName: string, dirty: boolean) => {
+    setDirtySections((previous) => {
+      if (previous.has(namespaceName) === dirty) return previous;
+      const next = new Set(previous);
+      if (dirty) next.add(namespaceName);
+      else next.delete(namespaceName);
+      return next;
+    });
+  }, []);
   const settings = useQuery({
     queryKey: ['settings', project],
     queryFn: ({ signal }) => fetchSettings(project, signal),
@@ -66,15 +77,29 @@ export function GitWritingForm({
     queryFn: ({ signal }) => fetchWritingBackends(signal),
   });
   const namespace = settings.data?.namespaces.find(({ namespace }) => namespace === section);
-  const header = (
-    <>
+  const dirtySectionNames = Object.entries(sections)
+    .filter(([key]) => dirtySections.has(key))
+    .map(([, label]) => label)
+    .join(', ');
+  const dirtySectionSummary = dirtySectionNames
+    ? `${UNSAVED_CHANGES_IN_PREFIX}${dirtySectionNames}`
+    : undefined;
+  return (
+    <section className="sf-git-settings" aria-label="Git writing preferences">
       <Segmented<keyof typeof sections>
         aria-label="Writing preferences"
+        aria-description={dirtySectionSummary}
         className="sf-viewer-mode sf-git-settings-toggle"
         size="small"
         options={Object.entries(sections).map(([value, label]) => ({
           value: value as keyof typeof sections,
-          label,
+          title: dirtySections.has(value) ? `${label} (${UNSAVED_CHANGES_LABEL})` : label,
+          label: (
+            <span className="sf-git-section-label">
+              {label}
+              {dirtySections.has(value) && <span className="sf-project-dot" aria-hidden="true" />}
+            </span>
+          ),
         }))}
         value={section}
         onChange={setSection}
@@ -84,44 +109,20 @@ export function GitWritingForm({
       {backends.data && !backends.data.backends.length && (
         <p className="sf-git-settings-empty">No isolated writing backend is configured.</p>
       )}
-    </>
-  );
-  return (
-    <section className="sf-git-settings" aria-label="Git writing preferences">
       {settings.data?.namespaces
         .filter(({ namespace }) => namespace in sections)
         .map((current) => (
           <div key={current.namespace} hidden={current !== namespace}>
             <NamespaceForm
-              header={header}
               reveal={() => setSection(current.namespace as keyof typeof sections)}
+              onDirtyChange={onDirtyChange}
               namespace={current}
               project={project}
-              onClose={onClose}
               backends={backends.data?.backends ?? []}
             />
           </div>
         ))}
-      {!namespace && (
-        <>
-          <div
-            className={onClose ? 'sf-settings-slot sf-git-settings-slot' : 'sf-git-settings-slot'}
-          >
-            {header}
-            {settings.isPending && <Spin />}
-          </div>
-          {onClose && (
-            <div className="sf-project-footer">
-              <Button size="small" onClick={onClose}>
-                Close
-              </Button>
-              <Button size="small" type="primary" disabled>
-                Save
-              </Button>
-            </div>
-          )}
-        </>
-      )}
+      {!namespace && settings.isPending && <Spin />}
     </section>
   );
 }
@@ -145,25 +146,28 @@ function fieldBadge(
 
 /** Saves a sparse patch and retains edits on validation failure. */
 function NamespaceForm({
-  header,
   reveal,
+  onDirtyChange,
   namespace,
   project,
-  onClose,
   backends,
 }: {
-  /** Namespace switch and query diagnostics rendered inside the scrollable body. */
-  header: ReactNode;
   /** Makes this namespace's validation errors visible. */ reveal: () => void;
+  /** Reports dirty transitions for the segmented section indicator. */
+  onDirtyChange: (namespaceName: string, dirty: boolean) => void;
   /** Namespace being edited. */ namespace: Namespace;
   /** Project identity when editing overrides. */ project?: string;
-  /** Dismisses the containing settings dialog. */ onClose?: () => void;
   /** Backends advertised by the daemon. */ backends: SettingsSchemas['WebWritingBackend'][];
 }) {
   const [edits, setEdits] = useState<Edits>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
   const client = useQueryClient();
+  const dirty = Object.keys(edits).length > 0;
+  useEffect(() => {
+    onDirtyChange(namespace.namespace, dirty);
+    return () => onDirtyChange(namespace.namespace, false);
+  }, [namespace.namespace, dirty, onDirtyChange]);
   const persist = async () => {
     setBusy(true);
     setError(undefined);
@@ -188,17 +192,15 @@ function NamespaceForm({
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
       setError(reason instanceof Error ? reason : Error(String(reason)));
-      if (project) {
-        reveal();
-        throw reason;
-      }
+      reveal();
+      throw reason;
     } finally {
       setBusy(false);
     }
   };
   useProjectDraft(
     'git',
-    !!project && !!Object.keys(edits).length,
+    dirty,
     () => persist(),
     () => {
       setEdits({});
@@ -230,18 +232,14 @@ function NamespaceForm({
   );
   const renderField = (field: Field) => {
     const { edited, value, explicit, disabled, label, badge } = fieldState(field);
+    const fieldErrors =
+      error instanceof SettingsValidationError
+        ? error.field_errors.filter((item) => item.field === field.key)
+        : [];
+    const hasError = fieldErrors.length > 0;
     const change = (next: string | null) => {
-      if (project) setError(undefined);
-      setEdits((previous) =>
-        project
-          ? editOverride(
-              previous,
-              field.key,
-              next,
-              field.explicit ? (field.value.string_value ?? '') : null,
-            )
-          : { ...previous, [field.key]: next },
-      );
+      setError(undefined);
+      setEdits((previous) => editStringOverride(previous, field, next, project));
     };
     const resetField = () => change(null);
     return (
@@ -281,6 +279,8 @@ function NamespaceForm({
             popupAlign={pickerAlign}
             size="small"
             aria-label={label}
+            aria-invalid={hasError || undefined}
+            status={hasError ? 'error' : undefined}
             value={value}
             onChange={(next) => (!project && next === '' ? resetField() : change(next))}
             disabled={disabled}
@@ -298,6 +298,8 @@ function NamespaceForm({
         ) : field.key === 'instructions' ? (
           <Input.TextArea
             aria-label={label}
+            aria-invalid={hasError || undefined}
+            status={hasError ? 'error' : undefined}
             placeholder={instructionsPlaceholder}
             value={value}
             disabled={disabled}
@@ -309,6 +311,8 @@ function NamespaceForm({
             <Input
               size="small"
               aria-label={label}
+              aria-invalid={hasError || undefined}
+              status={hasError ? 'error' : undefined}
               placeholder={cliDefaultPlaceholder}
               value={value}
               disabled={disabled}
@@ -346,14 +350,11 @@ function NamespaceForm({
             )}
           </>
         )}
-        {error instanceof SettingsValidationError &&
-          error.field_errors
-            .filter((item) => item.field === field.key)
-            .map(({ message }) => (
-              <div role="alert" key={message}>
-                {message}
-              </div>
-            ))}
+        {fieldErrors.map(({ message }) => (
+          <div role="alert" key={message}>
+            {message}
+          </div>
+        ))}
       </div>
     );
   };
@@ -364,15 +365,10 @@ function NamespaceForm({
       ? basePrompts[namespace.namespace as keyof typeof sections]
       : undefined;
   return (
-    <form
-      className="sf-git-settings-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!project) void persist();
-      }}
-    >
-      <div className={onClose ? 'sf-settings-slot sf-git-settings-slot' : 'sf-git-settings-slot'}>
-        {header}
+    <form className="sf-git-settings-form">
+      {/* Enables native Enter submission across multi-input forms when Save lives in the shared host footer. */}
+      <button type="submit" tabIndex={-1} aria-hidden="true" className="sf-hidden-submit" />
+      <div className="sf-git-settings-slot">
         {execFields.length > 0 && (
           <div className="sf-git-exec-grid">{execFields.map(renderField)}</div>
         )}
@@ -403,8 +399,8 @@ function NamespaceForm({
           <div role="alert">{error.message}</div>
         )}
       </div>
-      <div className={onClose ? 'sf-project-footer' : 'sf-git-settings-actions'}>
-        {project && namespace.fields.some((field) => field.explicit) && (
+      {project && namespace.fields.some((field) => field.explicit) && (
+        <div className="sf-git-settings-actions">
           <Button
             className="sf-git-settings-reset"
             size="small"
@@ -421,28 +417,8 @@ function NamespaceForm({
           >
             Reset all overrides
           </Button>
-        )}
-        {!project && (
-          <>
-            {' '}
-            {onClose && (
-              <Button size="small" onClick={onClose}>
-                Close
-              </Button>
-            )}
-            <Button
-              type="primary"
-              htmlType="submit"
-              size="small"
-              className="sf-stable-loading"
-              loading={busy}
-              disabled={!Object.keys(edits).length}
-            >
-              Save
-            </Button>
-          </>
-        )}
-      </div>
+        </div>
+      )}
     </form>
   );
 }
