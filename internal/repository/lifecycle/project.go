@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 
 	"github.com/samber/mo"
 
@@ -28,8 +27,8 @@ func registeredProject(ctx context.Context, tx *sql.Tx, key string) (uc.Project,
 	return project, err
 }
 
-// guardProjectDeletion excludes registry writes while lifecycle drains the admitted roots.
-func guardProjectDeletion(ctx context.Context, tx *sql.Tx, key string) error {
+// projectGuardError reads the registry and worktree conflicts without mutation.
+func projectGuardError(ctx context.Context, tx *sql.Tx, key string) error {
 	deleting, err := taskroot.CheckProjectDeleting(ctx, tx, key)
 	if err != nil {
 		return err
@@ -37,20 +36,18 @@ func guardProjectDeletion(ctx context.Context, tx *sql.Tx, key string) error {
 	if deleting {
 		return workspace.ErrProjectDeleting
 	}
-	if worktreeErr := workspacetx.CheckProjectWorktreesTx(ctx, tx, key); worktreeErr != nil {
-		return worktreeErr
-	}
+	return workspacetx.CheckProjectWorktreesTx(ctx, tx, key)
+}
+
+// guardProjectDeletion excludes registry writes during teardown.
+func guardProjectDeletion(ctx context.Context, tx *sql.Tx, key string) error {
 	const insert = "INSERT INTO project_deletion_guards(project_key) VALUES(?)"
-	_, err = tx.ExecContext(ctx, insert, key)
+	_, err := tx.ExecContext(ctx, insert, key)
 	return err
 }
 
-// revalidateProjectDeletion rejects new membership only when removing a project registration.
-func revalidateProjectDeletion(ctx context.Context, tx *sql.Tx, admitted uc.Admission) error {
-	if !admitted.DeleteProjectRecord {
-		return nil
-	}
-	key := admitted.ProjectKey.OrEmpty()
+// projectRootIDs includes any history added since admission.
+func projectRootIDs(ctx context.Context, tx *sql.Tx, key string) ([]string, error) {
 	current, err := roots(ctx, tx, uc.Selection{
 		Task:             "",
 		Project:          key,
@@ -59,17 +56,16 @@ func revalidateProjectDeletion(ctx context.Context, tx *sql.Tx, admitted uc.Admi
 		ScopeFingerprint: mo.None[string](),
 	}, false)
 	if errors.Is(err, uc.ErrUnknownProject) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
+	ids := make([]string, 0, len(current))
 	for _, r := range current {
-		if !slices.Contains(admitted.IDs, r.id) {
-			return workspace.ErrProjectMembershipChanged
-		}
+		ids = append(ids, r.id)
 	}
-	return nil
+	return ids, nil
 }
 
 // releaseDeletionGuards drops only the guards owned by the original admission.

@@ -85,6 +85,13 @@ type WorkCounts struct {
 	ExternalActiveSessions int
 }
 
+// add accumulates one root's confirmation counts.
+func (total *WorkCounts) add(part WorkCounts) {
+	total.RunningChats += part.RunningChats
+	total.ActiveSubagents += part.ActiveSubagents
+	total.ExternalActiveSessions += part.ExternalActiveSessions
+}
+
 // ActiveWorkError carries counts from the writer decision that required stop confirmation.
 type ActiveWorkError WorkCounts
 
@@ -119,21 +126,24 @@ var (
 	ErrArchiveScopeChanged = errors.New("archive scope changed; refresh and confirm again")
 )
 
-// Store owns the short writer phases and authoritative project summaries.
+// Store owns the writer transactions and consistent project reads.
 type Store interface {
-	AdmitArchive(context.Context, Selection, bool) (Admission, error)
-	FinalizeArchive(context.Context, Admission) ([]string, error)
-	// InactiveRootIDs prefilters active visible roots whose effective activity strictly precedes cutoffMS.
-	// It does not check live execution or lifecycle guards; callers must recheck each ID via AdmitAutoArchive.
+	// Admit installs the guards and fences chosen on the writer.
+	Admit(context.Context, AdmissionQuery, func(AdmissionSnapshot) (AdmissionPlan, error)) (Admission, error)
+	// FinalizeArchive checks fresh facts before committing archive state.
+	FinalizeArchive(context.Context, Admission, func(FinalizeArchiveSnapshot) error) ([]string, error)
+	// InactiveRootIDs prefilters roots by last activity.
 	InactiveRootIDs(ctx context.Context, cutoffMS int64) ([]string, error)
-	// AdmitAutoArchive rechecks freshness, active work, and guards on the writer for one root.
-	// It returns an empty Admission and nil error when the root is missing, archived, fresh, busy, or fenced.
-	AdmitAutoArchive(ctx context.Context, id string, cutoffMS int64) (Admission, error)
-	AdmitDelete(ctx context.Context, selection Selection, archivedOnly, stop, requireEmpty bool) (Admission, error)
-	FinalizeDelete(context.Context, Admission, bool) (Deleted, error)
+	// AdmitAutoArchive reports false for a missing or no longer inactive candidate.
+	AdmitAutoArchive(context.Context, string, int64, func(RootSnapshot) (AdmissionPlan, error)) (Admission, bool, error)
+	// FinalizeDelete deletes the approved subset and releases the original guards.
+	FinalizeDelete(context.Context, Admission, bool, func(FinalizeDeleteSnapshot) ([]string, error)) (Deleted, error)
+	// Abort releases guards after failed teardown or finalization.
 	Abort(context.Context, Admission) error
+	// Restore reactivates the selected archived roots.
 	Restore(context.Context, Selection) ([]string, error)
-	ProjectSummary(context.Context, string) (ProjectSummary, error)
+	// ReadProjectSummary captures registry and root facts together.
+	ReadProjectSummary(context.Context, string) (ProjectSummarySnapshot, error)
 }
 
 // Execution releases admitted handles without holding the storage writer.

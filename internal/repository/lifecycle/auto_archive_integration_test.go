@@ -211,19 +211,19 @@ INSERT INTO workflow_runs(id,workflow_id,orchestrator_id,initiator,cwd,physical_
 		"ext-recent-nested",
 		"run-recent",
 	} {
-		admitted, admitErr := env.store.AdmitAutoArchive(ctx, fresh, cutoffMS)
+		admitted, admitErr := uc.AdmitAutoArchive(ctx, env.store, fresh, cutoffMS)
 		require.NoError(t, admitErr, "fresh root %s", fresh)
 		require.Empty(t, admitted.IDs, "fresh root %s must be skipped on writer", fresh)
 	}
 
 	var admittedIDs []string
 	for _, id := range candidates {
-		admitted, admitErr := env.store.AdmitAutoArchive(ctx, id, cutoffMS)
+		admitted, admitErr := uc.AdmitAutoArchive(ctx, env.store, id, cutoffMS)
 		require.NoError(t, admitErr, "candidate %s", id)
 		if len(admitted.IDs) == 0 {
 			continue
 		}
-		committed, finErr := env.store.FinalizeArchive(ctx, admitted)
+		committed, finErr := uc.FinalizeArchive(ctx, env.store, admitted)
 		require.NoError(t, finErr, "finalize %s", id)
 		admittedIDs = append(admittedIDs, committed...)
 	}
@@ -342,10 +342,10 @@ INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_j
 	require.ElementsMatch(t, []string{"chat-1", "chat-proj-selected", "ext-1", "run-1"}, candidates)
 
 	// Act by archiving chat-1 again and verifying restored_at_ms is cleared on archive.
-	admitted, err := env.store.AdmitAutoArchive(ctx, "chat-1", futureCutoff)
+	admitted, err := uc.AdmitAutoArchive(ctx, env.store, "chat-1", futureCutoff)
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-1"}, admitted.IDs)
-	committed, err := env.store.FinalizeArchive(ctx, admitted)
+	committed, err := uc.FinalizeArchive(ctx, env.store, admitted)
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-1"}, committed)
 
@@ -407,7 +407,7 @@ INSERT INTO managed_messages(owner,id,revision,body,pending,images,binding,accep
 
 	// Act by trying to admit each previously scanned candidate.
 	for _, id := range scanned {
-		admitted, admitErr := env.store.AdmitAutoArchive(ctx, id, cutoffMS)
+		admitted, admitErr := uc.AdmitAutoArchive(ctx, env.store, id, cutoffMS)
 		require.NoError(t, admitErr, "root %s", id)
 		require.Empty(t, admitted.IDs, "root %s must be skipped", id)
 	}
@@ -463,14 +463,14 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 	staleFingerprint := archivescope.Fingerprint([]string{"chat-archived"})
 
 	// Act by auto-archiving chat-stale, then attempting scoped EmptyArchive with the pre-auto-archive fingerprint.
-	admittedAuto, err := env.store.AdmitAutoArchive(ctx, "chat-stale", cutoffMS)
+	admittedAuto, err := uc.AdmitAutoArchive(ctx, env.store, "chat-stale", cutoffMS)
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-stale"}, admittedAuto.IDs)
-	archivedIDs, err := env.store.FinalizeArchive(ctx, admittedAuto)
+	archivedIDs, err := uc.FinalizeArchive(ctx, env.store, admittedAuto)
 	require.NoError(t, err)
 	require.Equal(t, []string{"chat-stale"}, archivedIDs)
 
-	_, err = env.store.AdmitDelete(ctx, uc.Selection{
+	_, err = uc.AdmitDelete(ctx, env.store, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
@@ -483,7 +483,7 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 
 	// Act by retrying scoped EmptyArchive with the refreshed post-auto-archive fingerprint.
 	refreshedFingerprint := archivescope.Fingerprint([]string{"chat-archived", "chat-stale"})
-	admittedDelete, err := env.store.AdmitDelete(ctx, uc.Selection{
+	admittedDelete, err := uc.AdmitDelete(ctx, env.store, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
@@ -497,7 +497,7 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 	require.NoError(t, env.store.Abort(ctx, admittedDelete))
 
 	// Act by verifying global (All groups) EmptyArchive also rejects a stale snapshot after auto-archive.
-	_, err = env.store.AdmitDelete(ctx, uc.Selection{
+	_, err = uc.AdmitDelete(ctx, env.store, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),
@@ -509,7 +509,7 @@ INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES
 	require.ErrorIs(t, err, uc.ErrArchiveScopeChanged)
 
 	// Act by retrying global EmptyArchive with the refreshed snapshot fingerprint.
-	admittedGlobal, err := env.store.AdmitDelete(ctx, uc.Selection{
+	admittedGlobal, err := uc.AdmitDelete(ctx, env.store, uc.Selection{
 		Task:             "",
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),

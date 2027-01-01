@@ -3,20 +3,7 @@ package execution
 import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
-
-// LineageFact records a delegated generation or launch reservation before policy projection.
-type LineageFact struct {
-	// Node supplies identity, ancestry, name and reservation state, not activity.
-	Node branch.Node
-	// Status describes the current session.
-	Status execution.Status
-	// Phase records the candidate input disposition.
-	Phase execution.Attempt
-	// HasRuntime and HasRetainedStop distinguish resource and cleanup evidence.
-	HasRuntime, HasRetainedStop bool
-}
 
 // BranchSnapshot pins all facts used to review a managed subtree.
 type BranchSnapshot struct {
@@ -27,7 +14,7 @@ type BranchSnapshot struct {
 	// Name labels the managed root.
 	Name string
 	// Lineage contains descendants in parent-first order.
-	Lineage []LineageFact
+	Lineage []branch.LineageFact
 	// Operations exclude the selected target.
 	Operations []branch.OperationStatus
 	// GuardErr records the writer's lifecycle guard check for confirmation.
@@ -46,8 +33,7 @@ func (s BranchSnapshot) review(target branch.Target) (branch.Scope, error) {
 	for i := range s.Lineage {
 		fact := &s.Lineage[i]
 		n := fact.Node
-		n.Active = fact.Phase.HasActiveWork(fact.Status) ||
-			execution.HasRetainedWork(fact.Status, fact.HasRuntime, fact.HasRetainedStop)
+		n.Active = fact.HasActiveWork() || fact.HasRetainedWork()
 		nodes = append(nodes, n)
 	}
 	scope, err := branch.Review(target, nodes)

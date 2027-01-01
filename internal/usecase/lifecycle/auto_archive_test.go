@@ -174,7 +174,9 @@ func TestAutoArchiveReloadSupersedesInFlightSweep(t *testing.T) {
 		}
 		gomock.InOrder(
 			store.EXPECT().InactiveRootIDs(gomock.Any(), initialCutoff).Return([]string{"orch-1", "orch-2"}, nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-1", initialCutoff).Return(admitted1, nil),
+			store.EXPECT().
+				AdmitAutoArchive(gomock.Any(), "orch-1", initialCutoff, gomock.Any()).
+				Return(admitted1, true, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admitted1.Members).DoAndReturn(
 				func(context.Context, []branch.Node) error {
 					close(entered)
@@ -182,7 +184,7 @@ func TestAutoArchiveReloadSupersedesInFlightSweep(t *testing.T) {
 					return nil
 				},
 			),
-			store.EXPECT().FinalizeArchive(gomock.Any(), admitted1).Return([]string{"orch-1"}, nil),
+			store.EXPECT().FinalizeArchive(gomock.Any(), admitted1, gomock.Any()).Return([]string{"orch-1"}, nil),
 			live.EXPECT().NotifyTasksChanged([]string{"orch-1"}),
 			store.EXPECT().InactiveRootIDs(gomock.Any(), nextCutoff).Return(nil, nil),
 		)
@@ -232,13 +234,19 @@ func TestAutoArchivePartialFailureContinuesAndNotifiesCommitted(t *testing.T) {
 			store.EXPECT().
 				InactiveRootIDs(gomock.Any(), cutoff).
 				Return([]string{"orch-bad", "orch-skip", "orch-ok"}, nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-bad", cutoff).Return(admittedBad, nil),
+			store.EXPECT().
+				AdmitAutoArchive(gomock.Any(), "orch-bad", cutoff, gomock.Any()).
+				Return(admittedBad, true, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admittedBad.Members).Return(errors.New("close failed")),
 			store.EXPECT().Abort(gomock.Any(), admittedBad).Return(nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-skip", cutoff).Return(Admission{}, nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-ok", cutoff).Return(admittedOK, nil),
+			store.EXPECT().
+				AdmitAutoArchive(gomock.Any(), "orch-skip", cutoff, gomock.Any()).
+				Return(Admission{}, false, nil),
+			store.EXPECT().
+				AdmitAutoArchive(gomock.Any(), "orch-ok", cutoff, gomock.Any()).
+				Return(admittedOK, true, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admittedOK.Members).Return(nil),
-			store.EXPECT().FinalizeArchive(gomock.Any(), admittedOK).Return([]string{"orch-ok"}, nil),
+			store.EXPECT().FinalizeArchive(gomock.Any(), admittedOK, gomock.Any()).Return([]string{"orch-ok"}, nil),
 			live.EXPECT().NotifyTasksChanged([]string{"orch-ok"}),
 		)
 
@@ -276,7 +284,7 @@ func TestAutoArchiveShutdownDrainsInFlightCandidate(t *testing.T) {
 		}
 		gomock.InOrder(
 			store.EXPECT().InactiveRootIDs(gomock.Any(), cutoff).Return([]string{"orch-1", "orch-2"}, nil),
-			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-1", cutoff).Return(admitted1, nil),
+			store.EXPECT().AdmitAutoArchive(gomock.Any(), "orch-1", cutoff, gomock.Any()).Return(admitted1, true, nil),
 			execution.EXPECT().ReleaseTasks(gomock.Any(), admitted1.Members).DoAndReturn(
 				func(context.Context, []branch.Node) error {
 					close(entered)
@@ -284,7 +292,7 @@ func TestAutoArchiveShutdownDrainsInFlightCandidate(t *testing.T) {
 					return nil
 				},
 			),
-			store.EXPECT().FinalizeArchive(gomock.Any(), admitted1).Return([]string{"orch-1"}, nil),
+			store.EXPECT().FinalizeArchive(gomock.Any(), admitted1, gomock.Any()).Return([]string{"orch-1"}, nil),
 			live.EXPECT().NotifyTasksChanged([]string{"orch-1"}),
 		)
 

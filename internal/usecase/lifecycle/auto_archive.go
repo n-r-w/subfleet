@@ -2,10 +2,13 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"sync"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 )
 
 const (
@@ -138,7 +141,7 @@ func (s *Service) runAutoArchiveSweep(ctx context.Context, days int) {
 		if ctx.Err() != nil {
 			break
 		}
-		admitted, admitErr := s.store.AdmitAutoArchive(ctx, id, cutoffMS)
+		admitted, admitErr := AdmitAutoArchive(ctx, s.store, id, cutoffMS)
 		if admitErr != nil {
 			if ctx.Err() != nil {
 				break
@@ -149,7 +152,7 @@ func (s *Service) runAutoArchiveSweep(ctx context.Context, days int) {
 		if len(admitted.IDs) == 0 {
 			continue
 		}
-		committed, finalizeErr := drainAndFinalize(ctx, s, admitted, s.store.FinalizeArchive)
+		committed, finalizeErr := drainAndFinalize(ctx, s, admitted, FinalizeArchive)
 		if finalizeErr != nil {
 			slog.WarnContext(ctx, autoArchiveTaskFailed, "task_id", id, "error", finalizeErr)
 			continue
@@ -165,6 +168,40 @@ func (s *Service) runAutoArchiveSweep(ctx context.Context, days int) {
 			"threshold_days", days,
 		)
 	}
+}
+
+// AdmitAutoArchive treats busy roots as skips only after a clean rollback.
+func AdmitAutoArchive(ctx context.Context, store Store, id string, cutoffMS int64) (Admission, error) {
+	a, found, err := store.AdmitAutoArchive(ctx, id, cutoffMS, func(r RootSnapshot) (AdmissionPlan, error) {
+		return planRoots(AdmissionQuery{
+			Selection:    Selection{},
+			Filter:       FilterActive,
+			Stop:         false,
+			RequireEmpty: false,
+		}, []RootSnapshot{r})
+	})
+	if isCleanAutoArchiveSkip(err) || (!found && err == nil) {
+		return Admission{}, nil
+	}
+	return a, err
+}
+
+// isCleanAutoArchiveSkip reports expected active-work or fence rejections without masking rollback failures.
+func isCleanAutoArchiveSkip(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, joined := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err); joined {
+		return false
+	}
+	if errors.Is(err, branch.ErrFenced) {
+		return true
+	}
+	_, active := errors.AsType[ActiveWorkError](err)
+	return active
 }
 
 // autoArchiveCutoffMS computes the exclusive upper activity timestamp bound in Unix milliseconds.

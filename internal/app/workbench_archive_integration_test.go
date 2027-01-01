@@ -22,7 +22,7 @@ import (
 func admitCrashArchive(t *testing.T, ctx context.Context, daemon *Service, id string) {
 	t.Helper()
 	repo := lifecyclerepo.New(daemon.db, executionrepo.New(daemon.db, nil))
-	admitted, err := repo.AdmitArchive(ctx, lifecycle.Selection{
+	admitted, err := lifecycle.AdmitArchive(ctx, repo, lifecycle.Selection{
 		Task:             id,
 		Project:          "",
 		RestoringIDs:     mo.None[[]string](),

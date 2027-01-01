@@ -43,7 +43,7 @@ func TestWorkbenchProjectDeleteGuardBlocksLaunchAndProvision(t *testing.T) {
 	require.NotNil(t, added.JSON201)
 	key := added.JSON201.Key
 	store := lifecyclerepo.New(daemon.db, execution.New(daemon.db, runstore.New(daemon.db)))
-	admitted, err := store.AdmitDelete(ctx, lifecycleuc.Selection{
+	admitted, err := lifecycleuc.AdmitDelete(ctx, store, lifecycleuc.Selection{
 		Task:             "",
 		Project:          key,
 		RestoringIDs:     mo.None[[]string](),

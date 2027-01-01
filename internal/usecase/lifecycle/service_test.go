@@ -48,8 +48,18 @@ func TestArchiveProject(t *testing.T) {
 	rollbackFailure := errors.New("injected rollback failure")
 	rejection := errors.Join(conflict, rollbackFailure)
 	gomock.InOrder(
-		store.EXPECT().AdmitArchive(ctx, selection, false).Return(Admission{}, rejection),
-		store.EXPECT().AdmitArchive(ctx, selection, true).Return(admitted, nil),
+		store.EXPECT().Admit(ctx, AdmissionQuery{
+			Selection:    selection,
+			Filter:       FilterActive,
+			Stop:         false,
+			RequireEmpty: false,
+		}, gomock.Any()).Return(Admission{}, rejection),
+		store.EXPECT().Admit(ctx, AdmissionQuery{
+			Selection:    selection,
+			Filter:       FilterActive,
+			Stop:         true,
+			RequireEmpty: false,
+		}, gomock.Any()).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(failed),
 		store.EXPECT().Abort(gomock.Any(), admitted).Return(nil),
 	)

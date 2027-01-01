@@ -57,7 +57,7 @@ func readBranchSnapshot(ctx context.Context, tx *sql.Tx, target branch.Target) (
 }
 
 // lineageFacts loads sessions and reservations below the root in breadth-first order.
-func lineageFacts(ctx context.Context, tx *sql.Tx, root string) ([]uc.LineageFact, error) {
+func lineageFacts(ctx context.Context, tx *sql.Tx, root string) ([]branch.LineageFact, error) {
 	const query = `WITH RECURSIVE tree(id,parent,depth) AS (
  SELECT ?, '',0
  UNION ALL SELECT s.id,t.id,t.depth+1 FROM tree t JOIN orchestrators o
@@ -77,9 +77,9 @@ func lineageFacts(ctx context.Context, tx *sql.Tx, root string) ([]uc.LineageFac
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var facts []uc.LineageFact
+	var facts []branch.LineageFact
 	for rows.Next() {
-		var fact uc.LineageFact
+		var fact branch.LineageFact
 		n := &fact.Node
 		var depth int
 		if readErr := rows.Scan(&n.ID, &n.Parent, &n.Owner, &n.Local, &n.Name, &n.Attempt, &fact.Status, &fact.Phase,

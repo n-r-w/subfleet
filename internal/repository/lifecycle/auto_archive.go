@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
@@ -120,42 +119,36 @@ func (s *Service) InactiveRootIDs(ctx context.Context, cutoffMS int64) (_ []stri
 	return ids, nil
 }
 
-// AdmitAutoArchive rechecks eligibility and guards one idle inactive root without interrupting active work.
-func (s *Service) AdmitAutoArchive(ctx context.Context, id string, cutoffMS int64) (uc.Admission, error) {
+// AdmitAutoArchive rechecks inactivity before deciding on the writer.
+func (s *Service) AdmitAutoArchive(
+	ctx context.Context,
+	id string,
+	cutoffMS int64,
+	decide func(uc.RootSnapshot) (uc.AdmissionPlan, error),
+) (uc.Admission, bool, error) {
 	var admitted uc.Admission
-	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		candidate, found, err := lookupAutoArchiveCandidate(ctx, tx, id, cutoffMS)
-		if err != nil || !found {
+	var found bool
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		candidate, ok, err := lookupAutoArchiveCandidate(ctx, tx, id, cutoffMS)
+		if err != nil || !ok {
 			return err
 		}
-		admitted, err = s.admitRoots(ctx, tx, []root{candidate}, selectActive, false)
-		return err
+		found = true
+		item, err := s.admissionRoot(ctx, tx, candidate, true)
+		if err != nil {
+			return err
+		}
+		plan, err := decide(item)
+		if err != nil {
+			return err
+		}
+		admitted = plan.Admission
+		return s.install(ctx, tx, plan)
 	})
-	if isCleanAutoArchiveSkip(txErr) {
-		return uc.Admission{}, nil
+	if err != nil {
+		return uc.Admission{}, false, err
 	}
-	if txErr != nil {
-		return uc.Admission{}, txErr
-	}
-	return admitted, nil
-}
-
-// isCleanAutoArchiveSkip reports expected active-work or fence rejections without masking rollback failures.
-func isCleanAutoArchiveSkip(err error) bool {
-	if err == nil {
-		return false
-	}
-	if _, joined := errors.AsType[interface {
-		error
-		Unwrap() []error
-	}](err); joined {
-		return false
-	}
-	if errors.Is(err, branch.ErrFenced) {
-		return true
-	}
-	_, active := errors.AsType[uc.ActiveWorkError](err)
-	return active
+	return admitted, found, nil
 }
 
 // lookupAutoArchiveCandidate reads one eligible inactive root inside the writer transaction.
