@@ -75,12 +75,26 @@ func (e *Engine) Navigate(ctx context.Context, q nav.Query) (nav.Result, error) 
 	if selected == nil {
 		return result, nil
 	}
+	// Only a complete lexical binding settles a definition independently of the workspace.
+	localCost := 0
+	if !q.References && !current.partial && selected.qualifier == "" {
+		localCost = len(current.defs[selected.name])
+		if decl, ok := current.local(selected.name, selected.offset); ok {
+			target := symbol{
+				doc:  current,
+				decl: decl,
+			}
+			result.Locations = []nav.Location{target.location()}
+			return result, ctx.Err()
+		}
+	}
 	docs, limited, err := e.workspace(ctx, q, current)
 	if err != nil {
 		return nav.Result{}, err
 	}
 	result.Truncated = result.Truncated || limited
 	idx := newIndex(docs)
+	idx.remaining -= localCost
 	result.Locations = idx.resolve(ctx, docs, selected, q.References)
 	result.Truncated = result.Truncated || idx.remaining < 0
 	return result, ctx.Err()
