@@ -10274,6 +10274,16 @@ components:
           type: integer
           format: int64
           description: UTF-16 column of the first preview character.
+        before:
+          type: array
+          items:
+            type: string
+          description: Up to two preceding source lines in document order.
+        after:
+          type: array
+          items:
+            type: string
+          description: Up to two following source lines in document order.
       description: Admitted target with a half-open UTF-16 range.
     WebCodeNavigationRequest:
       type: object

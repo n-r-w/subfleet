@@ -35,7 +35,7 @@ import type { CodeSourceHandle } from '../codeeditor/CodeSourceSurface';
 import type { EditorTarget } from '../codeeditor/lineSelection';
 import { useDocumentBuffer } from '../codeeditor/useDocumentBuffer';
 import { codeRevision, useCodeHistory } from '../codenav/host';
-import type { CodeNavigation, CodePosition } from '../codenav/types';
+import type { CodeNavigation, CodePosition, TouchReferences } from '../codenav/types';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
@@ -170,6 +170,7 @@ export function FileInspection({
   /** Sidebar control for a standalone comparison. */
   changesToggle?: ReactNode;
 }) {
+  const [touchReferences, setTouchReferences] = useState<TouchReferences>();
   const [target, setTarget] = useState<EditorTarget>();
   const [deniedSnapshot, setDeniedSnapshot] = useState<WebFileResponse>();
   const [saveDenial, setSaveDenial] = useState<WebFileApiError>();
@@ -783,6 +784,7 @@ export function FileInspection({
     <ExternalEditorProvider hostUser={inspected?.host_user}>
       <div ref={viewer} className="sf-viewer">
         <FileViewerHeader
+          touchReferences={touchReferences}
           copyNotice={copyNotice}
           file={inspected}
           stale={stale}
@@ -852,6 +854,7 @@ export function FileInspection({
                       source: { token: inspected.token },
                       path: inspected.path,
                       revision: codeRevision(buffer),
+                      onTouchReferences: setTouchReferences,
                       onJump,
                     }
                   : undefined

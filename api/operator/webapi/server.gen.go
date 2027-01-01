@@ -3056,13 +3056,18 @@ type WebChildSettlement struct {
 
 // WebCodeNavigationLocation Admitted target with a half-open UTF-16 range.
 type WebCodeNavigationLocation struct {
-	Character    int64   `json:"character"`
-	DisplayPath  string  `json:"display_path"`
-	EndCharacter int64   `json:"end_character"`
-	EndLine      int64   `json:"end_line"`
-	Line         int64   `json:"line"`
-	Path         string  `json:"path"`
-	Preview      *string `json:"preview,omitempty"`
+	// After Up to two following source lines in document order.
+	After *[]string `json:"after,omitempty"`
+
+	// Before Up to two preceding source lines in document order.
+	Before       *[]string `json:"before,omitempty"`
+	Character    int64     `json:"character"`
+	DisplayPath  string    `json:"display_path"`
+	EndCharacter int64     `json:"end_character"`
+	EndLine      int64     `json:"end_line"`
+	Line         int64     `json:"line"`
+	Path         string    `json:"path"`
+	Preview      *string   `json:"preview,omitempty"`
 
 	// PreviewStart UTF-16 column of the first preview character.
 	PreviewStart *int64 `json:"preview_start,omitempty"`

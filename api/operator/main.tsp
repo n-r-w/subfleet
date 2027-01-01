@@ -4585,6 +4585,10 @@ model WebCodeNavigationLocation {
   preview?: string;
   /** UTF-16 column of the first preview character. */
   preview_start?: int64;
+  /** Up to two preceding source lines in document order. */
+  before?: string[];
+  /** Up to two following source lines in document order. */
+  after?: string[];
 }
 
 /** Empty matches and unavailable analysis are distinct outcomes. */

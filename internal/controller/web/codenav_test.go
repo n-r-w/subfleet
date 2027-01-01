@@ -100,6 +100,7 @@ func TestCodeNavigation(t *testing.T) {
 				EndLine:      0,
 				SameFile:     false,
 				PreviewStart: 0,
+				Before:       nil, After: nil,
 				Token:        "b",
 				Path:         "/b",
 				DisplayPath:  "b",

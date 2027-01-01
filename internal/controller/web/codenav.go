@@ -109,7 +109,8 @@ func navigationResponse(result CodeNavigationResult) webapi.WebCodeNavigationRes
 		status = webapi.WebCodeNavigationResponseStatusUnavailable
 	}
 	locations := make([]webapi.WebCodeNavigationLocation, 0, len(result.Locations))
-	for _, loc := range result.Locations {
+	for i := range result.Locations {
+		loc := &result.Locations[i]
 		locations = append(
 			locations,
 			webapi.WebCodeNavigationLocation{
@@ -122,6 +123,8 @@ func navigationResponse(result CodeNavigationResult) webapi.WebCodeNavigationRes
 				EndCharacter: int64(loc.EndCharacter),
 				SameFile:     loc.SameFile,
 				ReadOnly:     loc.ReadOnly,
+				Before:       mo.TupleToOption(loc.Before, len(loc.Before) > 0).ToPointer(),
+				After:        mo.TupleToOption(loc.After, len(loc.After) > 0).ToPointer(),
 				Preview:      loc.Preview.ToPointer(),
 				PreviewStart: mo.TupleToOption(int64(loc.PreviewStart), loc.Preview.IsSome()).ToPointer(),
 			},

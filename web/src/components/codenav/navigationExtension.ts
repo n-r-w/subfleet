@@ -1,7 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
-import type { CodePosition } from './types';
+import type { CodePosition, TouchReferences } from './types';
 
 /** File suffixes admitted by the navigation engine. */
 export const supportedPath = /\.(?:go|py|rs|[mc]?[jt]s|[jt]sx)$/;
@@ -69,6 +69,68 @@ export function symbolAt(
 
 /** Update only the transient underline, outside document history. */
 const underline = StateEffect.define<CodePosition | undefined>();
+/** A tapped identifier belongs to one source revision, independently of native text selection. */
+export function touchReferenceExtension(
+  publish: (action: TouchReferences) => void,
+  search: (view: EditorView, hit: SymbolHit) => void,
+) {
+  const tap = StateEffect.define<SymbolHit | undefined>();
+  const target = StateField.define<SymbolHit | undefined>({
+    create: () => undefined,
+    update(previous, tr) {
+      for (const effect of tr.effects) if (effect.is(tap)) return effect.value;
+      return tr.docChanged || tr.selection ? undefined : previous;
+    },
+  });
+  let touch = false;
+  return [
+    target,
+    EditorView.decorations.compute([target], (state) => {
+      const range = state.field(target)?.range;
+      if (!range) return Decoration.none;
+      const start = state.doc.line(range.line + 1).from;
+      return Decoration.set(
+        Decoration.mark({ class: 'sf-symbol-touch' }).range(
+          start + range.character,
+          start + range.end_character,
+        ),
+      );
+    }),
+    EditorView.domEventObservers({
+      pointerdown(event) {
+        touch = event.pointerType === 'touch';
+      },
+      click(event, view) {
+        if (!touch) return;
+        touch = false;
+        // Keep native range selection intact. A read-only view may not move its own caret.
+        if (!view.state.selection.main.empty) return;
+        const point = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
+        const hit = point
+          ? symbolAt(view, event, point.pos - (point.assoc < 0 ? 1 : 0))
+          : undefined;
+        view.dispatch({
+          selection: hit && point ? { anchor: point.pos } : undefined,
+          effects: tap.of(hit),
+        });
+      },
+    }),
+    EditorView.updateListener.of((update) => {
+      const { view } = update;
+      const hit = update.state.field(target);
+      if (hit !== update.startState.field(target, false))
+        publish(hit ? { open: () => search(view, hit) } : {});
+    }),
+    EditorView.theme({
+      '.sf-symbol-touch': {
+        color: 'var(--sf-link)',
+        outline: '1px solid var(--sf-link)',
+        borderRadius: '2px',
+      },
+    }),
+  ];
+}
+
 /** Pointer feedback uses a CM mark so it follows wrapped text. */
 const hover = StateField.define({
   create: () => Decoration.none,

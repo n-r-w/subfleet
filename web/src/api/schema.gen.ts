@@ -3083,6 +3083,10 @@ export interface components {
              * @description UTF-16 column of the first preview character.
              */
             preview_start?: number;
+            /** @description Up to two preceding source lines in document order. */
+            before?: string[];
+            /** @description Up to two following source lines in document order. */
+            after?: string[];
         };
         /** @description Select a grant or checkout file and exactly one clean hash or logical draft. */
         WebCodeNavigationRequest: {

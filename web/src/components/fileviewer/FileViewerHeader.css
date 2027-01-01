@@ -1,3 +1,10 @@
+.sf-touch-references {
+  --sf-icon-btn-size: 44px;
+}
+.sf-viewer-header .sf-touch-references.ant-btn:not(:disabled) {
+  color: var(--sf-link);
+  font-size: 16px;
+}
 .sf-viewer-header .sf-view-header-row {
   column-gap: 8px;
 }

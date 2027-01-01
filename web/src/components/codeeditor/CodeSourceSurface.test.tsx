@@ -200,84 +200,103 @@ describe('CodeSourceSurface', () => {
   });
 
   // References preserve selection and support keyboard choice after filtering grouped previews.
-  it('opens references from the selection menu against the current draft', async () => {
-    // Arrange
-    const handleRef = createRef<CodeSourceHandle>();
-    const onJump = vi.fn();
-    const content = 'foo()';
-    const draft = Text.of([content]);
-    const indented = '\t\treturn  foo()  ';
-    const locations = ['one', 'two', 'three'].map((token, line) => ({
-      token,
-      line,
-      path: `/${token}`,
-      display_path: token,
-      character: 12,
-      end_character: 15,
-      end_line: line,
-      same_file: false,
-      read_only: false,
-      preview: line === 1 ? indented : 'x foo()',
-      preview_start: line === 1 ? 2 : 10,
-    }));
-    const request = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(Response.json({ status: 'ok', locations, truncated: true }));
-    render(
-      <AntApp>
-        <CodeSourceSurface
-          handleRef={handleRef}
-          editable
-          doc={draft}
-          externalSyncVersion={0}
-          navigation={{
-            path: 'file.ts',
-            source: { token: 'src' },
-            revision: { content: draft },
-            onJump,
-          }}
-        />
-      </AntApp>,
-    );
-    const view = handleRef.current?.getView();
-    if (!view) throw Error();
-    act(() => view.dispatch({ selection: { anchor: 0, head: 5 } }));
-    vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
-    // Act
-    fireEvent.contextMenu(view.contentDOM.firstElementChild as HTMLElement);
-    fireEvent.click(await screen.findByText('Find References'));
-    const filter = await screen.findByRole('combobox');
-    fireEvent.change(filter, { target: { value: 't' } });
-    // Assert
-    expect(view.state.selection.main.to).toBe(5);
-    expect(request.mock.calls[0]?.[0]).toBe('/api/v1/web/code/references');
-    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
-      token: 'src',
-      content,
-      line: 0,
-      character: 0,
-    });
-    expect(screen.getAllByRole('option')).toHaveLength(2);
-    expect(screen.getAllByText('foo', { selector: 'mark' })).toHaveLength(2);
-    expect(screen.getByTitle(indented, { normalizer: (value) => value }).textContent).toBe(
-      'return  foo()',
-    );
-    // Act
-    fireEvent.keyDown(filter, { key: 'ArrowDown' });
-    // Arrange a resize after keyboard navigation to a later result.
-    const active = screen.getByRole('option', { selected: true });
-    const reveal = vi.fn();
-    active.scrollIntoView = reveal;
-    // Act
-    fireEvent.resize(window);
-    // Assert
-    expect(reveal).toHaveBeenCalledWith({ block: 'nearest' });
-    // Act
-    fireEvent.keyDown(filter, { key: 'Enter' });
-    // Assert
-    expect(onJump.mock.calls[0]?.[0]).toEqual(locations[2]);
-    request.mockRestore();
-  });
+  it.each(['Enter', 'Open', 'double click'])(
+    'opens a selected draft reference with %s',
+    async (action) => {
+      // Arrange
+      const handleRef = createRef<CodeSourceHandle>();
+      const onJump = vi.fn();
+      const content = 'foo()';
+      const draft = Text.of([content]);
+      const indented = '\t\treturn  foo()  ';
+      const locations = ['one', 'two', 'three'].map((token, line) => ({
+        token,
+        line,
+        path: `/${token}`,
+        display_path: token,
+        character: 12,
+        end_character: 15,
+        end_line: line,
+        same_file: false,
+        read_only: false,
+        preview: line === 1 ? indented : 'x foo()',
+        preview_start: line === 1 ? 2 : 10,
+        after: [`after ${token}`],
+      }));
+      const request = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ status: 'ok', locations, truncated: true }));
+      render(
+        <AntApp>
+          <CodeSourceSurface
+            handleRef={handleRef}
+            editable
+            doc={draft}
+            externalSyncVersion={0}
+            navigation={{
+              path: 'file.ts',
+              source: { token: 'src' },
+              revision: { content: draft },
+              onJump,
+            }}
+          />
+        </AntApp>,
+      );
+      const view = handleRef.current?.getView();
+      if (!view) throw Error();
+      act(() => view.dispatch({ selection: { anchor: 0, head: 5 } }));
+      vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
+      // Act
+      fireEvent.contextMenu(view.contentDOM.firstElementChild as HTMLElement);
+      fireEvent.click(await screen.findByText('Find References'));
+      const filter = await screen.findByRole('combobox');
+      // Assert initial context and pointer selection without jumping.
+      expect(screen.getByText('after one')).toBeVisible();
+      // Act
+      fireEvent.click(screen.getByRole('button', { name: 'one' }));
+      expect(screen.queryByRole('option', { name: 'one:1:13' })).toBeNull();
+      fireEvent.click(screen.getByRole('option', { name: 'three:3:13' }));
+      // Assert
+      expect(onJump).not.toHaveBeenCalled();
+      expect(screen.getByText('after three')).toBeVisible();
+      // Act
+      fireEvent.change(filter, { target: { value: 't' } });
+      // Assert
+      expect(view.state.selection.main.to).toBe(5);
+      expect(request.mock.calls[0]?.[0]).toBe('/api/v1/web/code/references');
+      expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+        token: 'src',
+        content,
+        line: 0,
+        character: 0,
+      });
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+      expect(screen.getAllByText('foo', { selector: 'mark' })).toHaveLength(3);
+      expect(screen.getByText('after two')).toBeVisible();
+      expect(screen.getByTitle(indented, { normalizer: (value) => value }).textContent).toBe(
+        'return  foo()',
+      );
+      // Act
+      fireEvent.keyDown(filter, { key: 'ArrowDown' });
+      // Arrange a resize after keyboard navigation to a later result.
+      const active = screen.getByRole('option', { selected: true });
+      const reveal = vi.fn();
+      active.scrollIntoView = reveal;
+      // Act
+      fireEvent.resize(window);
+      // Assert
+      expect(reveal).toHaveBeenCalledWith({ block: 'nearest' });
+      // Act
+      if (action === 'Enter') fireEvent.keyDown(filter, { key: 'Enter' });
+      else if (action === 'Open')
+        fireEvent.click(screen.getByRole('button', { name: 'Open in file' }));
+      else fireEvent.doubleClick(active);
+      // Assert
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(onJump.mock.calls[0]?.[0]).toEqual(locations[2]);
+      request.mockRestore();
+    },
+  );
   // Renders virtualized CM6 lines, forwards edits as immutable Text, and handles Cmd/Ctrl+S.
   it('edits lines in place and triggers onSave on Cmd/Ctrl+S', () => {
     // Arrange an editable CodeSourceSurface with an imperative handle.

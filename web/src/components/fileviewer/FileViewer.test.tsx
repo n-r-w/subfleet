@@ -52,6 +52,51 @@ function expectPendingButton(button: HTMLElement) {
   expect(within(button).getByRole('img', { name: 'loading' })).toBeInTheDocument();
 }
 
+// Touch selection arms the viewer action without replacing the editor selection.
+it('searches only the last tapped identifier and clears it on punctuation', async () => {
+  // Arrange a coarse pointer and two identifiers in the same expression.
+  const media = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === '(any-pointer: coarse)'
+      ? Object.defineProperty(media(query), 'matches', { value: true })
+      : media(query),
+  );
+  const request = fileRequests(
+    () => Response.json({ status: 'available' }),
+    () => Response.json(attribution),
+    () => Response.json({ ...file, text: 'client.event()' }),
+  );
+  openViewer();
+  const editor = await screen.findByRole('textbox');
+  const view = EditorView.findFromDOM(editor);
+  if (!view) throw Error();
+  const hit = vi.spyOn(view, 'posAndSideAtCoords');
+  vi.spyOn(view, 'coordsForChar').mockReturnValue(null);
+  const button = screen.getByRole('button', { name: 'Find References' });
+  function tap(pos: number) {
+    hit.mockReturnValue({ pos, assoc: 1 });
+    const line = editor.firstElementChild;
+    if (!line) throw Error();
+    fireEvent.pointerDown(line, { pointerType: 'touch' });
+    fireEvent.click(line);
+  }
+  // Act and assert: tapping punctuation clears a previous target.
+  expect(button).toBeDisabled();
+  tap(1);
+  expect(button).toBeEnabled();
+  tap(6);
+  expect(button).toBeDisabled();
+  // Act on another identifier without selecting the entire word.
+  tap(9);
+  expect(view.state.selection.main.empty).toBe(true);
+  expect(view.state.selection.main.head).toBe(9);
+  request.mockResolvedValueOnce(Response.json({ status: 'ok', locations: [], truncated: false }));
+  fireEvent.click(button);
+  // Assert the navigation request uses the identifier start rather than the caret.
+  const lookup = request.mock.calls.find(([url]) => url.endsWith('/code/references'));
+  expect(JSON.parse(String(lookup?.[1]?.body))).toMatchObject({ line: 0, character: 7 });
+  expect(await screen.findByRole('dialog', { name: 'References' })).toBeVisible();
+});
 /** Source is delivered immediately and a settled availability probe cannot duplicate early activation. */
 it.each(['available', 'transient failure'])(
   'waits for pending availability to settle as %s',

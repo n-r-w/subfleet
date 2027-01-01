@@ -2,7 +2,7 @@ import { history } from '@codemirror/commands';
 import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { selectSymbol } from '../codenav/navigationExtension';
+import { selectSymbol, touchReferenceExtension } from '../codenav/navigationExtension';
 import type { CodeNavigation, CodePosition } from '../codenav/types';
 import { useCodeNavigation } from '../codenav/useCodeNavigation';
 import {
@@ -136,6 +136,7 @@ export function CodeSourceSurface({
     wrap: new Compartment(),
     language: new Compartment(),
     extra: new Compartment(),
+    touch: new Compartment(),
   });
 
   const { extension, findReferences, popover } = useCodeNavigation(navigation, navigationReveal);
@@ -165,6 +166,7 @@ export function CodeSourceSurface({
       extensions: [
         history(),
         extension,
+        compartmentsRef.current.touch.of([]),
         ...createBaseEditorExtensions({
           handleSaveShortcut: true,
           onSaveRef,
@@ -203,6 +205,32 @@ export function CodeSourceSurface({
     };
   }, [extension]);
 
+  const search = useRef(findReferences);
+  search.current = findReferences;
+  const publish = findReferences && navigation?.onTouchReferences;
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !publish) return;
+    const media = window.matchMedia('(any-pointer: coarse)');
+    const slot = compartmentsRef.current.touch;
+    const sync = () => {
+      view.dispatch({
+        effects: slot.reconfigure(
+          media.matches
+            ? touchReferenceExtension(publish, (editor, hit) => search.current?.(editor, hit))
+            : [],
+        ),
+      });
+      publish(media.matches ? {} : undefined);
+    };
+    sync();
+    media.addEventListener('change', sync);
+    return () => {
+      media.removeEventListener('change', sync);
+      publish();
+      if (viewRef.current === view) view.dispatch({ effects: slot.reconfigure([]) });
+    };
+  }, [publish]);
   // Reconfigure editability in place without remounting.
   useEffect(() => {
     const view = viewRef.current;

@@ -185,6 +185,7 @@ func TestReferenceNavigation(t *testing.T) {
 	require.Len(t, result.Locations, 2)
 	first := result.Locations[0]
 	require.True(t, first.SameFile)
+	require.Equal(t, []string{"a"}, first.Before)
 	require.Positive(t, first.PreviewStart)
 	require.Equal(t, strings.Repeat("😀", (600-first.PreviewStart)/2)+"hit()", first.Preview.MustGet())
 	require.Equal(
@@ -201,6 +202,8 @@ func TestReferenceNavigation(t *testing.T) {
 			ReadOnly:     true,
 			EndCharacter: 3,
 			Preview:      mo.Some("hit()"),
+			Before:       nil,
+			After:        []string{"other"},
 		},
 		result.Locations[1],
 	)

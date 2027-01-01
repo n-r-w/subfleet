@@ -1,4 +1,5 @@
 import {
+  BranchesOutlined,
   CompressOutlined,
   CopyOutlined,
   DownloadOutlined,
@@ -22,6 +23,7 @@ import {
   DirtyIndicatorDot,
 } from '../codeeditor/DirtyActions';
 import type { LineRange } from '../codeeditor/textFormat';
+import type { TouchReferences } from '../codenav/types';
 import { OpenInEditorButton } from '../editor/OpenInEditorButton';
 import { useHeaderEditorMenu } from '../editor/OpenInEditorMenuItem';
 import { FilePathTitle } from '../files/FilePathTitle';
@@ -60,6 +62,9 @@ const openLabel = 'Open in new tab';
 const openRenderedLabel = 'Open rendered page in new tab';
 const previewLabel = 'Preview';
 const rawLabel = 'Raw';
+const referencesLabel = 'Find References';
+/** Reserve the full touch target in the overflow calculation. */
+const referenceWidth = 44;
 const findFileLabel = 'Find in file';
 const fileTitle = 'File viewer';
 /** Explains the locked source indicator. */
@@ -86,6 +91,8 @@ export type ViewerPresentation = 'standalone' | 'embedded';
 
 // File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {
+  /** Touch-only reference search supplied by the active editor. */
+  touchReferences?: TouchReferences;
   // Successfully inspected file metadata and source.
   file?: WebFileResponse;
   /** Whether external actions would target a missing file. */
@@ -207,6 +214,7 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
 
 // Renders file actions, the reference menu, and navigation.
 export function FileViewerHeader({
+  touchReferences,
   file,
   stale,
   blameButton,
@@ -334,6 +342,7 @@ export function FileViewerHeader({
     saveReserveWidth +
     (showDirtyDivider ? DIRTY_ACTION_WIDTHS.divider : 0) +
     (file && findButton !== 'hidden' ? ICON_ACTION_WIDTH : 0) +
+    (touchReferences ? referenceWidth : 0) +
     (hasModeToggle ? FILE_HEADER_MODE_TOGGLE_WIDTH : 0) +
     (onClose || changesToggle ? FILE_HEADER_CLOSE_WIDTH : 0);
   const hideSizeBadge =
@@ -510,6 +519,15 @@ export function FileViewerHeader({
                   pressed={findOpen}
                   disabledReason={findButton === 'disabled' ? findDisabledReason : undefined}
                   onClick={onFindClick}
+                />
+              )}
+              {touchReferences && (
+                <IconButton
+                  label={referencesLabel}
+                  className="sf-touch-references"
+                  icon={<BranchesOutlined />}
+                  disabled={!touchReferences.open}
+                  onClick={touchReferences.open}
                 />
               )}
               {!stale && !overflowKeys.has('editor') && (

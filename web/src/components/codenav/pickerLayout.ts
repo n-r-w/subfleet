@@ -6,6 +6,7 @@ export function pickerLayout(
   height: number,
   viewportWidth: number,
   viewportHeight: number,
+  withContext = false,
 ) {
   const margin = 8;
   const gap = 6;
@@ -19,6 +20,17 @@ export function pickerLayout(
   const availableAbove = anchor - margin - gap;
   const cap = viewportHeight * 0.6;
   const above = below < Math.min(height, cap) && availableAbove > below;
+  // Keep the filter, at least one group and the preview usable in landscape.
+  if (withContext && Math.min(cap, Math.max(below, availableAbove)) < 360) {
+    const maxHeight = Math.min(420, viewportHeight - 2 * margin);
+    return {
+      width: fittedWidth,
+      left,
+      top: (viewportHeight - maxHeight) / 2,
+      maxHeight,
+      above: false,
+    };
+  }
   return {
     width: fittedWidth,
     left,

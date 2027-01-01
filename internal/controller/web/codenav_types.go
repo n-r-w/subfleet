@@ -44,5 +44,7 @@ type CodeNavigationLocation struct {
 	SameFile     bool              // Reveal in place in the active buffer.
 	ReadOnly     bool              // The grant does not permit saving.
 	Preview      mo.Option[string] // Bounded reference line.
+	Before       []string          // Source lines preceding a reference.
+	After        []string          // Source lines following a reference.
 	PreviewStart int               // UTF-16 column of the preview's first character.
 }

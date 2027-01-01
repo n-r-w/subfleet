@@ -16,6 +16,7 @@ import (
 const (
 	maxLocations  = 500
 	previewRadius = 80
+	contextLines  = 2
 )
 
 // NavigateCode verifies the clean revision or overlays the editor's logical draft.
@@ -118,9 +119,13 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 				EndCharacter: hit.EndCharacter,
 				Preview:      mo.None[string](),
 				PreviewStart: 0,
+				Before:       nil,
+				After:        nil,
 			}
 			if hit.Line < len(lines) {
 				loc.Preview, loc.PreviewStart = referencePreview(lines[hit.Line], hit.Character)
+				loc.Before = referenceContext(lines[max(0, hit.Line-contextLines):hit.Line])
+				loc.After = referenceContext(lines[hit.Line+1 : min(len(lines), hit.Line+1+contextLines)])
 			}
 			out.Locations = append(out.Locations, loc)
 		}
@@ -129,6 +134,23 @@ func projectLocations(ctx context.Context, files Workspace, q Query, result Resu
 		return web.CodeNavigationResult{}, err
 	}
 	return out, nil
+}
+
+// referenceContext bounds adjacent lines even for generated or minified files.
+func referenceContext(lines []string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(lines))
+	for _, line := range lines {
+		preview, _ := referencePreview(line, previewRadius)
+		text := preview.OrEmpty()
+		if len(text) < len(line) {
+			text += "…"
+		}
+		result = append(result, text)
+	}
+	return result
 }
 
 // referencePreview keeps rune boundaries intact while measuring editor columns in UTF-16.

@@ -11,6 +11,13 @@ it('keeps content width and opens below when possible', () => {
   });
   expect(pickerLayout(0, 0, 200, 100, 1000, 800).width).toBe(480);
 });
+// A short landscape viewport needs both selectable rows and visible source context.
+it('lets the reference picker cover its anchor when neither side fits', () => {
+  const layout = pickerLayout(50, 215, 900, 700, 720, 430, true);
+  expect(layout.maxHeight).toBeGreaterThanOrEqual(340);
+  expect(layout.top).toBeGreaterThanOrEqual(8);
+  expect(layout.top + layout.maxHeight).toBeLessThanOrEqual(422);
+});
 // Long lists use the larger side without reaching the viewport edges.
 it('bounds large results by the available space', () => {
   expect(pickerLayout(20, 740, 1200, 900, 1440, 800)).toMatchObject({
