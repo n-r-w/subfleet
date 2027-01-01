@@ -320,7 +320,8 @@ if [ "$1" = models ] || [ "$1" = usage ]; then exit 1; fi
 	case scenario == "startup-cancel":
 		profile += ", startup_retry_initial_delay_seconds: 30"
 	case scenario == "startup-retry-timeout":
-		profile += ", startup_retry_initial_delay_seconds: 0.01, startup_retry_timeout_seconds: 0.25"
+		// Leave headroom for two -race subprocess launches before attempt 2 stalls inside session/new.
+		profile += ", startup_retry_initial_delay_seconds: 0.01, startup_retry_timeout_seconds: 3"
 	case strings.HasPrefix(scenario, "startup-"):
 		profile += ", startup_retry_initial_delay_seconds: 0.01"
 	}
