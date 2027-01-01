@@ -21,6 +21,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		}
 		key = grantKey{
 			origin:       owner.origin(),
+			sessionID:    "",
 			scope:        grantScopeProject,
 			path:         resolved.Path,
 			root:         resolved.Root,
@@ -34,6 +35,7 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		}
 		key = grantKey{
 			origin:       owner.origin(),
+			sessionID:    "",
 			scope:        grantScopeHost,
 			path:         path,
 			root:         "",

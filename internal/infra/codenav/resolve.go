@@ -1,0 +1,191 @@
+package codenav
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+
+	nav "github.com/n-r-w/subfleet/internal/usecase/codenav"
+)
+
+// symbol identifies a declaration in one admitted snapshot.
+type symbol struct {
+	doc  *document   // Containing module.
+	decl declaration // Binding within the module.
+}
+
+// location is the identity shared by both navigation operations.
+func (s symbol) location() nav.Location { return s.doc.words[s.decl.word].loc }
+
+// index groups module-level symbols by public name for cross-file lookup.
+type index struct {
+	byName    map[string][]symbol // Visible top-level names, in document order.
+	remaining int                 // Comparisons left for ambiguous or heavily shadowed bindings.
+}
+
+// maxComparisons bounds the product of reference count and candidates per lookup.
+const maxComparisons = 4_000_000
+
+// newIndex collects each module declaration once, independent of the number of uses.
+func newIndex(docs []*document) *index {
+	idx := &index{
+		byName:    make(map[string][]symbol),
+		remaining: maxComparisons,
+	}
+	for _, doc := range docs {
+		for local, defs := range doc.defs {
+			for _, d := range defs {
+				if d.scope.IsSome() {
+					continue
+				}
+				name := d.exported
+				if name == "" {
+					name = local
+				}
+				idx.byName[name] = append(idx.byName[name], symbol{
+					doc:  doc,
+					decl: d,
+				})
+			}
+		}
+	}
+	return idx
+}
+
+// resolve matches uses by declaration identity rather than identifier spelling alone.
+func (idx *index) resolve(ctx context.Context, docs []*document, selected *occurrence, references bool) []nav.Location {
+	targets := idx.lookup(docs[0], *selected)
+	if len(targets) == 0 {
+		return nil
+	}
+	wanted := make(map[nav.Location]bool)
+	names := make(map[string]bool)
+	var out []nav.Location
+	for _, target := range targets {
+		loc := target.location()
+		wanted[loc] = true
+		names[target.doc.words[target.decl.word].name] = true
+		if target.decl.exported != "" {
+			names[target.decl.exported] = true
+		}
+		if !references {
+			out = append(out, loc)
+		}
+	}
+	if !references {
+		return out
+	}
+	for _, doc := range docs {
+		for _, w := range doc.words {
+			if wanted[w.loc] || (!names[w.name] && !names[doc.imports[w.name].member]) {
+				continue
+			}
+			if ctx.Err() != nil || idx.remaining < 0 {
+				return out
+			}
+			if idx.references(doc, w, wanted) {
+				out = append(out, w.loc)
+			}
+		}
+	}
+	return out
+}
+
+// references tests a single occurrence once even when several alternatives match.
+func (idx *index) references(doc *document, w occurrence, wanted map[nav.Location]bool) bool {
+	for _, candidate := range idx.lookup(doc, w) {
+		if wanted[candidate.location()] {
+			return true
+		}
+	}
+	return false
+}
+
+// lookup prioritizes local bindings, then imported names or same-package symbols.
+func (idx *index) lookup(doc *document, w occurrence) []symbol {
+	// The qualifier may be inspected both for shadowing and for a receiver type.
+	const qualifierLookups = 2
+	idx.remaining -= len(doc.defs[w.name]) + qualifierLookups*len(doc.defs[w.qualifier])
+	if idx.remaining < 0 {
+		return nil
+	}
+	if w.qualifier == "" {
+		if d, ok := doc.local(w.name, w.offset); ok {
+			return []symbol{{doc: doc, decl: d}}
+		}
+		if b, ok := doc.imports[w.name]; ok {
+			return idx.imported(doc, b, b.member)
+		}
+	} else if b, ok := doc.imports[w.qualifier]; ok {
+		if _, shadow := doc.local(w.qualifier, w.offset); !shadow {
+			return idx.imported(doc, b, w.name)
+		}
+	}
+	return idx.member(doc, w)
+}
+
+// member follows annotations through aliases before attempting a dynamic receiver.
+func (idx *index) member(doc *document, w occurrence) []symbol {
+	hint := w.qualifier
+	known := false
+	if d, ok := doc.local(w.qualifier, w.offset); ok && d.hint != "" {
+		hint = d.hint
+		known = true
+		if b, found := doc.imports[hint]; found && b.member != "" {
+			return idx.methods(doc, w.name, b.member, b, true)
+		}
+	}
+	if prefix, typ, ok := strings.Cut(hint, "."); ok {
+		if b, found := doc.imports[prefix]; found {
+			return idx.methods(doc, w.name, typ, b, true)
+		}
+	}
+	return idx.methods(doc, w.name, hint, binding{}, known)
+}
+
+// imported returns all matching module exports, preserving source order.
+func (idx *index) imported(doc *document, b binding, name string) []symbol {
+	var found []symbol
+	for _, candidate := range idx.candidates(name) {
+		if candidate.decl.owner == "" && candidate.decl.exported == name && b.matches(doc, candidate.doc) {
+			found = append(found, candidate)
+		}
+	}
+	return found
+}
+
+// methods narrows member candidates to a known receiver or retains ambiguous alternatives.
+func (idx *index) methods(doc *document, name, hint string, b binding, known bool) []symbol {
+	var matches, alternatives []symbol
+	for _, candidate := range idx.candidates(name) {
+		target := candidate.doc
+		if b.module != "" {
+			if !b.matches(doc, target) {
+				continue
+			}
+		} else if target != doc && (doc.lang != golang || doc.pkg != target.pkg ||
+			filepath.Dir(doc.path) != filepath.Dir(target.path)) {
+			continue
+		}
+		owner := candidate.decl.owner
+		if owner == hint {
+			matches = append(matches, candidate)
+		} else if hint != "" && owner != "" {
+			alternatives = append(alternatives, candidate)
+		}
+	}
+	if known || len(matches) > 0 {
+		return matches
+	}
+	return alternatives
+}
+
+// candidates charges a whole candidate set so a partial lookup never picks an arbitrary winner.
+func (idx *index) candidates(name string) []symbol {
+	candidates := idx.byName[name]
+	idx.remaining -= len(candidates)
+	if idx.remaining < 0 {
+		return nil
+	}
+	return candidates
+}

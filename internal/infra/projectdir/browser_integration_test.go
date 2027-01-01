@@ -44,6 +44,13 @@ func TestBrowserProjectAndHost(t *testing.T) {
 	require.ErrorIs(t, aliasErr, filebrowser.ErrNotRegular)
 	require.ErrorIs(t, protectedErr, filebrowser.ErrProtected)
 
+	// Act on navigation discovery under the same project policy.
+	paths, truncated, err := browser.NavigationPaths(t.Context(), root)
+	// Assert only admitted regular files can reach the engine.
+	require.NoError(t, err)
+	require.False(t, truncated)
+	require.Equal(t, []string{filepath.Join(root, "docs/readme.md")}, paths)
+
 	// Act on a host completion under the same root.
 	listing, err := browser.ListHostEntries(t.Context(), "~", false, true, mo.Some("ali"))
 	// Assert host completion follows the allowed link and preserves its display name.

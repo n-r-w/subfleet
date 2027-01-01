@@ -477,6 +477,24 @@ func (e WebChangePreview) Valid() bool {
 	}
 }
 
+// Defines values for WebCodeNavigationResponseStatus.
+const (
+	WebCodeNavigationResponseStatusOk          WebCodeNavigationResponseStatus = "ok"
+	WebCodeNavigationResponseStatusUnavailable WebCodeNavigationResponseStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the WebCodeNavigationResponseStatus enum.
+func (e WebCodeNavigationResponseStatus) Valid() bool {
+	switch e {
+	case WebCodeNavigationResponseStatusOk:
+		return true
+	case WebCodeNavigationResponseStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebCommittedFilePreview.
 const (
 	WebCommittedFilePreviewBinary       WebCommittedFilePreview = "binary"
@@ -3036,6 +3054,51 @@ type WebChildSettlement struct {
 	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
+// WebCodeNavigationLocation Admitted target with a half-open UTF-16 range.
+type WebCodeNavigationLocation struct {
+	Character    int64   `json:"character"`
+	DisplayPath  string  `json:"display_path"`
+	EndCharacter int64   `json:"end_character"`
+	EndLine      int64   `json:"end_line"`
+	Line         int64   `json:"line"`
+	Path         string  `json:"path"`
+	Preview      *string `json:"preview,omitempty"`
+
+	// PreviewStart UTF-16 column of the first preview character.
+	PreviewStart *int64 `json:"preview_start,omitempty"`
+	ReadOnly     bool   `json:"read_only"`
+	SameFile     bool   `json:"same_file"`
+	Token        string `json:"token"`
+}
+
+// WebCodeNavigationRequest Select a grant or checkout file and exactly one clean hash or logical draft.
+type WebCodeNavigationRequest struct {
+	// Character Zero-based UTF-16 column.
+	Character    *int    `json:"character"`
+	Content      *string `json:"content,omitempty"`
+	ExpectedHash *string `json:"expected_hash,omitempty"`
+
+	// Line Zero-based logical line.
+	Line       *int    `json:"line"`
+	Path       *string `json:"path,omitempty"`
+	ProjectKey *string `json:"project_key,omitempty"`
+	Root       *string `json:"root,omitempty"`
+	SessionId  *string `json:"session_id,omitempty"`
+	TaskId     *string `json:"task_id,omitempty"`
+	Token      *string `json:"token,omitempty"`
+	WorktreeId *string `json:"worktree_id,omitempty"`
+}
+
+// WebCodeNavigationResponse Empty matches and unavailable analysis are distinct outcomes.
+type WebCodeNavigationResponse struct {
+	Locations []WebCodeNavigationLocation     `json:"locations"`
+	Status    WebCodeNavigationResponseStatus `json:"status"`
+	Truncated *bool                           `json:"truncated,omitempty"`
+}
+
+// WebCodeNavigationResponseStatus defines model for WebCodeNavigationResponse.Status.
+type WebCodeNavigationResponseStatus string
+
 // WebCommandError defines model for WebCommandError.
 type WebCommandError struct {
 	Current  *WebChat `json:"current,omitempty"`
@@ -3496,7 +3559,10 @@ type WebFileResponse struct {
 
 	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
 	PreviewLimitBytes *int64 `json:"preview_limit_bytes,omitempty"`
-	Size              int64  `json:"size"`
+
+	// ReadOnly The grant allows inspection only.
+	ReadOnly *bool `json:"read_only,omitempty"`
+	Size     int64 `json:"size"`
 
 	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
@@ -5843,6 +5909,46 @@ type GetBoardParams struct {
 	LaneOffset *int `form:"lane_offset,omitempty" json:"lane_offset,omitempty"`
 }
 
+// FindWebCodeDefinition403JSONResponseBody defines the 403 response body for FindWebCodeDefinition for application/json ContentType.
+type FindWebCodeDefinition403JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeDefinition404JSONResponseBody defines the 404 response body for FindWebCodeDefinition for application/json ContentType.
+type FindWebCodeDefinition404JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeDefinition409JSONResponseBody defines the 409 response body for FindWebCodeDefinition for application/json ContentType.
+type FindWebCodeDefinition409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeDefinition422JSONResponseBody defines the 422 response body for FindWebCodeDefinition for application/json ContentType.
+type FindWebCodeDefinition422JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeReferences403JSONResponseBody defines the 403 response body for FindWebCodeReferences for application/json ContentType.
+type FindWebCodeReferences403JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeReferences404JSONResponseBody defines the 404 response body for FindWebCodeReferences for application/json ContentType.
+type FindWebCodeReferences404JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeReferences409JSONResponseBody defines the 409 response body for FindWebCodeReferences for application/json ContentType.
+type FindWebCodeReferences409JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// FindWebCodeReferences422JSONResponseBody defines the 422 response body for FindWebCodeReferences for application/json ContentType.
+type FindWebCodeReferences422JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
@@ -6294,6 +6400,12 @@ type ResolveWorkspace409JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// FindWebCodeDefinitionJSONRequestBody defines body for FindWebCodeDefinition for application/json ContentType.
+type FindWebCodeDefinitionJSONRequestBody = WebCodeNavigationRequest
+
+// FindWebCodeReferencesJSONRequestBody defines body for FindWebCodeReferences for application/json ContentType.
+type FindWebCodeReferencesJSONRequestBody = WebCodeNavigationRequest
+
 // OpenWebFileJSONRequestBody defines body for OpenWebFile for application/json ContentType.
 type OpenWebFileJSONRequestBody = WebOpenFileRequest
 
@@ -6512,6 +6624,554 @@ type ResolveWorkspaceJSONRequestBody = WebWorkspace
 
 // CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
 type CreateWorktreeJSONRequestBody = WebCreateWorktree
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeDefinition403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebReviewError
+func (t FindWebCodeDefinition403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeDefinition403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeDefinition403JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeDefinition403JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition404JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeDefinition404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition404JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition404JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition404JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition404JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeDefinition404JSONResponseBody as a WebReviewError
+func (t FindWebCodeDefinition404JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition404JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeDefinition404JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition404JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeDefinition404JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeDefinition404JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeDefinition404JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileConflictError returns the union data inside the FindWebCodeDefinition409JSONResponseBody as a WebFileConflictError
+func (t FindWebCodeDefinition409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
+	var body WebFileConflictError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileConflictError overwrites any union data inside the FindWebCodeDefinition409JSONResponseBody as the provided WebFileConflictError
+func (t *FindWebCodeDefinition409JSONResponseBody) FromWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileConflictError performs a merge with any union data inside the FindWebCodeDefinition409JSONResponseBody, using the provided WebFileConflictError
+func (t *FindWebCodeDefinition409JSONResponseBody) MergeWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition409JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeDefinition409JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition409JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition409JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition409JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition409JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeDefinition409JSONResponseBody as a WebReviewError
+func (t FindWebCodeDefinition409JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition409JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeDefinition409JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition409JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeDefinition409JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeDefinition409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeDefinition409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition422JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeDefinition422JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition422JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition422JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition422JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeDefinition422JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeDefinition422JSONResponseBody as a WebReviewError
+func (t FindWebCodeDefinition422JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition422JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeDefinition422JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition422JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeDefinition422JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeDefinition422JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeDefinition422JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeReferences403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeReferences403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeReferences403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebReviewError
+func (t FindWebCodeReferences403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeReferences403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeReferences403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeReferences403JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeReferences403JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences404JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeReferences404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences404JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeReferences404JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences404JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeReferences404JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeReferences404JSONResponseBody as a WebReviewError
+func (t FindWebCodeReferences404JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeReferences404JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeReferences404JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences404JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeReferences404JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeReferences404JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeReferences404JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileConflictError returns the union data inside the FindWebCodeReferences409JSONResponseBody as a WebFileConflictError
+func (t FindWebCodeReferences409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
+	var body WebFileConflictError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileConflictError overwrites any union data inside the FindWebCodeReferences409JSONResponseBody as the provided WebFileConflictError
+func (t *FindWebCodeReferences409JSONResponseBody) FromWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileConflictError performs a merge with any union data inside the FindWebCodeReferences409JSONResponseBody, using the provided WebFileConflictError
+func (t *FindWebCodeReferences409JSONResponseBody) MergeWebFileConflictError(v WebFileConflictError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences409JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeReferences409JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences409JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeReferences409JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences409JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeReferences409JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeReferences409JSONResponseBody as a WebReviewError
+func (t FindWebCodeReferences409JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeReferences409JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeReferences409JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences409JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeReferences409JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeReferences409JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeReferences409JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences422JSONResponseBody as a WebFileErrorDetail
+func (t FindWebCodeReferences422JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
+	var body WebFileErrorDetail
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences422JSONResponseBody as the provided WebFileErrorDetail
+func (t *FindWebCodeReferences422JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences422JSONResponseBody, using the provided WebFileErrorDetail
+func (t *FindWebCodeReferences422JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWebReviewError returns the union data inside the FindWebCodeReferences422JSONResponseBody as a WebReviewError
+func (t FindWebCodeReferences422JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
+	var body WebReviewError
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebReviewError overwrites any union data inside the FindWebCodeReferences422JSONResponseBody as the provided WebReviewError
+func (t *FindWebCodeReferences422JSONResponseBody) FromWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences422JSONResponseBody, using the provided WebReviewError
+func (t *FindWebCodeReferences422JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FindWebCodeReferences422JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FindWebCodeReferences422JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsWebFileConflictError returns the union data inside the SaveWebFile409JSONResponseBody as a WebFileConflictError
 func (t SaveWebFile409JSONResponseBody) AsWebFileConflictError() (WebFileConflictError, error) {
@@ -7960,6 +8620,12 @@ type ServerInterface interface {
 	// (GET /api/v1/web/chat-titles/status)
 	GetChatTitleStatus(w http.ResponseWriter, r *http.Request)
 
+	// (POST /api/v1/web/code/definition)
+	FindWebCodeDefinition(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/web/code/references)
+	FindWebCodeReferences(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
@@ -8721,6 +9387,34 @@ func (siw *ServerInterfaceWrapper) GetChatTitleStatus(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChatTitleStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FindWebCodeDefinition operation middleware
+func (siw *ServerInterfaceWrapper) FindWebCodeDefinition(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FindWebCodeDefinition(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FindWebCodeReferences operation middleware
+func (siw *ServerInterfaceWrapper) FindWebCodeReferences(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FindWebCodeReferences(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13897,6 +14591,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/chat-titles/status", wrapper.GetChatTitleStatus)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/code/definition", wrapper.FindWebCodeDefinition)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/code/references", wrapper.FindWebCodeReferences)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/files/open", wrapper.OpenWebFile)
@@ -14351,6 +15047,274 @@ func (response GetChatTitleStatus200JSONResponse) VisitGetChatTitleStatusRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinitionRequestObject struct {
+	Body *FindWebCodeDefinitionJSONRequestBody
+}
+
+type FindWebCodeDefinitionResponseObject interface {
+	VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error
+}
+
+type FindWebCodeDefinition200JSONResponse WebCodeNavigationResponse
+
+func (response FindWebCodeDefinition200JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition400JSONResponse ErrorDetail
+
+func (response FindWebCodeDefinition400JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition403JSONResponse = FindWebCodeDefinition403JSONResponseBody
+
+func (response FindWebCodeDefinition403JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition404JSONResponse = FindWebCodeDefinition404JSONResponseBody
+
+func (response FindWebCodeDefinition404JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition409JSONResponse = FindWebCodeDefinition409JSONResponseBody
+
+func (response FindWebCodeDefinition409JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition413JSONResponse WebFileErrorDetail
+
+func (response FindWebCodeDefinition413JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition422JSONResponse = FindWebCodeDefinition422JSONResponseBody
+
+func (response FindWebCodeDefinition422JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition500JSONResponse WebFileErrorDetail
+
+func (response FindWebCodeDefinition500JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeDefinition503JSONResponse WebReviewError
+
+func (response FindWebCodeDefinition503JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferencesRequestObject struct {
+	Body *FindWebCodeReferencesJSONRequestBody
+}
+
+type FindWebCodeReferencesResponseObject interface {
+	VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error
+}
+
+type FindWebCodeReferences200JSONResponse WebCodeNavigationResponse
+
+func (response FindWebCodeReferences200JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences400JSONResponse ErrorDetail
+
+func (response FindWebCodeReferences400JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences403JSONResponse = FindWebCodeReferences403JSONResponseBody
+
+func (response FindWebCodeReferences403JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences404JSONResponse = FindWebCodeReferences404JSONResponseBody
+
+func (response FindWebCodeReferences404JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences409JSONResponse = FindWebCodeReferences409JSONResponseBody
+
+func (response FindWebCodeReferences409JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences413JSONResponse WebFileErrorDetail
+
+func (response FindWebCodeReferences413JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences422JSONResponse = FindWebCodeReferences422JSONResponseBody
+
+func (response FindWebCodeReferences422JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences500JSONResponse WebFileErrorDetail
+
+func (response FindWebCodeReferences500JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FindWebCodeReferences503JSONResponse WebReviewError
+
+func (response FindWebCodeReferences503JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -26155,6 +27119,12 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/chat-titles/status)
 	GetChatTitleStatus(ctx context.Context, request GetChatTitleStatusRequestObject) (GetChatTitleStatusResponseObject, error)
 
+	// (POST /api/v1/web/code/definition)
+	FindWebCodeDefinition(ctx context.Context, request FindWebCodeDefinitionRequestObject) (FindWebCodeDefinitionResponseObject, error)
+
+	// (POST /api/v1/web/code/references)
+	FindWebCodeReferences(ctx context.Context, request FindWebCodeReferencesRequestObject) (FindWebCodeReferencesResponseObject, error)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
 
@@ -26763,6 +27733,68 @@ func (sh *strictHandler) GetChatTitleStatus(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetChatTitleStatusResponseObject); ok {
 		if err := validResponse.VisitGetChatTitleStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FindWebCodeDefinition operation middleware
+func (sh *strictHandler) FindWebCodeDefinition(w http.ResponseWriter, r *http.Request) {
+	var request FindWebCodeDefinitionRequestObject
+
+	var body FindWebCodeDefinitionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FindWebCodeDefinition(ctx, request.(FindWebCodeDefinitionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindWebCodeDefinition")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FindWebCodeDefinitionResponseObject); ok {
+		if err := validResponse.VisitFindWebCodeDefinitionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FindWebCodeReferences operation middleware
+func (sh *strictHandler) FindWebCodeReferences(w http.ResponseWriter, r *http.Request) {
+	var request FindWebCodeReferencesRequestObject
+
+	var body FindWebCodeReferencesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FindWebCodeReferences(ctx, request.(FindWebCodeReferencesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FindWebCodeReferences")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FindWebCodeReferencesResponseObject); ok {
+		if err := validResponse.VisitFindWebCodeReferencesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

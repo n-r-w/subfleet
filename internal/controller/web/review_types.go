@@ -33,6 +33,17 @@ type ReviewTarget struct {
 	WorktreeID mo.Option[string]
 }
 
+// taskReviewTarget validates the task path and optional session selector.
+func taskReviewTarget(id string, session *string) (ReviewTarget, error) {
+	if strings.TrimSpace(id) == "" {
+		return ReviewTarget{}, errors.New("task ID must not be blank")
+	}
+	if session != nil && strings.TrimSpace(*session) == "" {
+		return ReviewTarget{}, errors.New("session ID must not be blank")
+	}
+	return reviewTarget(id, session), nil
+}
+
 // projectReviewTarget validates the project path and optional linked checkout selector.
 func projectReviewTarget(key string, worktree *string) (ReviewTarget, error) {
 	if strings.TrimSpace(key) == "" {

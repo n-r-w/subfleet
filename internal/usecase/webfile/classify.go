@@ -260,6 +260,11 @@ func (s *Service) openSourceBytes(ctx context.Context, token string) (grantKey, 
 	if err != nil {
 		return grantKey{}, sourceSnapshot{}, err
 	}
+	return readAndClose(key, file)
+}
+
+// readAndClose classifies a bounded snapshot and releases the host descriptor.
+func readAndClose(key grantKey, file HostFile) (grantKey, sourceSnapshot, error) {
 	source, err := readSource(file, classify(key.path, file.Path))
 	if err = errors.Join(err, file.Content.Close()); err != nil {
 		return grantKey{}, sourceSnapshot{}, key.hostError(err)

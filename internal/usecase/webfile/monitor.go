@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path/filepath"
 
 	"github.com/samber/mo"
 
@@ -65,7 +66,8 @@ func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[li
 	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, workspace.ErrMissingWorkingDirectory) {
 		return owner, nil
 	}
-	if err != nil || resolved.Path != key.path {
+	// External grants retain the originating checkout anchor rather than a path beneath that root.
+	if err != nil || resolved.Root != key.root || resolved.Path != filepath.Join(key.root, key.relativePath) {
 		return mo.None[liveworkspace.GrantOwner](), web.ErrFileGrantInvalid
 	}
 	return owner, nil

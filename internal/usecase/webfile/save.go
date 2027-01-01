@@ -49,6 +49,11 @@ func (s *Service) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web.Fi
 	switch key.scope {
 	case grantScopeProject:
 		outcome, err = s.saveProjectGrant(ctx, key, content, cmd.ExpectedHash)
+	case grantScopeReview:
+		// A task review pins the selected Git root, which can differ from the task browser directory.
+		outcome, err = s.writeRootedGrant(ctx, key, content, cmd.ExpectedHash)
+	case grantScopeExternal:
+		return web.FileInspectView{}, web.ErrFileGrantInvalid
 	case grantScopeHost:
 		outcome, err = s.saveHostGrant(ctx, key, content, cmd.ExpectedHash)
 	default:
@@ -116,6 +121,16 @@ func (s *Service) saveProjectGrant(
 	if resolved.Root != key.root || resolved.Path != key.path {
 		return WriteOutcome{}, workspace.ErrStaleCheckout
 	}
+	return s.writeRootedGrant(ctx, key, content, expectedHash)
+}
+
+// writeRootedGrant confines an authorized replacement to the original checkout and relative path.
+func (s *Service) writeRootedGrant(
+	ctx context.Context,
+	key grantKey,
+	content []byte,
+	expectedHash string,
+) (WriteOutcome, error) {
 	outcome, err := s.projectWriter.WriteProjectFile(
 		ctx,
 		key.root,

@@ -28,7 +28,7 @@ func TestGetWebQuota(t *testing.T) {
 	t.Parallel()
 	// Arrange a snapshot with optional values and an enabled subscription without any data.
 	uc := NewMockQuotaUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	at := time.Date(2026, 8, 1, 15, 0, 0, 0, time.UTC)
 	window := quota.Window{
 		Key:              "5h",
@@ -117,7 +117,7 @@ func TestQuotaRouteFailures(t *testing.T) {
 	t.Parallel()
 	// Arrange a service whose quota use case reports internal errors.
 	uc := NewMockQuotaUsecase(gomock.NewController(t))
-	wired := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	wired := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	cause := errors.New("quota state unavailable")
 	uc.EXPECT().GetQuota(gomock.Any(), false).Return(QuotaView{}, cause)
 	uc.EXPECT().RefreshQuota(gomock.Any()).Return(cause)
@@ -148,7 +148,7 @@ func TestRefreshWebQuota(t *testing.T) {
 	t.Parallel()
 	// Arrange a quota use case in the process of discovering subscriptions.
 	uc := NewMockQuotaUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil)
 	uc.EXPECT().RefreshQuota(gomock.Any()).Return(nil)
 	uc.EXPECT().GetQuota(gomock.Any(), false).Return(QuotaView{
 		DisplayMode:           quota.DisplayModeRemaining,

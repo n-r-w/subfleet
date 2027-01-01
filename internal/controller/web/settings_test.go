@@ -30,7 +30,7 @@ func TestSettingsRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange a registered namespace and a controller that expects typed preferences.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil, nil)
 	global := settings.ResolvedNamespace{
 		Namespace:  "test",
 		Scope:      settings.ScopeGlobal,
@@ -142,7 +142,7 @@ func TestSettingsRejectsInvalidArms(t *testing.T) {
 	t.Parallel()
 	// Arrange both settings scopes and a use case that must not receive invalid values.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil, nil)
 	for _, envelope := range []string{
 		`{"kind":"string"}`, `{"kind":"string","bool_value":false}`, `{"kind":"string","string_value":"","bool_value":false}`,
 		`{"kind":"bool"}`, `{"kind":"bool","string_value":""}`, `{"kind":"bool","bool_value":false,"string_value":""}`,
@@ -174,7 +174,7 @@ func TestSettingsStringList(t *testing.T) {
 	const namespace settings.Namespace = "test"
 	const key = "labels"
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil, nil)
 	value := settings.StringListValue(nil)
 	inherited := settings.StringListValue([]string{"inherited"})
 	uc.EXPECT().UpdateGlobal(gomock.Any(), namespace, settings.Patch{
@@ -213,7 +213,7 @@ func TestSettingsStringList(t *testing.T) {
 func TestSettingsMalformedStringList(t *testing.T) {
 	t.Parallel()
 	// Arrange an HTTP handler without a settings dependency.
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Act by sending a numeric list element.
 	response := settingsRequest(t, svc, http.MethodPatch, globalSettingsURL+"/test",
@@ -231,7 +231,7 @@ func TestSettingsCodedErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange typed failures on all affected routes.
 	uc := NewMockSettingsUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil, nil, nil)
 	unknown := fmt.Errorf("lookup: %w", settings.ErrUnknownNamespace)
 	missing := fmt.Errorf("write: %w", workspace.ErrProjectNotFound)
 	deleting := fmt.Errorf("write: %w", workspace.ErrProjectDeleting)

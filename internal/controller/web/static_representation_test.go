@@ -76,7 +76,7 @@ func TestStaticRepresentationMetadata(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil,
+		nil, nil,
 	)
 	fetch := func(method, target, coding string, more http.Header) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody)

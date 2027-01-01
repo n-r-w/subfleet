@@ -252,7 +252,7 @@ func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil,
+		nil, nil,
 	)
 
 	// Act & Assert 406 on unsupported or q=0 Accept headers.
@@ -504,7 +504,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil,
+		nil, nil,
 	)
 	svc.keepAliveInterval = 20 * time.Millisecond
 

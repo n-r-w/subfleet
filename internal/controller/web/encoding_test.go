@@ -52,7 +52,7 @@ func TestStaticEncodingNegotiation(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		nil,
+		nil, nil,
 	)
 	for _, tc := range []struct {
 		name   string

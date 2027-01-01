@@ -3,8 +3,9 @@
 package codenav
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestLogicalText verifies positions use editor rows and preserve interior BOMs.

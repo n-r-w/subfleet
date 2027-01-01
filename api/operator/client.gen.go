@@ -151,6 +151,30 @@ type ClientInterface interface {
 	// GetChatTitleStatus performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
 	GetChatTitleStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// FindWebCodeDefinitionWithBody performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Find symbol definition in the active source revision.
+	FindWebCodeDefinitionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FindWebCodeDefinition performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Find symbol definition in the active source revision.
+	FindWebCodeDefinition(ctx context.Context, body FindWebCodeDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FindWebCodeReferencesWithBody performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Find symbol references in the active source revision.
+	FindWebCodeReferencesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FindWebCodeReferences performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Find symbol references in the active source revision.
+	FindWebCodeReferences(ctx context.Context, body FindWebCodeReferencesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDirectories performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	ListDirectories(ctx context.Context, params *ListDirectoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1184,6 +1208,70 @@ func (c *Client) GetBoard(ctx context.Context, params *GetBoardParams, reqEditor
 // GetChatTitleStatus performs a GET /api/v1/web/chat-titles/status (the `GetChatTitleStatus` operationId) request.
 func (c *Client) GetChatTitleStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetChatTitleStatusRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FindWebCodeDefinitionWithBody performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request,
+// with any type of body and a specified content type.
+//
+// Find symbol definition in the active source revision.
+func (c *Client) FindWebCodeDefinitionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindWebCodeDefinitionRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FindWebCodeDefinition performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Find symbol definition in the active source revision.
+func (c *Client) FindWebCodeDefinition(ctx context.Context, body FindWebCodeDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindWebCodeDefinitionRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FindWebCodeReferencesWithBody performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request,
+// with any type of body and a specified content type.
+//
+// Find symbol references in the active source revision.
+func (c *Client) FindWebCodeReferencesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindWebCodeReferencesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FindWebCodeReferences performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Find symbol references in the active source revision.
+func (c *Client) FindWebCodeReferences(ctx context.Context, body FindWebCodeReferencesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindWebCodeReferencesRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4927,6 +5015,86 @@ func NewGetChatTitleStatusRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewFindWebCodeDefinitionRequest calls the generic FindWebCodeDefinition builder with application/json body
+func NewFindWebCodeDefinitionRequest(server string, body FindWebCodeDefinitionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFindWebCodeDefinitionRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewFindWebCodeDefinitionRequestWithBody constructs an http.Request for the FindWebCodeDefinition method, with any body, and a specified content type
+func NewFindWebCodeDefinitionRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/code/definition"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewFindWebCodeReferencesRequest calls the generic FindWebCodeReferences builder with application/json body
+func NewFindWebCodeReferencesRequest(server string, body FindWebCodeReferencesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFindWebCodeReferencesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewFindWebCodeReferencesRequestWithBody constructs an http.Request for the FindWebCodeReferences method, with any body, and a specified content type
+func NewFindWebCodeReferencesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/code/references"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -13030,6 +13198,34 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetChatTitleStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetChatTitleStatusResponse, error)
 
+	// FindWebCodeDefinitionWithBodyWithResponse performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Find symbol definition in the active source revision.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	FindWebCodeDefinitionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FindWebCodeDefinitionResponse, error)
+
+	// FindWebCodeDefinitionWithResponse performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Find symbol definition in the active source revision.
+	FindWebCodeDefinitionWithResponse(ctx context.Context, body FindWebCodeDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*FindWebCodeDefinitionResponse, error)
+
+	// FindWebCodeReferencesWithBodyWithResponse performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Find symbol references in the active source revision.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	FindWebCodeReferencesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FindWebCodeReferencesResponse, error)
+
+	// FindWebCodeReferencesWithResponse performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Find symbol references in the active source revision.
+	FindWebCodeReferencesWithResponse(ctx context.Context, body FindWebCodeReferencesJSONRequestBody, reqEditors ...RequestEditorFn) (*FindWebCodeReferencesResponse, error)
+
 	// ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -14801,6 +14997,200 @@ func (r GetChatTitleStatusResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetChatTitleStatusResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FindWebCodeDefinitionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebCodeNavigationResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *FindWebCodeDefinition403JSONResponseBody
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *FindWebCodeDefinition404JSONResponseBody
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *FindWebCodeDefinition409JSONResponseBody
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *WebFileErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *FindWebCodeDefinition422JSONResponseBody
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileErrorDetail
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON200() *WebCodeNavigationResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON403() *FindWebCodeDefinition403JSONResponseBody {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON404() *FindWebCodeDefinition404JSONResponseBody {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON409() *FindWebCodeDefinition409JSONResponseBody {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON413() *WebFileErrorDetail {
+	return r.JSON413
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON422() *FindWebCodeDefinition422JSONResponseBody {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON500() *WebFileErrorDetail {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r FindWebCodeDefinitionResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r FindWebCodeDefinitionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FindWebCodeDefinitionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FindWebCodeDefinitionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FindWebCodeDefinitionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FindWebCodeReferencesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebCodeNavigationResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *FindWebCodeReferences403JSONResponseBody
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *FindWebCodeReferences404JSONResponseBody
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *FindWebCodeReferences409JSONResponseBody
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *WebFileErrorDetail
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *FindWebCodeReferences422JSONResponseBody
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebFileErrorDetail
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *WebReviewError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON200() *WebCodeNavigationResponse {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON400() *ErrorDetail {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON403() *FindWebCodeReferences403JSONResponseBody {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON404() *FindWebCodeReferences404JSONResponseBody {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON409() *FindWebCodeReferences409JSONResponseBody {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON413() *WebFileErrorDetail {
+	return r.JSON413
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON422() *FindWebCodeReferences422JSONResponseBody {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON500() *WebFileErrorDetail {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r FindWebCodeReferencesResponse) GetJSON503() *WebReviewError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r FindWebCodeReferencesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FindWebCodeReferencesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FindWebCodeReferencesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FindWebCodeReferencesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -25422,6 +25812,58 @@ func (c *ClientWithResponses) GetChatTitleStatusWithResponse(ctx context.Context
 	return ParseGetChatTitleStatusResponse(rsp)
 }
 
+// FindWebCodeDefinitionWithBodyWithResponse performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request,
+// with any type of body and a specified content type.
+//
+// Find symbol definition in the active source revision.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) FindWebCodeDefinitionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FindWebCodeDefinitionResponse, error) {
+	rsp, err := c.FindWebCodeDefinitionWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFindWebCodeDefinitionResponse(rsp)
+}
+
+// FindWebCodeDefinitionWithResponse performs a POST /api/v1/web/code/definition (the `FindWebCodeDefinition` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Find symbol definition in the active source revision.
+func (c *ClientWithResponses) FindWebCodeDefinitionWithResponse(ctx context.Context, body FindWebCodeDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*FindWebCodeDefinitionResponse, error) {
+	rsp, err := c.FindWebCodeDefinition(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFindWebCodeDefinitionResponse(rsp)
+}
+
+// FindWebCodeReferencesWithBodyWithResponse performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request,
+// with any type of body and a specified content type.
+//
+// Find symbol references in the active source revision.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) FindWebCodeReferencesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FindWebCodeReferencesResponse, error) {
+	rsp, err := c.FindWebCodeReferencesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFindWebCodeReferencesResponse(rsp)
+}
+
+// FindWebCodeReferencesWithResponse performs a POST /api/v1/web/code/references (the `FindWebCodeReferences` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Find symbol references in the active source revision.
+func (c *ClientWithResponses) FindWebCodeReferencesWithResponse(ctx context.Context, body FindWebCodeReferencesJSONRequestBody, reqEditors ...RequestEditorFn) (*FindWebCodeReferencesResponse, error) {
+	rsp, err := c.FindWebCodeReferences(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFindWebCodeReferencesResponse(rsp)
+}
+
 // ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -28323,6 +28765,170 @@ func ParseGetChatTitleStatusResponse(rsp *http.Response) (*GetChatTitleStatusRes
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFindWebCodeDefinitionResponse parses an HTTP response from a FindWebCodeDefinitionWithResponse call
+func ParseFindWebCodeDefinitionResponse(rsp *http.Response) (*FindWebCodeDefinitionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FindWebCodeDefinitionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebCodeNavigationResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest FindWebCodeDefinition403JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest FindWebCodeDefinition404JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest FindWebCodeDefinition409JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest FindWebCodeDefinition422JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFindWebCodeReferencesResponse parses an HTTP response from a FindWebCodeReferencesWithResponse call
+func ParseFindWebCodeReferencesResponse(rsp *http.Response) (*FindWebCodeReferencesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FindWebCodeReferencesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebCodeNavigationResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest FindWebCodeReferences403JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest FindWebCodeReferences404JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest FindWebCodeReferences409JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest FindWebCodeReferences422JSONResponseBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebFileErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest WebReviewError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

@@ -59,6 +59,7 @@ type Service struct {
 	workStages    WorkStageUsecase
 	reviewer      ReviewUsecase
 	gitOps        GitOpsUsecase
+	navigation    CodeNavigationUsecase
 	files         FileUsecase
 	fileBrowser   FileBrowserUsecase
 	terminals     TerminalUsecase
@@ -96,6 +97,7 @@ func New(
 	projectGroups ProjectGroupUsecase,
 	chatTitles ChatTitleUsecase,
 	suggestions PromptSuggestionUsecase,
+	navigation CodeNavigationUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
@@ -122,6 +124,7 @@ func New(
 		projectGroups,
 		chatTitles,
 		suggestions,
+		navigation,
 	)
 }
 
@@ -146,6 +149,7 @@ func newWithAssets(
 	projectGroups ProjectGroupUsecase,
 	chatTitles ChatTitleUsecase,
 	suggestions PromptSuggestionUsecase,
+	navigation CodeNavigationUsecase,
 ) *Service {
 	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
@@ -172,6 +176,7 @@ func newWithAssets(
 		workStages:        workStages,
 		reviewer:          reviewer,
 		files:             files,
+		navigation:        navigation,
 		fileBrowser:       fileBrowser,
 		terminals:         terminals,
 		reloader:          reloader,

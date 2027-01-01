@@ -23,6 +23,7 @@ type Browser struct {
 
 var (
 	_ filebrowser.BrowserFS     = (*Browser)(nil)
+	_ webfile.NavigationFS      = (*Browser)(nil)
 	_ webfile.ProjectFileWriter = (*Browser)(nil)
 )
 
@@ -32,6 +33,12 @@ func NewBrowser(files *hostfile.Service, homePath string) *Browser {
 		files:    files,
 		homePath: homePath,
 	}
+}
+
+// NavigationFile translates browser admission errors to the webfile boundary.
+func (s *Browser) NavigationFile(ctx context.Context, root, relPath string) (string, error) {
+	path, err := s.ValidateProjectFile(ctx, root, relPath)
+	return path, projectFileError(err)
 }
 
 // ValidateProjectFile checks project containment before admitting a file open.

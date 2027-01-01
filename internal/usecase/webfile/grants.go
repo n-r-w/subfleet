@@ -20,23 +20,26 @@ const (
 	tokenBytes       = 16
 )
 
-// grantScope distinguishes project-relative browser opens from host and transcript opens.
+// grantScope distinguishes browser, review, host and read-only external grants.
 type grantScope string
 
 // Opening scopes preserved in grant provenance keys.
 const (
-	grantScopeHost    grantScope = "host"
-	grantScopeProject grantScope = "project"
+	grantScopeExternal grantScope = "external"
+	grantScopeReview   grantScope = "review"
+	grantScopeHost     grantScope = "host"
+	grantScopeProject  grantScope = "project"
 )
 
 // grantKey uniquely identifies a file grant within one origin and opening scope.
 type grantKey struct {
 	origin       web.FileOrigin // Owner of the file grant.
+	sessionID    string         // Selected member of a task review, if any.
 	scope        grantScope     // Opening scope governing write admission and deduplication.
 	path         string         // Resolved host path authorized by the grant.
 	root         string         // Admitted checkout root for project-scoped grants.
 	checkoutID   string         // Linked checkout selector for linked-worktree project grants.
-	relativePath string         // Checkout-relative slash path for project-scoped grants.
+	relativePath string         // Checkout-relative path, retained as an anchor for linked external grants.
 }
 
 // browserOwner reconstructs the browser admission identity for a project-scoped grant.
@@ -159,11 +162,11 @@ func (s *grantStore) snapshot(token string) (grant, bool) {
 }
 
 // revoke invalidates both indexes for all matching origins.
-func (s *grantStore) revoke(matches func(web.FileOrigin) bool) {
+func (s *grantStore) revoke(matches func(grantKey) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, el := range s.byKey {
-		if matches(key.origin) {
+		if matches(key) {
 			s.remove(el)
 		}
 	}
@@ -181,7 +184,7 @@ func (s *grantStore) remove(el *list.Element) {
 
 // RevokeProject invalidates all grants issued for a permanently deleted project.
 func (s *Service) RevokeProject(projectKey string) {
-	s.grants.revoke(func(origin web.FileOrigin) bool {
-		return origin.Kind == web.FileOriginProject && origin.ID == projectKey
+	s.grants.revoke(func(key grantKey) bool {
+		return key.origin.Kind == web.FileOriginProject && key.origin.ID == projectKey
 	})
 }

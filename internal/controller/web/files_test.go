@@ -34,7 +34,7 @@ func fileHandler(t *testing.T) (*Service, *MockFileUsecase) {
 		nil,
 		nil, nil, nil, nil, nil, nil, nil, nil,
 		nil,
-		nil,
+		nil, nil,
 	), files
 }
 
@@ -57,6 +57,7 @@ func TestFileInspection(t *testing.T) {
 	files.EXPECT().InspectFile(gomock.Any(), "tok").Return(FileInspectView{
 		HomePath: mo.None[string](),
 		HostUser: mo.None[string](),
+		ReadOnly: true,
 		Token:    "tok",
 		Origin: FileOrigin{
 			Kind: FileOriginSession,
@@ -79,7 +80,7 @@ func TestFileInspection(t *testing.T) {
 	require.Equal(t, 200, rec.Code)
 	require.JSONEq(
 		t,
-		`{"token":"tok","origin":{"kind":"session","id":"s"},"name":"a.go","path":"/a.go","size":0,
+		`{"token":"tok","read_only":true,"origin":{"kind":"session","id":"s"},"name":"a.go","path":"/a.go","size":0,
  "media_type":"text/plain","preview_kind":"text","language":"go","text":"",
  "content_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}`,
 		rec.Body.String(),
@@ -87,6 +88,7 @@ func TestFileInspection(t *testing.T) {
 
 	// Arrange a Markdown preview with a line reference.
 	files.EXPECT().InspectFile(gomock.Any(), "doc").Return(FileInspectView{
+		ReadOnly: false,
 		HomePath: mo.None[string](),
 		HostUser: mo.Some("daemon-user"),
 		Token:    "doc",

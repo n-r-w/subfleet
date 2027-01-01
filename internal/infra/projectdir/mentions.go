@@ -50,6 +50,40 @@ type search struct {
 	capped         bool            // capped records whether enumeration hit maxScanCandidates.
 }
 
+// newSearch prepares a bounded scan under the project's admission policy.
+func newSearch(root projectRoot, query string, includeIgnored, membershipOnly bool, limit int) *search {
+	return &search{
+		projectRoot:    root,
+		includeIgnored: includeIgnored,
+		membershipOnly: membershipOnly,
+		scanned:        0,
+		query:          query,
+		limit:          max(0, min(limit, filebrowser.SearchLimit)),
+		matched:        nil,
+		seen:           make(map[string]bool),
+		verifiedDirs:   make(map[string]bool),
+		seenDirs:       make(map[string]bool),
+		capped:         false,
+	}
+}
+
+// NavigationPaths walks admitted files with local ignore rules without invoking Git or ranking suggestions.
+func (s *Browser) NavigationPaths(ctx context.Context, root string) (_ []string, truncated bool, err error) {
+	dir, err := s.openProject(root)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { err = errors.Join(err, dir.root.Close()) }()
+	scan := newSearch(dir, "", false, true, 0)
+	var paths []string
+	err = scan.walk(ctx, ".", nil, func(path string) { paths = append(paths, filepath.Join(root, path)) })
+	if errors.Is(err, errTruncated) {
+		truncated, err = true, nil
+	}
+	slices.Sort(paths)
+	return paths, truncated, err
+}
+
 // SearchProjectFiles ranks files and directories within the verified project root.
 func (s *Browser) SearchProjectFiles(
 	ctx context.Context,
@@ -64,21 +98,9 @@ func (s *Browser) SearchProjectFiles(
 		return filebrowser.SearchListing{}, err
 	}
 	defer func() { err = errors.Join(err, root.root.Close()) }()
-	m := search{
-		projectRoot:    root,
-		includeIgnored: includeIgnored,
-		membershipOnly: membershipOnly,
-		scanned:        0,
-		query:          query,
-		limit:          max(0, min(limit, filebrowser.SearchLimit)),
-		matched:        nil,
-		seen:           make(map[string]bool),
-		verifiedDirs:   make(map[string]bool),
-		seenDirs:       make(map[string]bool),
-		capped:         false,
-	}
+	m := newSearch(root, query, includeIgnored, membershipOnly, limit)
 	if includeIgnored {
-		err = m.walk(ctx, ".", nil)
+		err = m.walk(ctx, ".", nil, m.recordFile)
 	} else {
 		err = m.discoverGit(ctx)
 	}
@@ -137,7 +159,7 @@ func (m *search) scanCandidate() error {
 func (m *search) discoverGit(ctx context.Context) error {
 	pending, err := m.scanGit(ctx, ".")
 	if errors.Is(err, review.ErrGitUnavailable) || errors.Is(err, review.ErrNotRepository) {
-		return m.walk(ctx, ".", nil)
+		return m.walk(ctx, ".", nil, m.recordFile)
 	}
 	if err != nil {
 		return err
@@ -295,7 +317,7 @@ func (m *search) recordFile(path string) {
 }
 
 // walk recursively enumerates candidates when Git cannot enumerate them or ignored entries are requested.
-func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Pattern) (err error) {
+func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Pattern, visit func(string)) (err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
@@ -322,7 +344,7 @@ func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Patt
 			return readErr
 		}
 		for _, name := range names {
-			if entryErr := m.walkEntry(ctx, dir, name, patterns, matcher); entryErr != nil {
+			if entryErr := m.walkEntry(ctx, dir, name, patterns, matcher, visit); entryErr != nil {
 				return entryErr
 			}
 		}
@@ -335,6 +357,7 @@ func (m *search) walkEntry(
 	dir, name string,
 	patterns []gitignore.Pattern,
 	matcher gitignore.Matcher,
+	visit func(string),
 ) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -361,10 +384,10 @@ func (m *search) walkEntry(
 			m.seenDirs[path] = true
 			m.recordCandidate(path + "/")
 		}
-		return m.walk(ctx, path, patterns)
+		return m.walk(ctx, path, patterns, visit)
 	}
 	if info.Mode().IsRegular() {
-		m.recordFile(path)
+		visit(path)
 	}
 	return nil
 }

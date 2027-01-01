@@ -31,6 +31,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/quota"
 	domainsettings "github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
+	navinfra "github.com/n-r-w/subfleet/internal/infra/codenav"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
@@ -56,6 +57,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	chattitleuc "github.com/n-r-w/subfleet/internal/usecase/chattitle"
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
+	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
@@ -402,6 +404,7 @@ func New(
 		projectgroupuc.New(workspaceStore, observations),
 		chatTitles,
 		promptSuggestions,
+		codenav.New(webfile.NewNavigation(webFiles, browser, reviewer), navinfra.New()),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

@@ -1,0 +1,92 @@
+package codenav
+
+import (
+	"path/filepath"
+	"strings"
+
+	"m31labs.dev/canopy/pkg/facts"
+)
+
+// binding describes a direct module or member import, including its local alias.
+type binding struct {
+	module string // Import path, relative or package-qualified.
+	member string // Exported name; empty for a namespace.
+}
+
+// importedBinding normalizes the source and local names of a language import.
+func importedBinding(lang string, ref facts.ImportRef) (string, binding) {
+	b := binding{
+		module: ref.Path,
+		member: "",
+	}
+	local := ref.Name
+	switch lang {
+	case golang:
+		local = filepath.Base(ref.Path)
+	case javascript:
+		if !strings.HasPrefix(ref.Path, ".") {
+			return "", binding{}
+		}
+		if ref.Name != namespaceImport {
+			b.member = ref.Name
+		}
+	case python:
+		if ref.Kind == factFromImport {
+			b.module = ref.From
+			b.member = ref.Name
+		}
+		b.module = strings.ReplaceAll(strings.TrimLeft(b.module, "."), ".", "/")
+		if ref.Relative > 0 {
+			b.module = "./" + strings.Repeat("../", ref.Relative-1) + b.module
+		}
+	case rust:
+		b.module = strings.ReplaceAll(ref.From, rustSeparator, "/")
+		b.member = ref.Name
+	}
+	if ref.Alias != "" {
+		local = ref.Alias
+	}
+
+	return local, b
+}
+
+// matches compares an import with an admitted file, never probing the filesystem.
+func (b binding) matches(from, to *document) bool {
+	module := filepath.FromSlash(b.module)
+	dir := filepath.Dir(from.path)
+	switch from.lang {
+	case golang:
+		target, err := filepath.Rel(from.root, filepath.Dir(to.path))
+		if err != nil {
+			return false
+		}
+		if target == "." {
+			return filepath.Base(module) == to.pkg
+		}
+		return strings.HasSuffix("/"+b.module, "/"+filepath.ToSlash(target))
+	case javascript:
+		base := filepath.Join(dir, module)
+		if language(base) != "" {
+			return to.path == base
+		}
+		stem := strings.TrimSuffix(to.path, filepath.Ext(to.path))
+		return stem == base || stem == filepath.Join(base, javascriptIndex)
+	case python:
+		if strings.HasPrefix(module, ".") {
+			return moduleFile(to.path, filepath.Join(dir, module), pythonExtension, pythonEntry)
+		}
+		return moduleFile(to.path, filepath.Join(dir, module), pythonExtension, pythonEntry) ||
+			moduleFile(to.path, filepath.Join(from.root, module), pythonExtension, pythonEntry)
+	case rust:
+		module = strings.TrimPrefix(module, cratePrefix)
+		module = strings.TrimPrefix(module, selfPrefix)
+		return moduleFile(to.path, filepath.Join(dir, module), rustExtension, rustEntry) ||
+			moduleFile(to.path, filepath.Join(from.root, rustSource, module), rustExtension, rustEntry)
+	}
+	return false
+}
+
+// moduleFile accepts either a module source or its package entry point.
+func moduleFile(path, module, ext, entry string) bool {
+	return path == module+ext || path == filepath.Join(module, entry)
+}

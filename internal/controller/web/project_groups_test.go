@@ -22,7 +22,7 @@ func TestProjectGroupRoutes(t *testing.T) {
 	t.Parallel()
 	// Arrange catalog responses for list, create, rename, and delete.
 	uc := NewMockProjectGroupUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
 	ctx := t.Context()
 	const path = "/api/v1/web/project-groups"
 
@@ -95,7 +95,7 @@ func TestProjectGroupRouteErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange distinct domain and storage failures across all catalog routes.
 	uc := NewMockProjectGroupUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil)
 	ctx := t.Context()
 	failure := errors.New("sqlite locked")
 	const path = "/api/v1/web/project-groups"

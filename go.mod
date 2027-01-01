@@ -29,6 +29,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/n-r-w/itestkit/v2 v2.0.0-20261225181621-48fbb802e442
 	github.com/oapi-codegen/runtime v1.9.1
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216030010-688b8b00754d
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/samber/lo v1.53.0
@@ -41,6 +42,7 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
+	m31labs.dev/canopy v0.20.0
 	modernc.org/sqlite v1.62.0
 )
 
@@ -196,7 +198,6 @@ require (
 	github.com/oapi-codegen/oapi-codegen/v2 v2.9.0 // indirect
 	github.com/oasdiff/yaml v0.1.3 // indirect
 	github.com/oasdiff/yaml3 v0.0.16 // indirect
-	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216030010-688b8b00754d // indirect
 	github.com/otiai10/copy v1.14.1 // indirect
 	github.com/pelletier/go-toml v1.9.5 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
@@ -277,7 +278,6 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	honnef.co/go/tools v0.8.1 // indirect
-	m31labs.dev/canopy v0.20.0 // indirect
 	modernc.org/libc v1.80.2 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

@@ -23,7 +23,7 @@ func TestReviewCheckoutContext(t *testing.T) {
 	t.Parallel()
 	// Arrange an alternate checkout with a different branch and two represented sessions.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	result := Changes{
 		HostUser:        mo.Some("daemon-user"),
 		Status:          review.Status{},
@@ -92,7 +92,7 @@ func TestDiffStaleRef(t *testing.T) {
 	t.Parallel()
 	// Arrange a historical preview whose selected commit no longer resolves.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
 		Kind:       TargetKindTask,
 		TaskID:     "task",
@@ -119,7 +119,7 @@ func TestDiffSectionsMapping(t *testing.T) {
 	t.Parallel()
 	// Arrange a working-tree addition with an empty after file and no before side.
 	r := NewMockReviewUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, r, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	r.EXPECT().Diff(gomock.Any(), ReviewTarget{
 		Kind:       TargetKindTask,
 		TaskID:     "task",

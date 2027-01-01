@@ -30,13 +30,13 @@ func (s *Browser) WriteProjectFile(
 	}
 	dir, err := s.openProject(root)
 	if err != nil {
-		return webfile.WriteOutcome{}, projectWriteError(err)
+		return webfile.WriteOutcome{}, projectFileError(err)
 	}
 	defer func() { err = errors.Join(err, dir.root.Close()) }()
 
 	info, err := dir.stat(relPath)
 	if err != nil {
-		return webfile.WriteOutcome{}, projectWriteError(err)
+		return webfile.WriteOutcome{}, projectFileError(err)
 	}
 	if !info.Mode().IsRegular() {
 		return webfile.WriteOutcome{}, webfile.ErrNonRegular
@@ -55,7 +55,7 @@ func (s *Browser) WriteProjectFile(
 		Reverify: func() (hostfile.VerifiedTarget, error) {
 			currentInfo, statErr := dir.stat(relPath)
 			if statErr != nil {
-				return hostfile.VerifiedTarget{}, projectWriteError(statErr)
+				return hostfile.VerifiedTarget{}, projectFileError(statErr)
 			}
 			return hostfile.VerifiedTarget{
 				RelPath:      relPath,
@@ -64,12 +64,12 @@ func (s *Browser) WriteProjectFile(
 				MovedDir:     false,
 			}, nil
 		},
-		MapError: projectWriteError,
+		MapError: projectFileError,
 	})
 }
 
-// projectWriteError maps project browser and OS errors into webfile write sentinels while retaining raw causes.
-func projectWriteError(err error) error {
+// projectFileError maps project browser and OS errors into webfile sentinels while retaining raw causes.
+func projectFileError(err error) error {
 	var kind error
 	switch {
 	case errors.Is(err, filebrowser.ErrProtected), errors.Is(err, webfile.ErrDenied):

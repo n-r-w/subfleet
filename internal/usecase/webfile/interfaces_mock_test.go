@@ -162,6 +162,61 @@ func (mr *MockBrowserPathResolverMockRecorder) ResolveProjectFile(ctx, owner, re
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectFile", reflect.TypeOf((*MockBrowserPathResolver)(nil).ResolveProjectFile), ctx, owner, relPath)
 }
 
+// MockNavigationFS is a mock of NavigationFS interface.
+type MockNavigationFS struct {
+	ctrl     *gomock.Controller
+	recorder *MockNavigationFSMockRecorder
+	isgomock struct{}
+}
+
+// MockNavigationFSMockRecorder is the mock recorder for MockNavigationFS.
+type MockNavigationFSMockRecorder struct {
+	mock *MockNavigationFS
+}
+
+// NewMockNavigationFS creates a new mock instance.
+func NewMockNavigationFS(ctrl *gomock.Controller) *MockNavigationFS {
+	mock := &MockNavigationFS{ctrl: ctrl}
+	mock.recorder = &MockNavigationFSMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockNavigationFS) EXPECT() *MockNavigationFSMockRecorder {
+	return m.recorder
+}
+
+// NavigationFile mocks base method.
+func (m *MockNavigationFS) NavigationFile(ctx context.Context, root, relPath string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NavigationFile", ctx, root, relPath)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NavigationFile indicates an expected call of NavigationFile.
+func (mr *MockNavigationFSMockRecorder) NavigationFile(ctx, root, relPath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NavigationFile", reflect.TypeOf((*MockNavigationFS)(nil).NavigationFile), ctx, root, relPath)
+}
+
+// NavigationPaths mocks base method.
+func (m *MockNavigationFS) NavigationPaths(ctx context.Context, root string) ([]string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NavigationPaths", ctx, root)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NavigationPaths indicates an expected call of NavigationPaths.
+func (mr *MockNavigationFSMockRecorder) NavigationPaths(ctx, root any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NavigationPaths", reflect.TypeOf((*MockNavigationFS)(nil).NavigationPaths), ctx, root)
+}
+
 // MockProjectFileWriter is a mock of ProjectFileWriter interface.
 type MockProjectFileWriter struct {
 	ctrl     *gomock.Controller

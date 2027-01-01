@@ -12,7 +12,72 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 )
+
+// TestLinkedNavigation keeps external results bound to the originating worktree.
+func TestLinkedNavigation(t *testing.T) {
+	t.Parallel()
+	// Arrange a linked browser grant and an imported file outside the selected checkout.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	reader := NewMockHostFileReader(ctrl)
+	resolver := NewMockBrowserPathResolver(ctrl)
+	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), resolver, nil, nil)
+	owner := BrowserOpenOwner{
+		Kind:       BrowserOwnerProject,
+		OwnerID:    "project",
+		WorktreeID: mo.Some("linked"),
+	}
+	root := ResolvedProjectFile{
+		Root: "/repo",
+		Path: "/repo/index.ts",
+	}
+	resolver.EXPECT().ResolveProjectFile(ctx, owner, "index.ts").Return(root, nil).Times(4)
+	reader.EXPECT().IsDenied(gomock.Any()).Return(false).AnyTimes()
+	for _, path := range []string{root.Path, root.Path, "/shared.ts", "/shared.ts"} {
+		reader.EXPECT().Open(ctx, path).Return(HostFile{
+			Path:    path,
+			Size:    1,
+			Content: seekable("x"),
+		}, nil)
+	}
+	view, err := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
+		Target: web.FileBrowserTarget{
+			Kind:       web.TargetKindProject,
+			TaskID:     "",
+			ProjectKey: owner.OwnerID,
+			WorktreeID: owner.WorktreeID,
+		},
+		Scope: web.OpenFileProject,
+		Path:  "index.ts",
+	})
+	require.NoError(t, err)
+	// Act on a linked token and inspect its external target.
+	opened, err := NewNavigation(svc, nil, nil).OpenNavigation(ctx, codenav.Selection{
+		Token:      view.Token,
+		TaskID:     "",
+		SessionID:  mo.None[string](),
+		ProjectKey: "",
+		WorktreeID: mo.None[string](),
+		Root:       "",
+		Path:       "",
+	})
+	require.NoError(t, err)
+	target, err := opened.Files.Grant(ctx, "/shared.ts")
+	require.NoError(t, err)
+	external, err := svc.InspectFile(ctx, target.Token)
+	// Assert the worktree anchor remains valid even though the target itself is external.
+	require.NoError(t, err)
+	require.True(t, external.ReadOnly)
+	// Act after the worktree is no longer admitted.
+	resolver.EXPECT().
+		ResolveProjectFile(ctx, owner, "index.ts").
+		Return(ResolvedProjectFile{}, workspace.ErrMissingWorkingDirectory)
+	_, err = svc.InspectFile(ctx, target.Token)
+	// Assert losing the worktree invalidates the dependent grant.
+	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
+}
 
 // TestOpenBrowserFile checks authorization before granting and normal task attribution after admission.
 func TestOpenBrowserFile(t *testing.T) {

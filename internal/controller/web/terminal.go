@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/samber/lo"
 
@@ -13,23 +12,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-// taskTerminalTarget validates the task path and optional session selector.
-func taskTerminalTarget(id string, session *string) (ReviewTarget, error) {
-	if strings.TrimSpace(id) == "" {
-		return ReviewTarget{}, errors.New("task ID must not be blank")
-	}
-	if session != nil && strings.TrimSpace(*session) == "" {
-		return ReviewTarget{}, errors.New("session ID must not be blank")
-	}
-	return reviewTarget(id, session), nil
-}
-
 // ListWebTerminals returns the currently known tabs for the requested scope.
 func (s *Service) ListWebTerminals(
 	ctx context.Context,
 	req webapi.ListWebTerminalsRequestObject,
 ) (webapi.ListWebTerminalsResponseObject, error) {
-	target, err := taskTerminalTarget(req.Id, req.Params.SessionId)
+	target, err := taskReviewTarget(req.Id, req.Params.SessionId)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.ListWebTerminals400JSONResponse{Error: err.Error()}, nil
@@ -76,7 +64,7 @@ func (s *Service) CreateWebTerminal(
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebTerminal422JSONResponse(detail), nil
 	}
-	target, err := taskTerminalTarget(req.Id, req.Body.SessionId)
+	target, err := taskReviewTarget(req.Id, req.Body.SessionId)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.CreateWebTerminal400JSONResponse{Error: err.Error()}, nil

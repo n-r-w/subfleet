@@ -197,6 +197,7 @@ func (s *Service) GetWebFile(
 // fileResponse maps a document obtained through either browser admission or a token.
 func fileResponse(view FileInspectView) webapi.WebFileResponse {
 	return webapi.WebFileResponse{
+		ReadOnly:          lo.EmptyableToPtr(view.ReadOnly),
 		HomePath:          view.HomePath.ToPointer(),
 		HostUser:          view.HostUser.ToPointer(),
 		Token:             view.Token,

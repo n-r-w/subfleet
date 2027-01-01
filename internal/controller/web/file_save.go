@@ -171,7 +171,7 @@ func (s *Service) SaveTaskDiffFile(
 			Size:        saved.Size,
 		}, nil
 	}
-	return newDiffSaveErrorResponse(err)
+	return newSourceErrorResponse(err)
 }
 
 // SaveProjectDiffFile validates the request and saves a working-tree file in a verified project checkout.
@@ -191,7 +191,7 @@ func (s *Service) SaveProjectDiffFile(
 			Size:        saved.Size,
 		}, nil
 	}
-	return newDiffSaveErrorResponse(err)
+	return newSourceErrorResponse(err)
 }
 
 // parseTaskDiffSaveRequest validates the task-scoped working-tree save payload.
@@ -256,49 +256,62 @@ func mapFileConflict(conflict *FileConflictError) webapi.WebFileConflictError {
 	}
 }
 
-// diffSaveErrorResponse writes one schema-typed JSON error payload for task or project diff file saves.
-type diffSaveErrorResponse struct {
+// sourceErrorResponse writes one schema-typed JSON error payload for saves and navigation.
+type sourceErrorResponse struct {
 	status int    // HTTP status code emitted for the failure.
 	body   []byte // JSON payload encoded from the matching generated OpenAPI error model.
 }
 
+// Both operations share file and checkout diagnostics.
 var (
-	_ webapi.SaveTaskDiffFileResponseObject    = diffSaveErrorResponse{}
-	_ webapi.SaveProjectDiffFileResponseObject = diffSaveErrorResponse{}
+	_ webapi.FindWebCodeDefinitionResponseObject = sourceErrorResponse{}
+	_ webapi.FindWebCodeReferencesResponseObject = sourceErrorResponse{}
+	_ webapi.SaveTaskDiffFileResponseObject      = sourceErrorResponse{}
+	_ webapi.SaveProjectDiffFileResponseObject   = sourceErrorResponse{}
 )
 
-// newDiffSaveErrorResponse encodes a diff-save failure using its exact generated OpenAPI error struct.
-func newDiffSaveErrorResponse(err error) (diffSaveErrorResponse, error) {
-	status, payload, marshalErr := encodeDiffFileSaveError(err)
+// newSourceErrorResponse encodes a source operation failure using its exact generated OpenAPI error struct.
+func newSourceErrorResponse(err error) (sourceErrorResponse, error) {
+	status, payload, marshalErr := encodeSourceError(err)
 	if marshalErr != nil {
-		return diffSaveErrorResponse{}, marshalErr
+		return sourceErrorResponse{}, marshalErr
 	}
-	return diffSaveErrorResponse{
+	return sourceErrorResponse{
 		status: status,
 		body:   payload,
 	}, nil
 }
 
 // VisitSaveTaskDiffFileResponse writes the encoded error response for SaveTaskDiffFile.
-func (r diffSaveErrorResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
+func (r sourceErrorResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 	return r.write(w)
 }
 
 // VisitSaveProjectDiffFileResponse writes the encoded error response for SaveProjectDiffFile.
-func (r diffSaveErrorResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
+func (r sourceErrorResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitFindWebCodeDefinitionResponse reports failed definition lookups.
+func (r sourceErrorResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
+// VisitFindWebCodeReferencesResponse reports failed reference lookups.
+func (r sourceErrorResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
 	return r.write(w)
 }
 
 // write sends the JSON content type, HTTP status code, and encoded error body.
-func (r diffSaveErrorResponse) write(w http.ResponseWriter) error {
+func (r sourceErrorResponse) write(w http.ResponseWriter) error {
 	w.Header().Set(contentTypeHeader, jsonMedia)
 	w.WriteHeader(r.status)
 	_, err := w.Write(r.body)
 	return err
 }
 
-// encodeDiffFileSaveError classifies a diff-save failure and marshals the corresponding OpenAPI wire model.
-func encodeDiffFileSaveError(err error) (status int, payload []byte, marshalErr error) {
+// encodeSourceError classifies a source operation failure and marshals the corresponding OpenAPI wire model.
+func encodeSourceError(err error) (status int, payload []byte, marshalErr error) {
 	switch {
 	case errors.Is(err, ErrFileInvalidContent),
 		errors.Is(err, ErrBinaryFile),
@@ -307,7 +320,9 @@ func encodeDiffFileSaveError(err error) (status int, payload []byte, marshalErr 
 		errors.Is(err, workspace.ErrInvalidRequest):
 		payload, marshalErr = json.Marshal(webapi.ErrorDetail{Error: err.Error()})
 		return http.StatusBadRequest, payload, marshalErr
-	case errors.Is(err, ErrFilePayloadTooLarge),
+	case errors.Is(err, ErrFileGrantInvalid),
+		errors.Is(err, ErrFileProtectedPath),
+		errors.Is(err, ErrFilePayloadTooLarge),
 		errors.Is(err, ErrFileTooLarge),
 		errors.Is(err, ErrFileNotFound),
 		errors.Is(err, ErrFilePermissionDenied),

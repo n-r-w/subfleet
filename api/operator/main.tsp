@@ -4522,6 +4522,8 @@ model WebFileErrorDetail {
 
 /** Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
 model WebFileResponse {
+  /** The grant allows inspection only. */
+  read_only?: boolean;
   home_path?: string;
   /** OS username of the daemon, when known. */
   host_user?: string;
@@ -4547,6 +4549,80 @@ model WebFileResponse {
   @minValue(1)
   preview_limit_bytes?: int64;
 }
+
+/** Select a grant or checkout file and exactly one clean hash or logical draft. */
+model WebCodeNavigationRequest {
+  token?: string;
+  task_id?: string;
+  project_key?: string;
+  session_id?: string;
+  worktree_id?: string;
+  root?: string;
+  path?: string;
+  /** Zero-based logical line. */
+  @extension("x-go-type", "*int")
+  @minValue(0)
+  line: int32;
+  /** Zero-based UTF-16 column. */
+  @extension("x-go-type", "*int")
+  @minValue(0)
+  character: int32;
+  expected_hash?: string;
+  content?: string;
+}
+
+/** Admitted target with a half-open UTF-16 range. */
+model WebCodeNavigationLocation {
+  token: string;
+  path: string;
+  display_path: string;
+  line: int64;
+  character: int64;
+  end_line: int64;
+  end_character: int64;
+  same_file: boolean;
+  read_only: boolean;
+  preview?: string;
+  /** UTF-16 column of the first preview character. */
+  preview_start?: int64;
+}
+
+/** Empty matches and unavailable analysis are distinct outcomes. */
+model WebCodeNavigationResponse {
+  status: "ok" | "unavailable";
+  locations: WebCodeNavigationLocation[];
+  truncated?: boolean;
+}
+
+@post
+@route("/api/v1/web/code/definition")
+@operationId("FindWebCodeDefinition")
+@tag("web")
+@doc("Find symbol definition in the active source revision.")
+op findWebCodeDefinition(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 409; @body detail: WebFileConflictError | WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 503; @body detail: WebReviewError; };
+
+@post
+@route("/api/v1/web/code/references")
+@operationId("FindWebCodeReferences")
+@tag("web")
+@doc("Find symbol references in the active source revision.")
+op findWebCodeReferences(@body input: WebCodeNavigationRequest): WebCodeNavigationResponse
+  | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 409; @body detail: WebFileConflictError | WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 503; @body detail: WebReviewError; };
 
 model WebFileAvailability {
   /** Granted tokens that currently resolve to regular files on disk. */

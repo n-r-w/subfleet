@@ -168,6 +168,14 @@ type BrowserPathResolver interface {
 	ResolveHostFile(ctx context.Context, owner BrowserOpenOwner, hostPath string) (string, error)
 }
 
+// NavigationFS admits project paths beneath an already authorized root.
+type NavigationFS interface {
+	// NavigationFile rejects protected paths, links and non-regular files.
+	NavigationFile(ctx context.Context, root, relPath string) (string, error)
+	// NavigationPaths returns bounded absolute candidates and a truncation flag.
+	NavigationPaths(ctx context.Context, root string) ([]string, bool, error)
+}
+
 // WriteOutcome reports the verified hash, byte size, and canonical physical path written by an atomic replacement.
 type WriteOutcome struct {
 	// ContentHash is the lowercase hex SHA-256 of the exact bytes written to disk.

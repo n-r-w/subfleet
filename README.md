@@ -173,7 +173,7 @@ git clone https://github.com/n-r-w/subfleet.git &&
   cd subfleet &&
   npm --prefix web ci --ignore-scripts &&
   npm --prefix web run build &&
-  go build -o ./bin/subfleet ./cmd/subfleet
+  go build -tags "$(cat internal/infra/codenav/grammar.tags)" -o ./bin/subfleet ./cmd/subfleet
 ```
 
 Add the directory containing `subfleet` to your `PATH` (or invoke `subfleet` by its absolute path).

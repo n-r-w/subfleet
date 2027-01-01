@@ -94,8 +94,10 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) web.FileA
 
 // RevokeOrigins invalidates file grants for committed deletions without changing host files.
 func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
-	s.grants.revoke(func(origin web.FileOrigin) bool {
-		return (origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, origin.ID)) ||
+	s.grants.revoke(func(key grantKey) bool {
+		origin := key.origin
+		return (key.sessionID != "" && slices.Contains(sessionIDs, key.sessionID)) ||
+			(origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, origin.ID)) ||
 			(origin.Kind == web.FileOriginSession && slices.Contains(sessionIDs, origin.ID))
 	})
 }
@@ -104,6 +106,7 @@ func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	return s.issueGrant(grantKey{
 		origin:       origin,
+		sessionID:    "",
 		scope:        grantScopeHost,
 		path:         resolvedPath,
 		root:         "",
@@ -141,6 +144,7 @@ func (s *Service) buildInspectView(
 	contentHash mo.Option[string],
 ) web.FileInspectView {
 	view := web.FileInspectView{
+		ReadOnly:          key.scope == grantScopeExternal,
 		HomePath:          mo.EmptyableToOption(s.homeDir),
 		HostUser:          s.hostUser,
 		Token:             token,

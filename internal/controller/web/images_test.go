@@ -36,7 +36,27 @@ func TestMessageImageHeaders(t *testing.T) {
 				Data:      tc.data,
 				MediaType: tc.saved,
 			}, nil)
-			svc := New(nil, nil, nil, workbench, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			svc := New(
+				nil,
+				nil,
+				nil,
+				workbench,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+			)
 			req := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodGet,

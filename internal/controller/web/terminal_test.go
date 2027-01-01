@@ -25,7 +25,7 @@ import (
 func TestWebProjectTerminalSelectors(t *testing.T) {
 	t.Parallel()
 	// Arrange explicit blank worktree selectors on both endpoints.
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	blank := " "
 	// Act on both project terminal endpoints.
 	list, listErr := svc.ListWebProjectTerminals(t.Context(), webapi.ListWebProjectTerminalsRequestObject{
@@ -52,7 +52,7 @@ func TestWebTerminalREST(t *testing.T) {
 	t.Parallel()
 	// Arrange an unavailable worktree with retained terminal metadata.
 	uc := NewMockTerminalUsecase(gomock.NewController(t))
-	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil)
+	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil)
 	target := ReviewTarget{
 		Kind:       TargetKindTask,
 		TaskID:     "task",
@@ -185,7 +185,7 @@ func TestWebTerminalHandshakeRejections(t *testing.T) {
 			t.Parallel()
 			// Arrange a Web router with no permitted attachment calls.
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+tc.query, nil)
 			if tc.key != "" {
 				req.Header.Set("Connection", "Upgrade")
@@ -287,7 +287,7 @@ func TestWebTerminalFailures(t *testing.T) {
 			t.Parallel()
 			// Arrange the use case's failure and its matching public request.
 			uc := NewMockTerminalUsecase(gomock.NewController(t))
-			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil)
+			svc := New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, uc, nil, nil, nil, nil, nil, nil)
 			target := ReviewTarget{
 				Kind:       TargetKindTask,
 				TaskID:     "task",

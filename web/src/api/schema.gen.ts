@@ -192,6 +192,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/code/definition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Find symbol definition in the active source revision. */
+        post: operations["FindWebCodeDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/code/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Find symbol references in the active source revision. */
+        post: operations["FindWebCodeReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/directories": {
         parameters: {
             query?: never;
@@ -3028,6 +3062,57 @@ export interface components {
             /** @description Original error or diagnostic when present. */
             error?: string;
         };
+        /** @description Admitted target with a half-open UTF-16 range. */
+        WebCodeNavigationLocation: {
+            token: string;
+            path: string;
+            display_path: string;
+            /** Format: int64 */
+            line: number;
+            /** Format: int64 */
+            character: number;
+            /** Format: int64 */
+            end_line: number;
+            /** Format: int64 */
+            end_character: number;
+            same_file: boolean;
+            read_only: boolean;
+            preview?: string;
+            /**
+             * Format: int64
+             * @description UTF-16 column of the first preview character.
+             */
+            preview_start?: number;
+        };
+        /** @description Select a grant or checkout file and exactly one clean hash or logical draft. */
+        WebCodeNavigationRequest: {
+            token?: string;
+            task_id?: string;
+            project_key?: string;
+            session_id?: string;
+            worktree_id?: string;
+            root?: string;
+            path?: string;
+            /**
+             * Format: int32
+             * @description Zero-based logical line.
+             */
+            line: number;
+            /**
+             * Format: int32
+             * @description Zero-based UTF-16 column.
+             */
+            character: number;
+            expected_hash?: string;
+            content?: string;
+        };
+        /** @description Empty matches and unavailable analysis are distinct outcomes. */
+        WebCodeNavigationResponse: {
+            /** @enum {string} */
+            status: "ok" | "unavailable";
+            locations: components["schemas"]["WebCodeNavigationLocation"][];
+            truncated?: boolean;
+        };
         WebCommandError: {
             error: string;
             field?: string;
@@ -3400,6 +3485,8 @@ export interface components {
         WebFilePreviewKind: "markdown" | "html" | "text" | "image" | "pdf" | "oversized" | "binary";
         /** @description Metadata and optional inline text for a transcript-linked or browser-opened file grant. */
         WebFileResponse: {
+            /** @description The grant allows inspection only. */
+            read_only?: boolean;
             home_path?: string;
             /** @description OS username of the daemon, when known. */
             host_user?: string;
@@ -5814,6 +5901,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebChatTitleStatusResponse"];
+                };
+            };
+        };
+    };
+    FindWebCodeDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCodeNavigationRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCodeNavigationResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileConflictError"] | components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    FindWebCodeReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCodeNavigationRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCodeNavigationResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileConflictError"] | components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
                 };
             };
         };

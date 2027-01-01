@@ -270,6 +270,7 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	// Act and assert unknown grant scopes fail explicitly with ErrFileGrantInvalid instead of calling hostWriter.
 	unknownScopeToken := svc.grants.issue(grantKey{
 		origin:       sessionOrigin("s1"),
+		sessionID:    "",
 		scope:        grantScope("unknown"),
 		path:         "/host.txt",
 		root:         "",

@@ -534,6 +534,160 @@ paths:
                 $ref: '#/components/schemas/WebChatTitleStatusResponse'
       tags:
         - web
+  /api/v1/web/code/definition:
+    post:
+      operationId: FindWebCodeDefinition
+      description: Find symbol definition in the active source revision.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCodeNavigationResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileConflictError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCodeNavigationRequest'
+  /api/v1/web/code/references:
+    post:
+      operationId: FindWebCodeReferences
+      description: Find symbol references in the active source revision.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCodeNavigationResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileConflictError'
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                  - $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebCodeNavigationRequest'
   /api/v1/web/directories:
     get:
       operationId: ListDirectories
@@ -10079,6 +10233,103 @@ components:
           type: string
           description: Original error or diagnostic when present.
       description: Terminal execution facts for an immediate child of the timeline owner.
+    WebCodeNavigationLocation:
+      type: object
+      required:
+        - token
+        - path
+        - display_path
+        - line
+        - character
+        - end_line
+        - end_character
+        - same_file
+        - read_only
+      properties:
+        token:
+          type: string
+        path:
+          type: string
+        display_path:
+          type: string
+        line:
+          type: integer
+          format: int64
+        character:
+          type: integer
+          format: int64
+        end_line:
+          type: integer
+          format: int64
+        end_character:
+          type: integer
+          format: int64
+        same_file:
+          type: boolean
+        read_only:
+          type: boolean
+        preview:
+          type: string
+        preview_start:
+          type: integer
+          format: int64
+          description: UTF-16 column of the first preview character.
+      description: Admitted target with a half-open UTF-16 range.
+    WebCodeNavigationRequest:
+      type: object
+      required:
+        - line
+        - character
+      properties:
+        token:
+          type: string
+        task_id:
+          type: string
+        project_key:
+          type: string
+        session_id:
+          type: string
+        worktree_id:
+          type: string
+        root:
+          type: string
+        path:
+          type: string
+        line:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Zero-based logical line.
+          x-go-type: '*int'
+        character:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Zero-based UTF-16 column.
+          x-go-type: '*int'
+        expected_hash:
+          type: string
+        content:
+          type: string
+      description: Select a grant or checkout file and exactly one clean hash or logical draft.
+    WebCodeNavigationResponse:
+      type: object
+      required:
+        - status
+        - locations
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - unavailable
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebCodeNavigationLocation'
+        truncated:
+          type: boolean
+      description: Empty matches and unavailable analysis are distinct outcomes.
     WebCommandError:
       type: object
       required:
@@ -10993,6 +11244,9 @@ components:
         - media_type
         - preview_kind
       properties:
+        read_only:
+          type: boolean
+          description: The grant allows inspection only.
         home_path:
           type: string
         host_user:
