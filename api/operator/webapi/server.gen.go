@@ -659,6 +659,7 @@ const (
 	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
 	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
 	WebFileBrowserErrorUnknownProject     WebFileBrowserErrorCode = "unknown_project"
+	WebFileBrowserErrorUnknownSession     WebFileBrowserErrorCode = "unknown_session"
 	WebFileBrowserErrorUnknownTask        WebFileBrowserErrorCode = "unknown_task"
 	WebFileBrowserErrorUnknownWorktree    WebFileBrowserErrorCode = "unknown_worktree"
 )
@@ -683,6 +684,8 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	case WebFileBrowserErrorStaleCheckout:
 		return true
 	case WebFileBrowserErrorUnknownProject:
+		return true
+	case WebFileBrowserErrorUnknownSession:
 		return true
 	case WebFileBrowserErrorUnknownTask:
 		return true
@@ -766,6 +769,7 @@ const (
 	WebFileErrorProtectedPath      WebFileErrorCode = "protected_path"
 	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
 	WebFileErrorUnknownProject     WebFileErrorCode = "unknown_project"
+	WebFileErrorUnknownSession     WebFileErrorCode = "unknown_session"
 	WebFileErrorUnknownTask        WebFileErrorCode = "unknown_task"
 	WebFileErrorUnknownWorktree    WebFileErrorCode = "unknown_worktree"
 )
@@ -794,6 +798,8 @@ func (e WebFileErrorCode) Valid() bool {
 	case WebFileErrorStaleCheckout:
 		return true
 	case WebFileErrorUnknownProject:
+		return true
+	case WebFileErrorUnknownSession:
 		return true
 	case WebFileErrorUnknownTask:
 		return true
@@ -3089,6 +3095,9 @@ type WebCodeNavigationRequest struct {
 	TaskId     *string `json:"task_id,omitempty"`
 	Token      *string `json:"token,omitempty"`
 	WorktreeId *string `json:"worktree_id,omitempty"`
+
+	// WorktreePath Live checkout, exclusive with token and recorded selectors.
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebCodeNavigationResponse Empty matches and unavailable analysis are distinct outcomes.
@@ -4190,11 +4199,17 @@ type WebOpenFileRequest struct {
 	// Scope Boundary within which the file is opened.
 	Scope WebOpenFileScope `json:"scope"`
 
+	// SessionId Task member for project scope only.
+	SessionId *string `json:"session_id,omitempty"`
+
 	// TaskId Task to which the file grant is attributed, when opening from a chat.
 	TaskId *string `json:"task_id,omitempty"`
 
 	// WorktreeId Linked checkout selection, allowed only for a project-relative open from Project View.
 	WorktreeId *string `json:"worktree_id,omitempty"`
+
+	// WorktreePath Live checkout for project scope only, exclusive with recorded selectors.
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebOpenFileScope Path boundary used when opening a file in the browser.
@@ -4498,9 +4513,10 @@ type WebProjectSummary struct {
 
 // WebProjectTerminalCreateRequest Optional registered linked checkout and initial PTY dimensions.
 type WebProjectTerminalCreateRequest struct {
-	Cols       *int32  `json:"cols,omitempty"`
-	Rows       *int32  `json:"rows,omitempty"`
-	WorktreeId *string `json:"worktree_id,omitempty"`
+	Cols         *int32  `json:"cols,omitempty"`
+	Rows         *int32  `json:"rows,omitempty"`
+	WorktreeId   *string `json:"worktree_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebProjectTreeResponse Bounded listing of immediate children within the verified selected directory.
@@ -5481,9 +5497,10 @@ type WebTasksResponse struct {
 
 // WebTerminalCreateRequest Optional member scope and initial PTY dimensions.
 type WebTerminalCreateRequest struct {
-	Cols      *int32  `json:"cols,omitempty"`
-	Rows      *int32  `json:"rows,omitempty"`
-	SessionId *string `json:"session_id,omitempty"`
+	Cols         *int32  `json:"cols,omitempty"`
+	Rows         *int32  `json:"rows,omitempty"`
+	SessionId    *string `json:"session_id,omitempty"`
+	WorktreePath *string `json:"worktree_path,omitempty"`
 }
 
 // WebTerminalError Machine-readable category and diagnostic text.
@@ -6130,13 +6147,15 @@ type SaveProjectDiffFile500JSONResponseBody struct {
 
 // GetProjectFileDecorationsParams defines parameters for GetProjectFileDecorations.
 type GetProjectFileDecorationsParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
-	Automatic  *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	Automatic    *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // SearchProjectFilesParams defines parameters for SearchProjectFiles.
 type SearchProjectFilesParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
 
 	// Q Name or path query.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -6150,7 +6169,8 @@ type SearchProjectFilesParams struct {
 
 // GetProjectFileTreeParams defines parameters for GetProjectFileTree.
 type GetProjectFileTreeParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
 
 	// Path Slash-relative directory path; omit for the root.
 	Path *string `form:"path,omitempty" json:"path,omitempty"`
@@ -6179,7 +6199,8 @@ type GetWebProjectSettingsParams struct {
 
 // ListWebProjectTerminalsParams defines parameters for ListWebProjectTerminals.
 type ListWebProjectTerminalsParams struct {
-	WorktreeId *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreeId   *string `form:"worktree_id,omitempty" json:"worktree_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
 }
 
 // GetProjectWorktreesParams defines parameters for GetProjectWorktrees.
@@ -6319,11 +6340,16 @@ type SaveTaskDiffFile500JSONResponseBody struct {
 
 // GetTaskFileDecorationsParams defines parameters for GetTaskFileDecorations.
 type GetTaskFileDecorationsParams struct {
-	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+	Automatic    *bool   `form:"automatic,omitempty" json:"automatic,omitempty"`
 }
 
 // SearchTaskFilesParams defines parameters for SearchTaskFiles.
 type SearchTaskFilesParams struct {
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+
 	// Q Name or path query.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
@@ -6336,6 +6362,9 @@ type SearchTaskFilesParams struct {
 
 // GetTaskFileTreeParams defines parameters for GetTaskFileTree.
 type GetTaskFileTreeParams struct {
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
+
 	// Path Slash-relative directory path; omit for the root.
 	Path *string `form:"path,omitempty" json:"path,omitempty"`
 
@@ -6422,7 +6451,8 @@ type GetStopScopeParams struct {
 
 // ListWebTerminalsParams defines parameters for ListWebTerminals.
 type ListWebTerminalsParams struct {
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	SessionId    *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	WorktreePath *string `form:"worktree_path,omitempty" json:"worktree_path,omitempty"`
 }
 
 // SelectWorkflow409JSONResponseBody defines the 409 response body for SelectWorkflow for application/json ContentType.
@@ -10838,6 +10868,19 @@ func (siw *ServerInterfaceWrapper) GetProjectFileDecorations(w http.ResponseWrit
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetProjectFileDecorationsParams
 
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "worktree_id" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_id", r.URL.Query(), &params.WorktreeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -10892,6 +10935,19 @@ func (siw *ServerInterfaceWrapper) SearchProjectFiles(w http.ResponseWriter, r *
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchProjectFilesParams
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "worktree_id" -------------
 
@@ -10973,6 +11029,19 @@ func (siw *ServerInterfaceWrapper) GetProjectFileTree(w http.ResponseWriter, r *
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetProjectFileTreeParams
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "worktree_id" -------------
 
@@ -11777,6 +11846,19 @@ func (siw *ServerInterfaceWrapper) ListWebProjectTerminals(w http.ResponseWriter
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
 		}
 		return
 	}
@@ -12949,6 +13031,32 @@ func (siw *ServerInterfaceWrapper) GetTaskFileDecorations(w http.ResponseWriter,
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetTaskFileDecorationsParams
 
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "automatic" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
@@ -12990,6 +13098,32 @@ func (siw *ServerInterfaceWrapper) SearchTaskFiles(w http.ResponseWriter, r *htt
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchTaskFilesParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "q" -------------
 
@@ -13058,6 +13192,32 @@ func (siw *ServerInterfaceWrapper) GetTaskFileTree(w http.ResponseWriter, r *htt
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetTaskFileTreeParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "path" -------------
 
@@ -14270,6 +14430,19 @@ func (siw *ServerInterfaceWrapper) ListWebTerminals(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "worktree_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "worktree_path", r.URL.Query(), &params.WorktreePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "worktree_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "worktree_path", Err: err})
 		}
 		return
 	}
@@ -21006,6 +21179,20 @@ func (response ListWebProjectTerminals400JSONResponse) VisitListWebProjectTermin
 	return err
 }
 
+type ListWebProjectTerminals403JSONResponse WebTerminalError
+
+func (response ListWebProjectTerminals403JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWebProjectTerminals404JSONResponse WebTerminalError
 
 func (response ListWebProjectTerminals404JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
@@ -21016,6 +21203,34 @@ func (response ListWebProjectTerminals404JSONResponse) VisitListWebProjectTermin
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminals409JSONResponse WebTerminalError
+
+func (response ListWebProjectTerminals409JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebProjectTerminals422JSONResponse WebTerminalError
+
+func (response ListWebProjectTerminals422JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -26339,6 +26554,20 @@ func (response ListWebTerminals400JSONResponse) VisitListWebTerminalsResponse(w 
 	return err
 }
 
+type ListWebTerminals403JSONResponse WebTerminalError
+
+func (response ListWebTerminals403JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWebTerminals404JSONResponse WebTerminalError
 
 func (response ListWebTerminals404JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
@@ -26349,6 +26578,34 @@ func (response ListWebTerminals404JSONResponse) VisitListWebTerminalsResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebTerminals409JSONResponse WebTerminalError
+
+func (response ListWebTerminals409JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWebTerminals422JSONResponse WebTerminalError
+
+func (response ListWebTerminals422JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }

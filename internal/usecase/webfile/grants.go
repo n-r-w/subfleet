@@ -20,30 +20,31 @@ const (
 	tokenBytes       = 16
 )
 
-// grantScope distinguishes browser, review, host and read-only external grants.
-type grantScope string
+// grantAdmission distinguishes the original browser, review or host policy.
+type grantAdmission string
 
-// Opening scopes preserved in grant provenance keys.
+// Admission routes preserved in grant provenance keys.
 const (
-	grantScopeExternal grantScope = "external"
-	grantScopeReview   grantScope = "review"
-	grantScopeHost     grantScope = "host"
-	grantScopeProject  grantScope = "project"
+	grantAdmissionReview  grantAdmission = "review"
+	grantAdmissionHost    grantAdmission = "host"
+	grantAdmissionProject grantAdmission = "project"
 )
 
-// grantKey uniquely identifies a file grant within one origin and opening scope.
+// grantKey uniquely identifies a file grant within one origin and opening admission.
 type grantKey struct {
 	origin       web.FileOrigin    // Owner of the file grant.
 	sessionID    mo.Option[string] // Selected member of a task review, if any.
-	scope        grantScope        // Opening scope governing write admission and deduplication.
+	admission    grantAdmission    // Original route governing write admission and deduplication.
 	path         string            // Resolved host path authorized by the grant.
 	root         string            // Admitted checkout root for project-scoped grants.
+	isReadOnly   bool              // External navigation may inspect but never write.
+	worktreePath string            // Live physical checkout selector.
 	checkoutID   string            // Linked checkout selector for linked-worktree project grants.
 	relativePath string            // Checkout-relative path, retained as an anchor for linked external grants.
 }
 
 // readOnly reports whether the grant permits inspection but not edits.
-func (k grantKey) readOnly() bool { return k.scope == grantScopeExternal }
+func (k grantKey) readOnly() bool { return k.isReadOnly }
 
 // navigationRoot excludes retained checkout anchors that cannot authorize discovery.
 func (k grantKey) navigationRoot() string {
@@ -60,9 +61,11 @@ func (k grantKey) browserOwner() BrowserOpenOwner {
 		kind = BrowserOwnerProject
 	}
 	return BrowserOpenOwner{
-		Kind:       kind,
-		OwnerID:    k.origin.ID,
-		WorktreeID: mo.EmptyableToOption(k.checkoutID),
+		Kind:         kind,
+		OwnerID:      k.origin.ID,
+		WorktreeID:   mo.EmptyableToOption(k.checkoutID),
+		SessionID:    k.sessionID,
+		WorktreePath: mo.EmptyableToOption(k.worktreePath),
 	}
 }
 
@@ -84,6 +87,7 @@ func (k grantKey) reviewCheckout() FileCheckout {
 		SessionID:    k.sessionID,
 		ProjectKey:   mo.None[string](),
 		WorktreeID:   mo.None[string](),
+		WorktreePath: mo.EmptyableToOption(k.worktreePath),
 		ExpectedRoot: k.root,
 	}
 }

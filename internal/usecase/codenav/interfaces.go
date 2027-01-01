@@ -18,13 +18,14 @@ type Access interface {
 
 // Selection carries only file identity and checkout assertions.
 type Selection struct {
-	Token      string            // Viewer grant, exclusive of checkout fields.
-	TaskID     string            // Parent task for task reviews.
-	SessionID  mo.Option[string] // Selected member checkout.
-	ProjectKey string            // Registered project for project reviews.
-	WorktreeID mo.Option[string] // Selected linked checkout.
-	Root       string            // Expected Git top level.
-	Path       string            // Relative working-tree file.
+	Token        string            // Viewer grant, exclusive of checkout fields.
+	TaskID       string            // Parent task for task reviews.
+	SessionID    mo.Option[string] // Selected member checkout.
+	ProjectKey   string            // Registered project for project reviews.
+	WorktreeID   mo.Option[string] // Selected linked checkout.
+	WorktreePath mo.Option[string] // Live checkout selected by physical path.
+	Root         string            // Expected Git top level.
+	Path         string            // Relative working-tree file.
 }
 
 // Source binds a disk snapshot to the authorized workspace.

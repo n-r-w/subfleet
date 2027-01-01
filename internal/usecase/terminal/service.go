@@ -88,7 +88,7 @@ func (s *Service) ListTerminals(ctx context.Context, target web.ReviewTarget) (w
 		LaunchError: nil,
 	}
 	origin, err := s.lookupScope(ctx, target)
-	if errors.Is(err, workspace.ErrNoWorkingDirectory) {
+	if target.WorktreePath.IsNone() && errors.Is(err, workspace.ErrNoWorkingDirectory) {
 		list.LaunchError = err
 		return list, nil
 	}
@@ -109,7 +109,7 @@ func (s *Service) ListTerminals(ctx context.Context, target web.ReviewTarget) (w
 	})
 	if closing {
 		list.LaunchError = web.ErrTerminalShutdown
-	} else {
+	} else if target.WorktreePath.IsNone() {
 		list.LaunchError = s.verify(ctx, origin)
 	}
 	return list, nil

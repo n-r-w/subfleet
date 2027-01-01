@@ -24,13 +24,14 @@ func (s *Service) NavigateCode(ctx context.Context, cmd web.CodeNavigationComman
 	source, err := s.access.OpenNavigation(
 		ctx,
 		Selection{
-			Token:      cmd.Token,
-			TaskID:     cmd.Target.TaskID,
-			SessionID:  cmd.Target.SessionID,
-			ProjectKey: cmd.Target.ProjectKey,
-			WorktreeID: cmd.Target.WorktreeID,
-			Root:       cmd.Root,
-			Path:       cmd.Path,
+			Token:        cmd.Token,
+			TaskID:       cmd.Target.TaskID,
+			SessionID:    cmd.Target.SessionID,
+			ProjectKey:   cmd.Target.ProjectKey,
+			WorktreeID:   cmd.Target.WorktreeID,
+			WorktreePath: cmd.Target.WorktreePath,
+			Root:         cmd.Root,
+			Path:         cmd.Path,
 		},
 	)
 	if err != nil {

@@ -19,11 +19,13 @@ type DirectoryResolver interface {
 	VerifySessionDirectory(context.Context, string, mo.Option[string]) (string, error)
 	// ProjectCheckoutScope returns the recorded project checkout directory without probing disk.
 	ProjectCheckoutScope(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error)
-	// ResolveProjectCheckoutDirectory verifies the live directory of a registered project checkout.
+	// ResolveTaskWorktreePath verifies a live worktree against the task repository.
+	ResolveTaskWorktreePath(ctx context.Context, taskID, worktreePath string) (string, error)
+	// ResolveProjectCheckoutDirectory verifies the selected project checkout.
 	ResolveProjectCheckoutDirectory(
 		ctx context.Context,
 		projectKey string,
-		worktreeID mo.Option[string],
+		worktreeID, worktreePath mo.Option[string],
 	) (string, error)
 	// CheckLaunchGuarded reports whether the directory is excluded from new launches.
 	CheckLaunchGuarded(ctx context.Context, cwd string) (bool, error)

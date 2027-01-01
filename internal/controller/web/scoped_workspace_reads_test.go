@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -22,7 +24,14 @@ func TestFileDecorationBatches(t *testing.T) {
 		path   string
 		target FileBrowserTarget
 	}{
-		{name: "task", path: "/api/v1/web/tasks/task-1/file-decorations", target: taskFileBrowserTarget("task-1")},
+		{name: "task", path: "/api/v1/web/tasks/task-1/file-decorations", target: FileBrowserTarget{
+			Kind:         TargetKindTask,
+			TaskID:       "task-1",
+			ProjectKey:   "",
+			SessionID:    mo.None[string](),
+			WorktreeID:   mo.None[string](),
+			WorktreePath: mo.None[string](),
+		}},
 		{name: "project", path: "/api/v1/web/projects/project-1/file-decorations", target: projectDecorationTestTarget(t)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,7 +101,7 @@ func TestFileDecorationBatches(t *testing.T) {
 // projectDecorationTestTarget selects the main checkout used by the project route.
 func projectDecorationTestTarget(t *testing.T) FileBrowserTarget {
 	t.Helper()
-	target, err := projectFileBrowserTarget("project-1", nil)
+	target, err := browserTarget(projectReviewTarget("project-1", nil, nil))
 	require.NoError(t, err)
 	return target
 }

@@ -162,7 +162,43 @@ backends:
 	require.NoError(t, err)
 	seedTerminalTask(t, daemon, "removed-chat", checkout)
 	seedTerminalTask(t, daemon, "protected-chat", protected)
-	term := createTerminalTab(t, ctx, client, "removed-chat")
+	root, err = filepath.EvalSymlinks(root)
+	require.NoError(t, err)
+	seedTerminalTask(t, daemon, "main-chat", root)
+	// Act through the main chat's live sibling rather than the recorded linked chat.
+	create := operator.WebTerminalCreateRequest{
+		WorktreePath: &checkout,
+		SessionId:    nil,
+		Cols:         nil,
+		Rows:         nil,
+	}
+	opened, err := client.CreateWebTerminalWithResponse(ctx, "main-chat", create)
+	require.NoError(t, err)
+	require.NotNil(t, opened.JSON201, string(opened.Body))
+	term := opened.JSON201
+	params := &operator.ListWebTerminalsParams{
+		WorktreePath: &checkout,
+		SessionId:    nil,
+	}
+	live, err := client.ListWebTerminalsWithResponse(ctx, "main-chat", params)
+	// Assert the verified sibling shares the physical terminal pool.
+	require.NoError(t, err)
+	require.NotNil(t, live.JSON200, string(live.Body))
+	require.Len(t, live.JSON200.Sessions, 1)
+	require.Equal(t, term.Id, live.JSON200.Sessions[0].Id)
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{{protected, http.StatusForbidden}, {t.TempDir(), http.StatusConflict}} {
+		// Act on a protected directory or a directory outside the live inventory.
+		denied, denyErr := client.ListWebTerminalsWithResponse(ctx, "main-chat", &operator.ListWebTerminalsParams{
+			WorktreePath: &tc.path,
+			SessionId:    nil,
+		})
+		// Assert no session data is exposed.
+		require.NoError(t, denyErr)
+		require.Equal(t, tc.status, denied.StatusCode(), string(denied.Body))
+	}
 
 	// Act with a cross-origin handshake on the dedicated loopback listener.
 	options := websocket.DialOptions{
@@ -181,6 +217,13 @@ backends:
 
 	// Act by removing the checkout, then list and attempt another launch.
 	workspaceGit(t, root, "worktree", "remove", checkout)
+	lost, err := client.ListWebTerminalsWithResponse(ctx, "main-chat", params)
+	require.NoError(t, err)
+	require.NotNil(t, lost.JSON422, string(lost.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeMissingDirectory, lost.JSON422.Code)
+	refused, err := client.CreateWebTerminalWithResponse(ctx, "main-chat", create)
+	require.NoError(t, err)
+	require.NotNil(t, refused.JSON422, string(refused.Body))
 	list, err := client.ListWebTerminalsWithResponse(ctx, "removed-chat", nil)
 	require.NoError(t, err)
 	require.NotNil(t, list.JSON200)
@@ -309,7 +352,7 @@ func TestWebTerminalBackpressure(t *testing.T) {
 
 // TestWebTerminalMemberOrigin verifies a shared task path cannot bypass the member's recorded Git identity.
 func TestWebTerminalMemberOrigin(t *testing.T) {
-	// Arrange an unbound registered task and an owned session at the same path with its own Git identity.
+	// Arrange an unbound registered task and an owned session in a subdirectory with its own Git identity.
 	t.Setenv("SHELL", "/bin/sh")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -318,6 +361,9 @@ func TestWebTerminalMemberOrigin(t *testing.T) {
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	workspaceGit(t, cwd, "init")
+	sub := filepath.Join(cwd, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "note.txt"), []byte("member"), 0o600))
 	seedTerminalTask(t, daemon, "member-task", cwd)
 	seedTerminalTask(t, daemon, "different-task", cwd)
 	require.NoError(t, daemon.db.Transact(ctx, func(tx *sql.Tx) error {
@@ -327,18 +373,21 @@ func TestWebTerminalMemberOrigin(t *testing.T) {
  launch_settings_json,driver_launch_json,git_common_dir)
  VALUES('terminal-member','member-task','local','worker','fixture','pi_rpc','fixture',?,?,'','suspended',
  0,0,'h','1',1,1,1,'{}','{}',?)`
-		_, err := tx.ExecContext(ctx, session, cwd, cwd, filepath.Join(cwd, ".git"))
+		_, err := tx.ExecContext(ctx, session, sub, sub, filepath.Join(cwd, ".git"))
 		return err
 	}))
 	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
 	require.NoError(t, err)
 	member := "terminal-member"
 	req := operator.WebTerminalCreateRequest{
-		SessionId: &member,
-		Cols:      nil,
-		Rows:      nil,
+		WorktreePath: nil,
+		SessionId:    &member,
+		Cols:         nil,
+		Rows:         nil,
 	}
 
+	// Act on the member's exact Files root and on a foreign task with the same physical root.
+	checkMemberFiles(t, client, member, sub)
 	// Act by launching a tab for the verified member.
 	created, err := client.CreateWebTerminalWithResponse(ctx, "member-task", req)
 	require.NoError(t, err)
@@ -361,7 +410,10 @@ func TestWebTerminalMemberOrigin(t *testing.T) {
 	list, err := client.ListWebTerminalsWithResponse(
 		ctx,
 		"member-task",
-		&operator.ListWebTerminalsParams{SessionId: &member},
+		&operator.ListWebTerminalsParams{
+			WorktreePath: nil,
+			SessionId:    &member,
+		},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, list.JSON200)

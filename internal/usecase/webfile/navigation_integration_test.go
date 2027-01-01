@@ -46,22 +46,24 @@ func TestNavigationSession(t *testing.T) {
 	browser := projectdir.NewBrowser(host, base)
 	authorizer := NewMockRootVerifier(gomock.NewController(t))
 	selection := codenav.Selection{
-		Token:      "",
-		TaskID:     "task",
-		SessionID:  mo.Some("member"),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-		Root:       root,
-		Path:       "main.ts",
+		WorktreePath: mo.None[string](),
+		Token:        "",
+		TaskID:       "task",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+		Root:         root,
+		Path:         "main.ts",
 	}
 	authTarget := webfile.FileCheckout{
+		WorktreePath: mo.None[string](),
 		TaskID:       "task",
 		SessionID:    selection.SessionID,
 		ProjectKey:   mo.None[string](),
 		WorktreeID:   mo.None[string](),
 		ExpectedRoot: root,
 	}
-	authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(nil).Times(4)
+	authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(nil).Times(5)
 	files := webfile.New(host, host, browser, time.Now, base, mo.None[string](), nil, nil, nil, browser, authorizer)
 	// Act on the selected working file.
 	opened, err := files.OpenNavigation(ctx, selection)
@@ -143,6 +145,11 @@ func TestNavigationSession(t *testing.T) {
 		require.NoError(t, readErr)
 		require.Equal(t, "next", string(data))
 	}
+	// Act after the member checkout becomes guarded.
+	authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(review.ErrStale)
+	_, err = files.InspectFile(ctx, target.Token)
+	// Assert external reads still require the original review root.
+	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
 	// Act by revoking only the selected session and reopening its grant.
 	files.RevokeOrigins(nil, []string{"member"})
 	_, err = files.InspectFile(ctx, local.Token)
@@ -269,13 +276,14 @@ func TestNavigationAliases(t *testing.T) {
 	require.Equal(t, 1, self.Locations[0].Line)
 	// Arrange a selected route that changes after analysis.
 	active, err := files.OpenNavigation(ctx, codenav.Selection{
-		Token:      "",
-		TaskID:     "task",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-		Root:       root,
-		Path:       "main.ts",
+		WorktreePath: mo.None[string](),
+		Token:        "",
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+		Root:         root,
+		Path:         "main.ts",
 	})
 	require.NoError(t, err)
 	// Act on the second alias before either link changes.
@@ -409,12 +417,13 @@ func TestNavigationReplacement(t *testing.T) {
 // tokenSelection requests navigation using only an existing viewer grant.
 func tokenSelection(token string) codenav.Selection {
 	return codenav.Selection{
-		Token:      token,
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-		Root:       "",
-		Path:       "",
+		WorktreePath: mo.None[string](),
+		Token:        token,
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+		Root:         "",
+		Path:         "",
 	}
 }

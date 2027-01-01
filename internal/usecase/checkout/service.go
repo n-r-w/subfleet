@@ -77,12 +77,16 @@ func (s *Service) ProjectCheckoutScope(
 	return binding.PhysicalCWD, err
 }
 
-// ResolveProjectCheckoutDirectory verifies the live directory of a registered checkout.
+// ResolveProjectCheckoutDirectory verifies a recorded or live project checkout.
 func (s *Service) ResolveProjectCheckoutDirectory(
 	ctx context.Context,
 	projectKey string,
-	worktreeID mo.Option[string],
+	worktreeID, worktreePath mo.Option[string],
 ) (string, error) {
+	if path, ok := worktreePath.Get(); ok {
+		row, err := s.VerifyProjectWorktreePath(ctx, projectKey, path)
+		return row.PhysicalPath, err
+	}
 	binding, err := s.resolveProjectCheckout(ctx, projectKey, worktreeID)
 	return binding.PhysicalCWD, err
 }
@@ -161,4 +165,48 @@ func (s *Service) recordedProjectCheckout(
 // CheckLaunchGuarded reports whether the writer excludes launches at the directory.
 func (s *Service) CheckLaunchGuarded(ctx context.Context, cwd string) (bool, error) {
 	return s.repo.CheckoutGuarded(ctx, cwd)
+}
+
+// ResolveTaskCheckoutDirectory verifies the task, selected member or live worktree.
+func (s *Service) ResolveTaskCheckoutDirectory(
+	ctx context.Context,
+	id string,
+	session, path mo.Option[string],
+) (string, error) {
+	if p, ok := path.Get(); ok {
+		return s.ResolveTaskWorktreePath(ctx, id, p)
+	}
+	if session.IsNone() {
+		return s.ResolveTaskDirectory(ctx, id)
+	}
+	origins, i, err := s.selectOrigin(ctx, id, session)
+	if err != nil {
+		return "", err
+	}
+	physical, err := s.VerifySessionDirectory(ctx, origins[i].PhysicalCWD, origins[i].GitCommonDir)
+	if err != nil {
+		return "", err
+	}
+	if guardErr := s.checkMemberGuard(ctx, physical); guardErr != nil {
+		return "", guardErr
+	}
+	return physical, nil
+}
+
+// checkMemberGuard excludes member paths during provisioning or removal.
+func (s *Service) checkMemberGuard(ctx context.Context, physical string) error {
+	guarded, err := s.CheckoutGuarded(ctx, physical)
+	if err != nil {
+		return err
+	}
+	if guarded {
+		return workspace.ErrStaleCheckout
+	}
+	return nil
+}
+
+// ResolveTaskWorktreePath admits an exact live task checkout.
+func (s *Service) ResolveTaskWorktreePath(ctx context.Context, id, path string) (string, error) {
+	root, err := s.pathRoot(ctx, id, mo.None[string](), path)
+	return root.path, err
 }

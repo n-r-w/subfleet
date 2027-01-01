@@ -78,12 +78,12 @@ func TestCodeNavigation(t *testing.T) {
 			Token:   "",
 			Content: mo.None[string](),
 			Target: ReviewTarget{
-				WorktreePath: mo.None[string](),
+				WorktreePath: mo.Some("/p"),
 				TaskID:       "",
 				SessionID:    mo.None[string](),
 				Kind:         TargetKindProject,
 				ProjectKey:   "p",
-				WorktreeID:   mo.Some("w"),
+				WorktreeID:   mo.None[string](),
 			},
 			Root:         "/p",
 			Path:         "a",
@@ -115,7 +115,7 @@ func TestCodeNavigation(t *testing.T) {
 		t,
 		nav,
 		"references",
-		`{"project_key":"p","worktree_id":"w","root":"/p","path":"a","line":1,"character":2,"expected_hash":"hash"}`,
+		`{"project_key":"p","worktree_path":"/p","root":"/p","path":"a","line":1,"character":2,"expected_hash":"hash"}`,
 	)
 	// Assert the grant, range, and present zero preview offset survive mapping.
 	require.Equal(t, 200, rec.Code)
@@ -166,6 +166,7 @@ func TestInvalidNavigation(t *testing.T) {
 		`{"token":"t","line":0,"character":0,"content":"","expected_hash":"h"}`,
 		`{"token":"t","line":0,"character":0}`,
 		`{"token":"t","line":0,"character":0,"content":"","root":"/"}`,
+		`{"token":"x","worktree_path":"/w","line":0,"character":0,"content":""}`,
 		`{"task_id":"t","worktree_id":"w","root":"/","path":"a","line":0,"character":0,"content":""}`,
 		`{"task_id":"t","project_key":"p","root":"/","path":"a","line":0,"character":0,"content":""}`,
 	} {

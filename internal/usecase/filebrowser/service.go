@@ -33,9 +33,9 @@ func New(checkouts Workspaces, files BrowserFS) *Service {
 // checkoutDirectory verifies the selected task or registered project checkout.
 func (s *Service) checkoutDirectory(ctx context.Context, owner webfile.BrowserOpenOwner) (string, error) {
 	if owner.Kind == webfile.BrowserOwnerProject {
-		return s.checkouts.ResolveProjectCheckoutDirectory(ctx, owner.OwnerID, owner.WorktreeID)
+		return s.checkouts.ResolveProjectCheckoutDirectory(ctx, owner.OwnerID, owner.WorktreeID, owner.WorktreePath)
 	}
-	return s.checkouts.ResolveTaskDirectory(ctx, owner.OwnerID)
+	return s.checkouts.ResolveTaskCheckoutDirectory(ctx, owner.OwnerID, owner.SessionID, owner.WorktreePath)
 }
 
 // ResolveProjectFile verifies the owner's base and admits a file within it.
@@ -50,7 +50,10 @@ func (s *Service) ResolveProjectFile(
 	}
 	path, err := s.files.ValidateProjectFile(ctx, root, relPath)
 	if err != nil {
-		return webfile.ResolvedProjectFile{}, admissionError(err)
+		return webfile.ResolvedProjectFile{
+			Root: root,
+			Path: "",
+		}, admissionError(err)
 	}
 	return webfile.ResolvedProjectFile{
 		Root: root,

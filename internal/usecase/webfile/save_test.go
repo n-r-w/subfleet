@@ -33,15 +33,19 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	ctx := t.Context()
 
 	target := web.FileBrowserTarget{
-		Kind:       web.TargetKindProject,
-		TaskID:     "",
-		ProjectKey: "proj-1",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         web.TargetKindProject,
+		TaskID:       "",
+		ProjectKey:   "proj-1",
+		WorktreeID:   mo.None[string](),
 	}
 	owner := BrowserOpenOwner{
-		Kind:       BrowserOwnerProject,
-		OwnerID:    "proj-1",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         BrowserOwnerProject,
+		OwnerID:      "proj-1",
+		WorktreeID:   mo.None[string](),
 	}
 	const root, rel, abs = "/repo", "docs/readme.md", "/repo/docs/readme.md"
 	const initial, savedProject, savedHost = "initial\n", "[Ref](other.txt)\n", "host edit\n"
@@ -49,7 +53,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, rel).Return(ResolvedProjectFile{
 		Root: root,
 		Path: abs,
-	}, nil).Times(3)
+	}, nil).Times(5)
 	resolver.EXPECT().ResolveHostFile(ctx, owner, abs).Return(abs, nil).Times(2)
 	reader.EXPECT().IsDenied(abs).Return(false).AnyTimes()
 	reader.EXPECT().IsDenied("/repo/docs/other.txt").Return(false)
@@ -97,7 +101,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 			}, nil
 		})
 
-	// Act by opening the file twice in each scope, then saving once through each token.
+	// Act by opening the file twice in each admission, then saving once through each token.
 	projView1, err := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
 		Target: target,
 		Scope:  web.OpenFileProject,
@@ -169,15 +173,19 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	hostToken := svc.IssueGrant(sessionOrigin("s1"), "/host.txt")
 
 	owner := BrowserOpenOwner{
-		Kind:       BrowserOwnerProject,
-		OwnerID:    "p1",
-		WorktreeID: mo.Some("wt1"),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         BrowserOwnerProject,
+		OwnerID:      "p1",
+		WorktreeID:   mo.Some("wt1"),
 	}
 	target := web.FileBrowserTarget{
-		Kind:       web.TargetKindProject,
-		TaskID:     "",
-		ProjectKey: "p1",
-		WorktreeID: mo.Some("wt1"),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         web.TargetKindProject,
+		TaskID:       "",
+		ProjectKey:   "p1",
+		WorktreeID:   mo.Some("wt1"),
 	}
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, "a.go").Return(ResolvedProjectFile{
 		Root: "/wt1",
@@ -189,7 +197,7 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 		Size:    2,
 		Content: seekable("ok"),
 	}, nil)
-	// ResolveProjectFile is also called by grantCheckout during InspectFile because WorktreeID is set.
+	// ResolveProjectFile is also called by grantCheckout during InspectFile.
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, "a.go").Return(ResolvedProjectFile{
 		Root: "/wt1",
 		Path: "/wt1/a.go",
@@ -272,10 +280,12 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	unknownScopeToken := svc.grants.issue(grantKey{
 		origin:       sessionOrigin("s1"),
 		sessionID:    mo.None[string](),
-		scope:        grantScope("unknown"),
+		admission:    grantAdmission("unknown"),
 		path:         "/host.txt",
 		root:         "",
 		checkoutID:   "",
+		isReadOnly:   false,
+		worktreePath: "",
 		relativePath: "",
 	})
 	_, err = svc.SaveFile(ctx, web.SaveFileCommand{

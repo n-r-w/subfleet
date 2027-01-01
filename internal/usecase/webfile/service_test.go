@@ -217,15 +217,17 @@ func TestMarkdownSelfLinks(t *testing.T) {
 	const path, rel = "/repo/doc.md", "doc.md"
 	const source = "[self](doc.md) [lines](./doc.md#L2-L4) [other](other.md)"
 	target := web.FileBrowserTarget{
-		Kind:       web.TargetKindProject,
-		ProjectKey: "p",
-		TaskID:     "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         web.TargetKindProject,
+		ProjectKey:   "p",
+		TaskID:       "",
+		WorktreeID:   mo.None[string](),
 	}
 	resolver.EXPECT().ResolveProjectFile(t.Context(), gomock.Any(), rel).Return(ResolvedProjectFile{
 		Root: "/repo",
 		Path: path,
-	}, nil)
+	}, nil).Times(2)
 	resolver.EXPECT().ResolveHostFile(t.Context(), gomock.Any(), path).Return(path, nil)
 	reader.EXPECT().IsDenied(path).Return(false).AnyTimes()
 	reader.EXPECT().IsDenied("/repo/other.md").Return(false).Times(2)

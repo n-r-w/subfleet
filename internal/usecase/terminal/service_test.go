@@ -758,3 +758,63 @@ func newTerminalPTY(ctrl *gomock.Controller) (*MockPTYProcess, *terminalPTYFixtu
 	}).AnyTimes()
 	return proc, fixture
 }
+
+// TestLiveProjectTerminalScope requires fresh project admission even when a path exists on disk.
+func TestLiveProjectTerminalScope(t *testing.T) {
+	t.Parallel()
+	// Arrange a project path that loses checkout eligibility.
+	svc, dirs, _, _, _ := newTerminalTestService(t)
+	target := web.ReviewTarget{
+		Kind:         web.TargetKindProject,
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "p",
+		WorktreeID:   mo.None[string](),
+		WorktreePath: mo.Some("/linked"),
+	}
+	dirs.EXPECT().
+		ResolveProjectCheckoutDirectory(gomock.Any(), "p", target.WorktreeID, target.WorktreePath).
+		Return("", workspace.ErrWorkingDirectoryProtected).
+		Times(2)
+	// Act on the same path for discovery and launch.
+	list, listErr := svc.ListTerminals(t.Context(), target)
+	_, createErr := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
+	// Assert neither operation falls back to main.
+	require.ErrorIs(t, listErr, workspace.ErrWorkingDirectoryProtected)
+	require.Empty(t, list.Sessions)
+	require.ErrorIs(t, createErr, workspace.ErrWorkingDirectoryProtected)
+}
+
+// TestLiveTerminalScope refuses stale listings and rechecks the bound directory before launch.
+func TestLiveTerminalScope(t *testing.T) {
+	t.Parallel()
+	// Arrange a live tab and a checkout that disappears during the next launch.
+	svc, dirs, _, runner, ctrl := newTerminalTestService(t)
+	ctx := t.Context()
+	const cwd = "/linked"
+	target := web.ReviewTarget{
+		Kind:         web.TargetKindTask,
+		TaskID:       "task",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+		WorktreePath: mo.Some(cwd),
+	}
+	dirs.EXPECT().ResolveTaskWorktreePath(gomock.Any(), "task", cwd).Return(cwd, nil).Times(4)
+	dirs.EXPECT().ResolveTaskWorktreePath(gomock.Any(), "task", cwd).Return("", workspace.ErrStaleCheckout).Times(2)
+	proc, _ := newTerminalPTY(ctrl)
+	expectTerminalStart(runner, cwd, proc)
+	// Act before and after the checkout becomes stale.
+	tab, err := svc.CreateTerminal(ctx, defaultTerminalRequest(target))
+	require.NoError(t, err)
+	live, err := svc.ListTerminals(ctx, target)
+	require.NoError(t, err)
+	_, launchErr := svc.CreateTerminal(ctx, defaultTerminalRequest(target))
+	lost, listErr := svc.ListTerminals(ctx, target)
+	// Assert no stale listing or new process, but the original ID remains closable.
+	require.Equal(t, []web.TerminalSession{tab}, live.Sessions)
+	require.ErrorIs(t, launchErr, workspace.ErrStaleCheckout)
+	require.ErrorIs(t, listErr, workspace.ErrStaleCheckout)
+	require.Empty(t, lost.Sessions)
+	require.NoError(t, svc.CloseTerminal(ctx, tab.ID))
+}

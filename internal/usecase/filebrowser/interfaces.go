@@ -20,8 +20,12 @@ var (
 
 // Workspaces supplies existence and directory verification for supported workspace owners.
 type Workspaces interface {
-	// ResolveTaskDirectory verifies the recorded directory of a visible task.
-	ResolveTaskDirectory(ctx context.Context, taskID string) (string, error)
+	// ResolveTaskCheckoutDirectory verifies the selected task or member directory.
+	ResolveTaskCheckoutDirectory(
+		ctx context.Context,
+		taskID string,
+		sessionID, worktreePath mo.Option[string],
+	) (string, error)
 	// TaskExists reports whether a task is visible.
 	TaskExists(ctx context.Context, taskID string) (bool, error)
 	// ProjectExists reports whether a project is registered.
@@ -30,7 +34,7 @@ type Workspaces interface {
 	ResolveProjectCheckoutDirectory(
 		ctx context.Context,
 		projectKey string,
-		worktreeID mo.Option[string],
+		worktreeID, worktreePath mo.Option[string],
 	) (string, error)
 }
 

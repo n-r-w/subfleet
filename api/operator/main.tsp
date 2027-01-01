@@ -4250,6 +4250,10 @@ model WebHostEntriesResponse {
 
 /** Request to open a file from the Workbench file browser. */
 model WebOpenFileRequest {
+  /** Task member for project scope only. */
+  session_id?: string;
+  /** Live checkout for project scope only, exclusive with recorded selectors. */
+  worktree_path?: string;
   /** Task to which the file grant is attributed, when opening from a chat. */
   task_id?: string;
   /** Registered project to which the file grant is attributed, when opening from Project View. */
@@ -4276,7 +4280,8 @@ model WebOpenFileRequest {
     "WebFileBrowserErrorProtectedPath",
     "WebFileBrowserErrorPermissionDenied",
     "WebFileBrowserErrorNotDirectory",
-    "WebFileBrowserErrorInternalError"
+    "WebFileBrowserErrorInternalError",
+    "WebFileBrowserErrorUnknownSession"
   ]
 )
 enum WebFileBrowserErrorCode {
@@ -4291,6 +4296,7 @@ enum WebFileBrowserErrorCode {
   permission_denied,
   not_directory,
   internal_error,
+  unknown_session,
 }
 
 /** Structured error for a file browser listing or search. */
@@ -4320,6 +4326,8 @@ alias WebProjectFileListingFailure = WebFileListingFailure
 @doc("List immediate children of a directory inside the task's verified working directory.")
 op getTaskFileTree(
   @path id: string,
+  @query session_id?: string,
+  @query worktree_path?: string,
   /** Slash-relative directory path; omit for the root. */
   @query path?: string,
   /** Include entries ignored by Git. */
@@ -4335,6 +4343,7 @@ op getTaskFileTree(
 @doc("List immediate children of a directory inside the selected project checkout.")
 op getProjectFileTree(
   @path projectKey: string,
+  @query worktree_path?: string,
   @query worktree_id?: string,
   /** Slash-relative directory path; omit for the root. */
   @query path?: string,
@@ -4351,6 +4360,8 @@ op getProjectFileTree(
 @doc("Search files and directories inside the task's verified working directory.")
 op searchTaskFiles(
   @path id: string,
+  @query session_id?: string,
+  @query worktree_path?: string,
   /** Name or path query. */
   @query q?: string,
   /** Include entries ignored by Git. */
@@ -4366,6 +4377,7 @@ op searchTaskFiles(
 @doc("Search files and directories inside the selected project checkout.")
 op searchProjectFiles(
   @path projectKey: string,
+  @query worktree_path?: string,
   @query worktree_id?: string,
   /** Name or path query. */
   @query q?: string,
@@ -4404,6 +4416,8 @@ model WebFileDecorations {
 @tag("web")
 op getTaskFileDecorations(
   @path id: string,
+  @query session_id?: string,
+  @query worktree_path?: string,
   @query automatic?: boolean = false,
   @body input: WebFileDecorationRequest,
 ): WebFileDecorations | WebProjectFileListingFailure;
@@ -4414,6 +4428,7 @@ op getTaskFileDecorations(
 @tag("web")
 op getProjectFileDecorations(
   @path projectKey: string,
+  @query worktree_path?: string,
   @query worktree_id?: string,
   @query automatic?: boolean = false,
   @body input: WebFileDecorationRequest,
@@ -4485,7 +4500,8 @@ enum WebFilePreviewKind {
     "WebFileErrorUnknownWorktree",
     "WebFileErrorNoWorkingDirectory",
     "WebFileErrorMissingDirectory",
-    "WebFileErrorStaleCheckout"
+    "WebFileErrorStaleCheckout",
+    "WebFileErrorUnknownSession"
   ]
 )
 enum WebFileErrorCode {
@@ -4502,6 +4518,7 @@ enum WebFileErrorCode {
   no_working_directory,
   missing_directory,
   stale_checkout,
+  unknown_session,
 }
 
 @extension("x-enum-varnames", #["WebFileOriginTask", "WebFileOriginSession", "WebFileOriginProject"])
@@ -4575,6 +4592,8 @@ model WebFileResponse {
 
 /** Select a grant or checkout file and exactly one clean hash or logical draft. */
 model WebCodeNavigationRequest {
+  /** Live checkout, exclusive with token and recorded selectors. */
+  worktree_path?: string;
   token?: string;
   task_id?: string;
   project_key?: string;
@@ -4921,6 +4940,7 @@ model WebTerminalListResponse {
 
 /** Optional member scope and initial PTY dimensions. */
 model WebTerminalCreateRequest {
+  worktree_path?: string;
   session_id?: string;
   cols?: int32;
   rows?: int32;
@@ -4930,7 +4950,10 @@ model WebTerminalCreateRequest {
 @route("/api/v1/web/tasks/{id}/terminals")
 @operationId("ListWebTerminals")
 @tag("web")
-op listWebTerminals(@path id: string, @query session_id?: string): WebTerminalListResponse
+op listWebTerminals(@path id: string, @query session_id?: string, @query worktree_path?: string): WebTerminalListResponse
+  | { @statusCode status: 403; @body detail: WebTerminalError; }
+  | { @statusCode status: 409; @body detail: WebTerminalError; }
+  | { @statusCode status: 422; @body detail: WebTerminalError; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: WebTerminalError; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
@@ -4950,6 +4973,7 @@ op createWebTerminal(@path id: string, @body request: WebTerminalCreateRequest):
 
 /** Optional registered linked checkout and initial PTY dimensions. */
 model WebProjectTerminalCreateRequest {
+  worktree_path?: string;
   worktree_id?: string;
   cols?: int32;
   rows?: int32;
@@ -4959,7 +4983,10 @@ model WebProjectTerminalCreateRequest {
 @route("/api/v1/web/projects/{projectKey}/terminals")
 @operationId("ListWebProjectTerminals")
 @tag("web")
-op listWebProjectTerminals(@path projectKey: string, @query worktree_id?: string): WebTerminalListResponse
+op listWebProjectTerminals(@path projectKey: string, @query worktree_id?: string, @query worktree_path?: string): WebTerminalListResponse
+  | { @statusCode status: 403; @body detail: WebTerminalError; }
+  | { @statusCode status: 409; @body detail: WebTerminalError; }
+  | { @statusCode status: 422; @body detail: WebTerminalError; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: WebTerminalError; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };

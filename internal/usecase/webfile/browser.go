@@ -23,11 +23,13 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		}
 		key = grantKey{
 			origin:       owner.origin(),
-			sessionID:    mo.None[string](),
-			scope:        grantScopeProject,
+			sessionID:    owner.SessionID,
+			admission:    grantAdmissionProject,
 			path:         resolved.Path,
 			root:         resolved.Root,
 			checkoutID:   owner.WorktreeID.OrEmpty(),
+			isReadOnly:   false,
+			worktreePath: owner.WorktreePath.OrEmpty(),
 			relativePath: req.Path,
 		}
 	case web.OpenFileHost:
@@ -38,10 +40,12 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 		key = grantKey{
 			origin:       owner.origin(),
 			sessionID:    mo.None[string](),
-			scope:        grantScopeHost,
+			admission:    grantAdmissionHost,
 			path:         path,
 			root:         "",
 			checkoutID:   "",
+			isReadOnly:   false,
+			worktreePath: "",
 			relativePath: "",
 		}
 	default:
@@ -54,10 +58,15 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 // verifyProjectGrant requires fresh browser admission at the original root and path.
 func (s *Service) verifyProjectGrant(ctx context.Context, key grantKey) error {
 	resolved, err := s.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
+	// A failed checkout lookup never returns a verified root, unlike a missing leaf.
+	if resolved.Root == key.root && errors.Is(err, fs.ErrNotExist) &&
+		!errors.Is(err, workspace.ErrMissingWorkingDirectory) {
+		return errors.Join(ErrNotFound, err)
+	}
 	if err != nil {
 		return err
 	}
-	if resolved.Root != key.root || resolved.Path != key.path {
+	if resolved.Root != key.root || (!key.readOnly() && resolved.Path != key.path) {
 		return workspace.ErrStaleCheckout
 	}
 	return nil
@@ -67,7 +76,7 @@ func (s *Service) verifyProjectGrant(ctx context.Context, key grantKey) error {
 func browserAdmissionError(err error) error {
 	switch {
 	case errors.Is(err, ErrDenied), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return web.ErrFileGrantInvalid
+		return errors.Join(web.ErrFileProtectedPath, err)
 	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		return err
 	case errors.Is(err, ErrNotFound), errors.Is(err, fs.ErrNotExist):

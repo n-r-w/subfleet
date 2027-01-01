@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
@@ -18,9 +19,12 @@ func (s *Service) GetTaskFileTree(
 	ctx context.Context,
 	req webapi.GetTaskFileTreeRequestObject,
 ) (webapi.GetTaskFileTreeResponseObject, error) {
-	v, err := s.fileBrowser.FileTree(
-		ctx,
-		taskFileBrowserTarget(req.Id),
+	target, err := browserTarget(taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath))
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetTaskFileTree400JSONResponse{Error: err.Error()}, nil
+	}
+	v, err := s.fileBrowser.FileTree(ctx, target,
 		lo.FromPtr(req.Params.Path),
 		lo.FromPtr(req.Params.IncludeIgnored),
 		lo.FromPtr(req.Params.MembershipOnly),
@@ -55,9 +59,12 @@ func (s *Service) SearchTaskFiles(
 	ctx context.Context,
 	req webapi.SearchTaskFilesRequestObject,
 ) (webapi.SearchTaskFilesResponseObject, error) {
-	v, err := s.fileBrowser.SearchFiles(
-		ctx,
-		taskFileBrowserTarget(req.Id),
+	target, err := browserTarget(taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath))
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.SearchTaskFiles400JSONResponse{Error: err.Error()}, nil
+	}
+	v, err := s.fileBrowser.SearchFiles(ctx, target,
 		lo.FromPtr(req.Params.Q),
 		lo.FromPtr(req.Params.IncludeIgnored),
 		lo.FromPtr(req.Params.MembershipOnly),
@@ -149,6 +156,7 @@ func browserError(err error) (int, webapi.WebFileBrowserError) {
 
 // browserErrorCode maps the shared browser errors to their transport outcomes.
 func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
+	err = checkoutFailure(err)
 	switch {
 	case errors.Is(err, ErrBrowserInvalidInput):
 		return http.StatusBadRequest, ""
@@ -156,6 +164,8 @@ func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownProject
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownWorktree
+	case errors.Is(err, ErrUnknownSession):
+		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownSession
 	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		return http.StatusNotFound, webapi.WebFileBrowserErrorUnknownTask
 	case errors.Is(err, ErrBrowserNotFound):
@@ -174,5 +184,27 @@ func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
 		return http.StatusForbidden, webapi.WebFileBrowserErrorPermissionDenied
 	default:
 		return http.StatusInternalServerError, webapi.WebFileBrowserErrorInternalError
+	}
+}
+
+// checkoutFailure translates live repository failures to the shared Files and Terminal vocabulary.
+func checkoutFailure(err error) error {
+	switch {
+	case errors.Is(err, review.ErrUnknownSession):
+		return errors.Join(ErrUnknownSession, err)
+	case errors.Is(err, review.ErrUnknownTask):
+		return errors.Join(ErrUnknownTask, err)
+	case errors.Is(err, review.ErrProtected):
+		return errors.Join(workspace.ErrWorkingDirectoryProtected, err)
+	case errors.Is(err, review.ErrStale),
+		errors.Is(err, review.ErrNotRepository),
+		errors.Is(err, workspace.ErrNotGitProject):
+		return errors.Join(workspace.ErrStaleCheckout, err)
+	case errors.Is(err, review.ErrMissingDirectory):
+		return errors.Join(workspace.ErrMissingWorkingDirectory, err)
+	case errors.Is(err, review.ErrUnknownDirectory):
+		return errors.Join(workspace.ErrNoWorkingDirectory, err)
+	default:
+		return err
 	}
 }

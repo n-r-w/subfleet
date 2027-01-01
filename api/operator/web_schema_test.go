@@ -263,7 +263,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.NotNil(t, projectTerminals.Post)
 	require.ElementsMatch(
 		t,
-		[]string{"200", "400", "404", "500"},
+		[]string{"200", "400", "403", "404", "409", "422", "500"},
 		slices.Collect(maps.Keys(projectTerminals.Get.Responses)),
 	)
 	require.ElementsMatch(t, []string{"201", "400", "403", "404", "409", "422", "500"},
@@ -273,7 +273,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	projectRequest := contract.Components.Schemas["WebProjectTerminalCreateRequest"]
 	require.ElementsMatch(
 		t,
-		[]string{"worktree_id", "cols", "rows"},
+		[]string{"worktree_id", "worktree_path", "cols", "rows"},
 		slices.Collect(maps.Keys(projectRequest.Properties)),
 	)
 	require.Empty(t, projectRequest.Required)
@@ -616,12 +616,37 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 		require.True(t, found, route)
 	}
+	for _, base := range []string{"/api/v1/web/tasks/{id}", "/api/v1/web/projects/{projectKey}"} {
+		for _, op := range []*webOperation{
+			contract.Paths[base+"/file-decorations"].Post, contract.Paths[base+"/terminals"].Get,
+		} {
+			var selectors []string
+			for _, p := range op.Parameters {
+				if p.In == "query" && !p.Required && p.Schema.Type == "string" {
+					selectors = append(selectors, p.Name)
+				}
+			}
+			require.Contains(t, selectors, "worktree_path", op.OperationID)
+			if base == "/api/v1/web/tasks/{id}" {
+				require.Contains(t, selectors, "session_id", op.OperationID)
+			}
+		}
+		for _, code := range []string{"403", "409", "422"} {
+			require.Contains(t, contract.Paths[base+"/terminals"].Get.Responses, code)
+		}
+	}
 	for _, code := range []string{"403", "409", "422"} {
 		require.Contains(t, contract.Paths["/api/v1/web/projects/{projectKey}/checkout-status"].Get.Responses, code)
 	}
 	for model, fields := range map[string][]string{
-		"WebTaskCheckouts":    {"root_branch", "root_path", "initial_git_error", "workspaces"},
-		"WebReviewWorkspace":  {"session_ids", "worktree_path", "physical_cwd", "root", "branch", "is_main", "problem"},
+		"WebOpenFileRequest":              {"worktree_path", "session_id"},
+		"WebCodeNavigationRequest":        {"worktree_path"},
+		"WebTerminalCreateRequest":        {"worktree_path"},
+		"WebProjectTerminalCreateRequest": {"worktree_path"},
+		"WebTaskCheckouts":                {"root_branch", "root_path", "initial_git_error", "workspaces"},
+		"WebReviewWorkspace": {
+			"session_ids", "worktree_path", "physical_cwd", "root", "branch", "is_main", "problem",
+		},
 		"WebProjectWorktrees": {"unregistered_worktrees", "unregistered_error"},
 		"WebUnregisteredWorktree": {
 			"project_key", "path", "branch", "detached", "importable",
@@ -807,6 +832,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			"WebFileErrorNoWorkingDirectory",
 			"WebFileErrorMissingDirectory",
 			"WebFileErrorStaleCheckout",
+			"WebFileErrorUnknownSession",
 		},
 		schemas["WebFileErrorCode"].EnumNames,
 	)
@@ -914,7 +940,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"WebFileErrorCode": {
 			"grant_invalid", "file_not_found", "permission_denied", "protected_path", "non_regular_file",
 			"payload_too_large", "internal_error", "unknown_task", "unknown_project", "unknown_worktree",
-			"no_working_directory", "missing_directory", "stale_checkout",
+			"no_working_directory", "missing_directory", "stale_checkout", "unknown_session",
 		},
 		"WebFileOriginKind":           {"task", "session", "project"},
 		"WebSessionStatus":            {"starting", "running", "idle", "suspended", "error"},
@@ -1013,22 +1039,22 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 	}{
 		{
 			"GetTaskFileTree", "WebProjectTreeResponse", "WebFileBrowserError",
-			[]string{"id", "path", "include_ignored", "membership_only"},
+			[]string{"id", "session_id", "path", "include_ignored", "membership_only", "worktree_path"},
 			true,
 		},
 		{
 			"SearchTaskFiles", "WebProjectSearchResponse", "WebFileBrowserError",
-			[]string{"id", "q", "include_ignored", "membership_only"},
+			[]string{"id", "session_id", "q", "include_ignored", "membership_only", "worktree_path"},
 			true,
 		},
 		{
 			"GetProjectFileTree", "WebProjectTreeResponse", "WebFileBrowserError",
-			[]string{"projectKey", "worktree_id", "path", "include_ignored", "membership_only"},
+			[]string{"projectKey", "worktree_id", "path", "include_ignored", "membership_only", "worktree_path"},
 			true,
 		},
 		{
 			"SearchProjectFiles", "WebProjectSearchResponse", "WebFileBrowserError",
-			[]string{"projectKey", "worktree_id", "q", "include_ignored", "membership_only"},
+			[]string{"projectKey", "worktree_id", "q", "include_ignored", "membership_only", "worktree_path"},
 			true,
 		},
 		{
@@ -1139,12 +1165,14 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 			[]string{
 				"unknown_task", "unknown_project", "unknown_worktree", "not_found", "no_working_directory",
 				"missing_directory", "stale_checkout", "protected_path", "permission_denied", "not_directory", "internal_error",
+				"unknown_session",
 			},
 			[]string{
 				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorUnknownProject", "WebFileBrowserErrorUnknownWorktree",
 				"WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
 				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout", "WebFileBrowserErrorProtectedPath",
 				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError",
+				"WebFileBrowserErrorUnknownSession",
 			},
 		},
 	} {

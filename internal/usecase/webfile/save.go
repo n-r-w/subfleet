@@ -25,6 +25,10 @@ const diffSaveLimitMessage = "diff edits are limited to 1 MiB; open the file in 
 // SaveFile re-verifies grant provenance, atomically replaces the target file, and builds the acknowledged
 // FileInspectView directly from admitted grant metadata and the committed WriteOutcome without re-reading disk.
 func (s *Service) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web.FileInspectView, error) {
+	key, ok := s.grants.lookup(cmd.Token)
+	if !ok || key.readOnly() {
+		return web.FileInspectView{}, web.ErrFileGrantInvalid
+	}
 	if strings.TrimSpace(cmd.ExpectedHash) == "" {
 		return web.FileInspectView{}, web.ErrBrowserInvalidInput
 	}
@@ -39,21 +43,15 @@ func (s *Service) SaveFile(ctx context.Context, cmd web.SaveFileCommand) (web.Fi
 	if !validTextBytes(content) {
 		return web.FileInspectView{}, web.ErrFileInvalidContent
 	}
-	key, ok := s.grants.lookup(cmd.Token)
-	if !ok {
-		return web.FileInspectView{}, web.ErrFileGrantInvalid
-	}
 
 	var outcome WriteOutcome
 	var err error
-	switch key.scope {
-	case grantScopeProject:
+	switch key.admission {
+	case grantAdmissionProject:
 		outcome, err = s.saveProjectGrant(ctx, key, content, cmd.ExpectedHash)
-	case grantScopeReview:
+	case grantAdmissionReview:
 		outcome, err = s.saveReviewGrant(ctx, key, content, cmd.ExpectedHash)
-	case grantScopeExternal:
-		return web.FileInspectView{}, web.ErrFileGrantInvalid
-	case grantScopeHost:
+	case grantAdmissionHost:
 		outcome, err = s.saveHostGrant(ctx, key, content, cmd.ExpectedHash)
 	default:
 		return web.FileInspectView{}, web.ErrFileGrantInvalid
@@ -208,11 +206,23 @@ func validTextBytes(data []byte) bool {
 // projectSaveAdmissionError maps re-verification failures for a project-scoped grant save.
 func projectSaveAdmissionError(key grantKey, err error) error {
 	switch {
-	case errors.Is(err, ErrDenied), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
+	case errors.Is(err, review.ErrProtected),
+		errors.Is(err, ErrDenied),
+		errors.Is(err, workspace.ErrWorkingDirectoryProtected):
 		return web.ErrFileProtectedPath
+	case errors.Is(err, review.ErrStale),
+		errors.Is(err, review.ErrNotRepository),
+		errors.Is(err, workspace.ErrNotGitProject):
+		return errors.Join(workspace.ErrStaleCheckout, err)
+	case errors.Is(err, review.ErrMissingDirectory):
+		return errors.Join(workspace.ErrMissingWorkingDirectory, err)
 	case errors.Is(err, workspace.ErrStaleCheckout):
 		return err
 	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
+		return err
+	case errors.Is(err, web.ErrUnknownSession),
+		errors.Is(err, review.ErrUnknownSession),
+		errors.Is(err, review.ErrUnknownTask):
 		return err
 	case errors.Is(err, web.ErrUnknownProject),
 		errors.Is(err, workspace.ErrProjectNotFound),

@@ -135,14 +135,18 @@ func (s *Service) GetCheckoutObservation(ctx context.Context, req webapi.GetChec
 	}
 }
 
-// GetTaskFileDecorations reads Git decoration for the task's Files root, not a selected member.
+// GetTaskFileDecorations reads Git decoration for the selected task Files root.
 func (s *Service) GetTaskFileDecorations(ctx context.Context, req webapi.GetTaskFileDecorationsRequestObject) (
 	webapi.GetTaskFileDecorationsResponseObject, error,
 ) {
 	if !validDecorationBatch(req.Body) {
 		return webapi.GetTaskFileDecorations400JSONResponse{Error: browserPathDiagnostic(ErrBrowserInvalidInput)}, nil
 	}
-	target := taskFileBrowserTarget(req.Id)
+	target, err := browserTarget(taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath))
+	if err != nil {
+		//nolint:nilerr // Errors are returned in the generated HTTP response.
+		return webapi.GetTaskFileDecorations400JSONResponse{Error: err.Error()}, nil
+	}
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), fileDecorationTarget(target),
 		automaticTaskDecorations, req, func(job context.Context) (FileDecorations, error) {
 			return s.fileBrowser.FileDecorations(job, target, req.Body.Paths)
@@ -171,7 +175,7 @@ func (s *Service) GetTaskFileDecorations(ctx context.Context, req webapi.GetTask
 func (s *Service) GetProjectFileDecorations(ctx context.Context, req webapi.GetProjectFileDecorationsRequestObject) (
 	webapi.GetProjectFileDecorationsResponseObject, error,
 ) {
-	target, err := projectFileBrowserTarget(req.ProjectKey, req.Params.WorktreeId)
+	target, err := browserTarget(projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath))
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectFileDecorations400JSONResponse{Error: err.Error()}, nil

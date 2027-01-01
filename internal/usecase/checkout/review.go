@@ -118,13 +118,18 @@ type liveRoot struct {
 }
 
 // pathRoot authorizes a live selection against the owning task or registered project.
-func (s *Service) pathRoot(ctx context.Context, target selection, path string) (liveRoot, error) {
+func (s *Service) pathRoot(
+	ctx context.Context,
+	task string,
+	projectKey mo.Option[string],
+	path string,
+) (liveRoot, error) {
 	var anchor workbench.TaskRepoAnchor
 	var err error
-	if key, project := target.project.Get(); project {
+	if key, project := projectKey.Get(); project {
 		anchor, err = s.resolveProjectAnchor(ctx, key)
 	} else {
-		origins, _, readErr := s.SelectReviewOrigins(ctx, target.task, mo.None[string]())
+		origins, _, readErr := s.SelectReviewOrigins(ctx, task, mo.None[string]())
 		if readErr != nil {
 			return liveRoot{}, readErr
 		}
@@ -149,7 +154,7 @@ func (s *Service) pathRoot(ctx context.Context, target selection, path string) (
 // discoverRoot accepts subdirectories for task origins but requires exact project roots.
 func (s *Service) discoverRoot(ctx context.Context, target selection) (liveRoot, error) {
 	if path, ok := target.path.Get(); ok {
-		return s.pathRoot(ctx, target, path)
+		return s.pathRoot(ctx, target.task, target.project, path)
 	}
 	if key, ok := target.project.Get(); ok {
 		p, err := s.resolveProjectCheckout(ctx, key, target.tree)
@@ -249,13 +254,16 @@ func (s *Service) VerifyDiffRoot(ctx context.Context, target workbench.ReviewSel
 
 // VerifyFileRoot validates a review source or grant without resolving optional bindings.
 func (s *Service) VerifyFileRoot(ctx context.Context, target webfile.FileCheckout) error {
-	_, _, err := s.verifyRoot(ctx, selection{
+	root, _, err := s.verifyRoot(ctx, selection{
 		task:    target.TaskID,
 		session: target.SessionID,
 		project: target.ProjectKey,
 		tree:    target.WorktreeID,
-		path:    mo.None[string](),
+		path:    target.WorktreePath,
 	}, target.ExpectedRoot)
+	if err == nil && target.SessionID.IsSome() {
+		return reviewCheckoutError(s.checkMemberGuard(ctx, root.cwd))
+	}
 	return err
 }
 

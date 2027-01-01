@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -279,7 +280,7 @@ func TestResolveProjectCheckout(t *testing.T) {
 
 			// Act through the binding and shared live-directory ports.
 			binding, err := m.svc.resolveProjectCheckout(ctx, p.Key, id)
-			dir, dirErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			dir, dirErr := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 
 			// Assert no surface substitutes a different directory or invents Git metadata.
 			require.NoError(t, err)
@@ -386,9 +387,9 @@ func TestProjectCheckoutDirectoryFailures(t *testing.T) {
 				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("/replacement", nil),
 			)
 			// Act on each path failure.
-			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
-			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
-			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
+			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
+			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 			// Assert the error retains its category and any underlying cause.
 			require.ErrorIs(t, missing, workspace.ErrMissingWorkingDirectory)
 			require.ErrorIs(t, missing, fs.ErrNotExist)
@@ -430,9 +431,9 @@ func TestProjectCheckoutGitFailures(t *testing.T) {
 			)
 
 			// Act on each unavailable or invalid checkout observation.
-			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
-			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
-			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id)
+			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
+			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
+			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 
 			// Assert repointing and disappearance are classified independently of protection.
 			require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
@@ -513,4 +514,47 @@ func treeFixture(p workspace.Project) workspace.Worktree {
 		UpdatedAtMs:       1,
 		RemovedAtMs:       mo.None[int64](),
 	}
+}
+
+// TestMemberDirectory confines Files to a live, unguarded member directory.
+func TestMemberDirectory(t *testing.T) {
+	t.Parallel()
+	// Arrange a task with one member below its repository root.
+	ctx, m := t.Context(), mockCheckout(t)
+	origins := NewMockReviewOrigins(gomock.NewController(t))
+	m.svc.origins = origins
+	member := mo.Some("member")
+	const cwd = "/repo/sub"
+	origins.EXPECT().ReviewDirectories(ctx, "task").Return([]ReviewOrigin{
+		{
+			PhysicalCWD:     "/repo",
+			SessionID:       mo.None[string](),
+			GitCommonDir:    mo.None[string](),
+			InitialGitError: mo.None[string](),
+		},
+		{PhysicalCWD: cwd, SessionID: member, GitCommonDir: mo.None[string](), InitialGitError: mo.None[string]()},
+	}, nil).Times(4)
+	m.dirs.EXPECT().ResolveWorkingDirectory(cwd).Return(cwd, nil).Times(2)
+	m.repo.EXPECT().CheckoutGuarded(ctx, cwd).Return(false, nil)
+	m.repo.EXPECT().CheckoutGuarded(ctx, cwd).Return(true, nil).Times(2)
+	m.roots.EXPECT().Worktree(ctx, cwd).Return("/repo", nil)
+	m.git.EXPECT().InspectCheckout(ctx, "/repo").Return(checkoutFixture(projectFixture(), "/repo", false, false), nil)
+	// Act on a foreign member and before and during removal.
+	_, foreign := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", mo.Some("foreign"), mo.None[string]())
+	dir, err := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", member, mo.None[string]())
+	_, guarded := m.svc.ResolveTaskCheckoutDirectory(ctx, "task", member, mo.None[string]())
+	reviewErr := m.svc.VerifyFileRoot(ctx, webfile.FileCheckout{
+		TaskID:       "task",
+		SessionID:    member,
+		WorktreeID:   mo.None[string](),
+		WorktreePath: mo.None[string](),
+		ProjectKey:   mo.None[string](),
+		ExpectedRoot: "/repo",
+	})
+	// Assert the task root is never a fallback and Diff uses the same member guard.
+	require.ErrorIs(t, reviewErr, review.ErrStale)
+	require.ErrorIs(t, foreign, review.ErrUnknownSession)
+	require.NoError(t, err)
+	require.Equal(t, cwd, dir)
+	require.ErrorIs(t, guarded, workspace.ErrStaleCheckout)
 }

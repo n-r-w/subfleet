@@ -101,6 +101,7 @@ func TestSaveWebFileRoutesAndErrors(t *testing.T) {
 		{ErrFileProtectedPath, http.StatusForbidden, "protected_path"},
 		{ErrFilePermissionDenied, http.StatusForbidden, "permission_denied"},
 		{ErrFileGrantInvalid, http.StatusNotFound, "grant_invalid"},
+		{review.ErrUnknownSession, http.StatusNotFound, "unknown_session"},
 		{ErrFileNotFound, http.StatusNotFound, "file_not_found"},
 		{workspace.ErrStaleCheckout, http.StatusConflict, "stale_checkout"},
 		{ErrFilePayloadTooLarge, http.StatusRequestEntityTooLarge, "payload_too_large"},

@@ -77,7 +77,7 @@ func navigationCommand(body *webapi.WebCodeNavigationRequest, references bool) (
 func hasCheckoutFields(body *webapi.WebCodeNavigationRequest) bool {
 	return body.Root != nil || body.Path != nil || body.TaskId != nil || body.SessionId != nil ||
 		body.ProjectKey != nil ||
-		body.WorktreeId != nil
+		body.WorktreeId != nil || body.WorktreePath != nil
 }
 
 // navigationTarget keeps opaque grants separate from live checkout assertions.
@@ -94,9 +94,9 @@ func navigationTarget(body *webapi.WebCodeNavigationRequest) (ReviewTarget, erro
 	}
 	switch {
 	case body.TaskId != nil && body.ProjectKey == nil && body.WorktreeId == nil:
-		return taskReviewTarget(*body.TaskId, body.SessionId, nil)
+		return taskReviewTarget(*body.TaskId, body.SessionId, body.WorktreePath)
 	case body.ProjectKey != nil && body.TaskId == nil && body.SessionId == nil:
-		return projectReviewTarget(*body.ProjectKey, body.WorktreeId, nil)
+		return projectReviewTarget(*body.ProjectKey, body.WorktreeId, body.WorktreePath)
 	default:
 		return ReviewTarget{}, errors.New("select one task or project with its matching checkout selector")
 	}

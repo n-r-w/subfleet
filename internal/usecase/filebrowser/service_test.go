@@ -22,24 +22,32 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	svc := New(tasks, files)
 	ctx := t.Context()
-	gomock.InOrder(tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout/sub", nil),
+	gomock.InOrder(
+		tasks.EXPECT().
+			ResolveTaskCheckoutDirectory(ctx, "project", mo.Some("member"), mo.None[string]()).
+			Return("/checkout/sub", nil),
 		files.EXPECT().ListProjectTree(ctx, "/checkout/sub", "", false, false).Return(TreeListing{
 			RootPath:  "/checkout/sub",
 			Path:      "",
 			Entries:   nil,
 			Truncated: false,
-		}, nil))
-	tasks.EXPECT().ResolveTaskDirectory(ctx, "host").Return("", workspace.ErrNoWorkingDirectory)
+		}, nil),
+	)
+	tasks.EXPECT().
+		ResolveTaskCheckoutDirectory(ctx, "host", mo.None[string](), mo.None[string]()).
+		Return("", workspace.ErrNoWorkingDirectory)
 	gomock.InOrder(tasks.EXPECT().TaskExists(ctx, "host").Return(true, nil),
 		files.EXPECT().ResolveHostPath("~/notes.txt").Return("/home/notes.txt", nil))
 	tasks.EXPECT().TaskExists(ctx, "missing").Return(false, nil)
 
 	// Act on the task's Project tree.
 	tree, err := svc.FileTree(ctx, web.FileBrowserTarget{
-		Kind:       web.TargetKindTask,
-		TaskID:     "project",
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		Kind:         web.TargetKindTask,
+		TaskID:       "project",
+		SessionID:    mo.Some("member"),
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
 	}, "", false, false)
 	// Assert the project is anchored to the registered subdirectory.
 	require.NoError(t, err)
@@ -66,7 +74,9 @@ func TestProtectedProjectPath(t *testing.T) {
 	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	svc := New(tasks, files)
 	ctx := t.Context()
-	tasks.EXPECT().ResolveTaskDirectory(ctx, "project").Return("/checkout", nil)
+	tasks.EXPECT().
+		ResolveTaskCheckoutDirectory(ctx, "project", mo.None[string](), mo.None[string]()).
+		Return("/checkout", nil)
 	files.EXPECT().ValidateProjectFile(ctx, "/checkout", "private").Return("", ErrProtected)
 	// Act on a browser file selection.
 	_, err := svc.ResolveProjectFile(ctx, taskOpenOwner("project"), "private")
@@ -77,8 +87,10 @@ func TestProtectedProjectPath(t *testing.T) {
 // taskOpenOwner identifies a task for the file-admission tests.
 func taskOpenOwner(id string) webfile.BrowserOpenOwner {
 	return webfile.BrowserOpenOwner{
-		Kind:       webfile.BrowserOwnerTask,
-		OwnerID:    id,
-		WorktreeID: mo.None[string](),
+		WorktreePath: mo.None[string](),
+		SessionID:    mo.None[string](),
+		Kind:         webfile.BrowserOwnerTask,
+		OwnerID:      id,
+		WorktreeID:   mo.None[string](),
 	}
 }

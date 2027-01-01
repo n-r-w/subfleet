@@ -17,7 +17,7 @@ func (s *Service) ListWebTerminals(
 	ctx context.Context,
 	req webapi.ListWebTerminalsRequestObject,
 ) (webapi.ListWebTerminalsResponseObject, error) {
-	target, err := taskReviewTarget(req.Id, req.Params.SessionId, nil)
+	target, err := taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.ListWebTerminals400JSONResponse{Error: err.Error()}, nil
@@ -25,8 +25,15 @@ func (s *Service) ListWebTerminals(
 	list, err := s.terminals.ListTerminals(ctx, target)
 	if err != nil {
 		detail, status := terminalFailure(err)
-		if status == http.StatusNotFound {
+		switch status {
+		case http.StatusForbidden:
+			return webapi.ListWebTerminals403JSONResponse(detail), nil
+		case http.StatusNotFound:
 			return webapi.ListWebTerminals404JSONResponse(detail), nil
+		case http.StatusConflict:
+			return webapi.ListWebTerminals409JSONResponse(detail), nil
+		case http.StatusUnprocessableEntity:
+			return webapi.ListWebTerminals422JSONResponse(detail), nil
 		}
 		return webapi.ListWebTerminals500JSONResponse{Error: err.Error()}, nil
 	}
@@ -64,7 +71,7 @@ func (s *Service) CreateWebTerminal(
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebTerminal422JSONResponse(detail), nil
 	}
-	target, err := taskReviewTarget(req.Id, req.Body.SessionId, nil)
+	target, err := taskReviewTarget(req.Id, req.Body.SessionId, req.Body.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.CreateWebTerminal400JSONResponse{Error: err.Error()}, nil
@@ -130,6 +137,7 @@ func webTerminalSession(session TerminalSession) webapi.WebTerminalSession {
 
 // terminalFailure pairs public terminal errors with their HTTP status without classifying unexpected failures.
 func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
+	err = checkoutFailure(err)
 	var code webapi.WebTerminalErrorCode
 	switch {
 	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):

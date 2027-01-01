@@ -13,7 +13,7 @@ import (
 func (s *Service) ListWebProjectTerminals(
 	ctx context.Context, req webapi.ListWebProjectTerminalsRequestObject,
 ) (webapi.ListWebProjectTerminalsResponseObject, error) {
-	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, nil)
+	target, err := projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.ListWebProjectTerminals400JSONResponse{Error: err.Error()}, nil
@@ -23,8 +23,15 @@ func (s *Service) ListWebProjectTerminals(
 		return webapi.ListWebProjectTerminals200JSONResponse(webTerminalList(list)), nil
 	}
 	detail, status := terminalFailure(err)
-	if status == http.StatusNotFound {
+	switch status {
+	case http.StatusForbidden:
+		return webapi.ListWebProjectTerminals403JSONResponse(detail), nil
+	case http.StatusNotFound:
 		return webapi.ListWebProjectTerminals404JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.ListWebProjectTerminals409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.ListWebProjectTerminals422JSONResponse(detail), nil
 	}
 	return webapi.ListWebProjectTerminals500JSONResponse{Error: err.Error()}, nil
 }
@@ -37,7 +44,7 @@ func (s *Service) CreateWebProjectTerminal(
 		detail, _ := terminalFailure(ErrTerminalInvalidInput)
 		return webapi.CreateWebProjectTerminal422JSONResponse(detail), nil
 	}
-	target, err := projectReviewTarget(req.ProjectKey, req.Body.WorktreeId, nil)
+	target, err := projectReviewTarget(req.ProjectKey, req.Body.WorktreeId, req.Body.WorktreePath)
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.CreateWebProjectTerminal400JSONResponse{Error: err.Error()}, nil

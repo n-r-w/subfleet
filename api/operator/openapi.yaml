@@ -2622,6 +2622,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: worktree_id
           in: query
           required: false
@@ -2696,6 +2702,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: worktree_id
           in: query
           required: false
@@ -2780,6 +2792,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: worktree_id
           in: query
           required: false
@@ -4263,6 +4281,12 @@ paths:
           schema:
             type: string
           explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -4276,8 +4300,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '422':
+          description: Client error
           content:
             application/json:
               schema:
@@ -5706,6 +5748,18 @@ paths:
           required: true
           schema:
             type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: automatic
           in: query
           required: false
@@ -5774,6 +5828,18 @@ paths:
           required: true
           schema:
             type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: q
           in: query
           required: false
@@ -5852,6 +5918,18 @@ paths:
           required: true
           schema:
             type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
         - name: path
           in: query
           required: false
@@ -7824,6 +7902,12 @@ paths:
           schema:
             type: string
           explode: false
+        - name: worktree_path
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -7837,8 +7921,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTerminalError'
+        '422':
+          description: Client error
           content:
             application/json:
               schema:
@@ -10359,6 +10461,9 @@ components:
         - line
         - character
       properties:
+        worktree_path:
+          type: string
+          description: Live checkout, exclusive with token and recorded selectors.
         token:
           type: string
         task_id:
@@ -11122,6 +11227,7 @@ components:
         - permission_denied
         - not_directory
         - internal_error
+        - unknown_session
       description: Machine-readable failure code for file browser listings and search.
       x-enum-varnames:
         - WebFileBrowserErrorUnknownTask
@@ -11135,6 +11241,7 @@ components:
         - WebFileBrowserErrorPermissionDenied
         - WebFileBrowserErrorNotDirectory
         - WebFileBrowserErrorInternalError
+        - WebFileBrowserErrorUnknownSession
     WebFileConflictError:
       type: object
       required:
@@ -11221,6 +11328,7 @@ components:
         - no_working_directory
         - missing_directory
         - stale_checkout
+        - unknown_session
       description: Machine-readable error code for Web Monitor file viewer failures.
       x-enum-varnames:
         - WebFileErrorGrantInvalid
@@ -11236,6 +11344,7 @@ components:
         - WebFileErrorNoWorkingDirectory
         - WebFileErrorMissingDirectory
         - WebFileErrorStaleCheckout
+        - WebFileErrorUnknownSession
     WebFileErrorDetail:
       type: object
       required:
@@ -12540,6 +12649,12 @@ components:
         - scope
         - path
       properties:
+        session_id:
+          type: string
+          description: Task member for project scope only.
+        worktree_path:
+          type: string
+          description: Live checkout for project scope only, exclusive with recorded selectors.
         task_id:
           type: string
           description: Task to which the file grant is attributed, when opening from a chat.
@@ -13075,6 +13190,8 @@ components:
     WebProjectTerminalCreateRequest:
       type: object
       properties:
+        worktree_path:
+          type: string
         worktree_id:
           type: string
         cols:
@@ -14845,6 +14962,8 @@ components:
     WebTerminalCreateRequest:
       type: object
       properties:
+        worktree_path:
+          type: string
         session_id:
           type: string
         cols:

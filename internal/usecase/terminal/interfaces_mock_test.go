@@ -74,18 +74,33 @@ func (mr *MockDirectoryResolverMockRecorder) ProjectCheckoutScope(ctx, projectKe
 }
 
 // ResolveProjectCheckoutDirectory mocks base method.
-func (m *MockDirectoryResolver) ResolveProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error) {
+func (m *MockDirectoryResolver) ResolveProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID, worktreePath mo.Option[string]) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveProjectCheckoutDirectory", ctx, projectKey, worktreeID)
+	ret := m.ctrl.Call(m, "ResolveProjectCheckoutDirectory", ctx, projectKey, worktreeID, worktreePath)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ResolveProjectCheckoutDirectory indicates an expected call of ResolveProjectCheckoutDirectory.
-func (mr *MockDirectoryResolverMockRecorder) ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID any) *gomock.Call {
+func (mr *MockDirectoryResolverMockRecorder) ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID, worktreePath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckoutDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).ResolveProjectCheckoutDirectory), ctx, projectKey, worktreeID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckoutDirectory", reflect.TypeOf((*MockDirectoryResolver)(nil).ResolveProjectCheckoutDirectory), ctx, projectKey, worktreeID, worktreePath)
+}
+
+// ResolveTaskWorktreePath mocks base method.
+func (m *MockDirectoryResolver) ResolveTaskWorktreePath(ctx context.Context, taskID, worktreePath string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveTaskWorktreePath", ctx, taskID, worktreePath)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveTaskWorktreePath indicates an expected call of ResolveTaskWorktreePath.
+func (mr *MockDirectoryResolverMockRecorder) ResolveTaskWorktreePath(ctx, taskID, worktreePath any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskWorktreePath", reflect.TypeOf((*MockDirectoryResolver)(nil).ResolveTaskWorktreePath), ctx, taskID, worktreePath)
 }
 
 // TaskTerminalScope mocks base method.

@@ -30,14 +30,18 @@ func TestWebProjectTerminalSelectors(t *testing.T) {
 	// Act on both project terminal endpoints.
 	list, listErr := svc.ListWebProjectTerminals(t.Context(), webapi.ListWebProjectTerminalsRequestObject{
 		ProjectKey: "project",
-		Params:     webapi.ListWebProjectTerminalsParams{WorktreeId: &blank},
+		Params: webapi.ListWebProjectTerminalsParams{
+			WorktreePath: nil,
+			WorktreeId:   &blank,
+		},
 	})
 	created, createErr := svc.CreateWebProjectTerminal(t.Context(), webapi.CreateWebProjectTerminalRequestObject{
 		ProjectKey: "project",
 		Body: &webapi.CreateWebProjectTerminalJSONRequestBody{
-			WorktreeId: &blank,
-			Rows:       nil,
-			Cols:       nil,
+			WorktreePath: nil,
+			WorktreeId:   &blank,
+			Rows:         nil,
+			Cols:         nil,
 		},
 	})
 	// Assert validation uses the typed bad-request responses.

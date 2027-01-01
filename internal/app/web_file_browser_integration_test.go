@@ -57,11 +57,13 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 
 	// Act on a normal host file with no registered Project origin for this task.
 	opened, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
-		TaskId:     &id,
-		ProjectKey: nil,
-		WorktreeId: nil,
-		Scope:      operator.WebOpenFileScopeHost,
-		Path:       filepath.Join(cwd, "source.go"),
+		SessionId:    nil,
+		WorktreePath: nil,
+		TaskId:       &id,
+		ProjectKey:   nil,
+		WorktreeId:   nil,
+		Scope:        operator.WebOpenFileScopeHost,
+		Path:         filepath.Join(cwd, "source.go"),
 	})
 	// Assert the new grant uses the usual task attribution.
 	require.NoError(t, err)
@@ -87,15 +89,56 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 	for _, path := range []string{filepath.Join(cwd, "alias.txt"), filepath.Join(cwd, "protected-folder", "absent")} {
 		// Act on protected aliases before requesting a host grant.
 		blocked, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
-			TaskId:     &id,
-			ProjectKey: nil,
-			WorktreeId: nil,
-			Scope:      operator.WebOpenFileScopeHost,
-			Path:       path,
+			SessionId:    nil,
+			WorktreePath: nil,
+			TaskId:       &id,
+			ProjectKey:   nil,
+			WorktreeId:   nil,
+			Scope:        operator.WebOpenFileScopeHost,
+			Path:         path,
 		})
 		// Assert policy results cannot distinguish direct, aliased or missing protected targets.
 		require.NoError(t, err)
-		require.NotNil(t, blocked.JSON404, string(blocked.Body))
-		require.Equal(t, operator.WebFileErrorGrantInvalid, blocked.JSON404.Code)
+		require.NotNil(t, blocked.JSON403, string(blocked.Body))
+		require.Equal(t, operator.WebFileErrorProtectedPath, blocked.JSON403.Code)
 	}
+}
+
+// checkMemberFiles verifies member-relative reads and ownership on the real Operator listener.
+func checkMemberFiles(t *testing.T, client *operator.ClientWithResponses, member, sub string) {
+	t.Helper()
+	ctx := t.Context()
+	params := &operator.GetTaskFileTreeParams{
+		Path:           nil,
+		SessionId:      &member,
+		WorktreePath:   nil,
+		IncludeIgnored: nil,
+		MembershipOnly: nil,
+	}
+	tree, err := client.GetTaskFileTreeWithResponse(ctx, "member-task", params)
+	require.NoError(t, err)
+	require.NotNil(t, tree.JSON200, string(tree.Body))
+	require.Equal(t, sub, tree.JSON200.RootPath)
+	foreign, err := client.GetTaskFileTreeWithResponse(ctx, "different-task", params)
+	require.NoError(t, err)
+	require.NotNil(t, foreign.JSON404, string(foreign.Body))
+	require.Equal(t, operator.WebFileBrowserErrorUnknownSession, foreign.JSON404.Code)
+	req := operator.WebOpenFileRequest{
+		TaskId:       new("member-task"),
+		SessionId:    &member,
+		WorktreePath: nil,
+		WorktreeId:   nil,
+		ProjectKey:   nil,
+		Scope:        operator.WebOpenFileScopeProject,
+		Path:         "note.txt",
+	}
+	opened, err := client.OpenWebFileWithResponse(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, opened.JSON200, string(opened.Body))
+	require.Equal(t, filepath.Join(sub, "note.txt"), opened.JSON200.Path)
+	req.TaskId = new("different-task")
+	denied, err := client.OpenWebFileWithResponse(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, denied.JSON404, string(denied.Body))
+	require.Equal(t, operator.WebFileErrorUnknownSession, denied.JSON404.Code)
 }

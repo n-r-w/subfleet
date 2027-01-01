@@ -116,9 +116,11 @@ const (
 
 // BrowserOpenOwner identifies a validated owner and optional checkout for file admission.
 type BrowserOpenOwner struct {
-	Kind       BrowserOwnerKind  // Kind of owner to verify.
-	OwnerID    string            // Task identifier or registered project key.
-	WorktreeID mo.Option[string] // Linked checkout selector for project-relative opens.
+	Kind         BrowserOwnerKind  // Kind of owner to verify.
+	OwnerID      string            // Task identifier or registered project key.
+	WorktreeID   mo.Option[string] // Linked checkout selector for project-relative opens.
+	WorktreePath mo.Option[string] // Live checkout selected by physical path.
+	SessionID    mo.Option[string] // Selected task member.
 }
 
 // NewBrowserOpenOwner converts a validated browser target to its admission identity.
@@ -128,9 +130,11 @@ func NewBrowserOpenOwner(target web.FileBrowserTarget) BrowserOpenOwner {
 		kind, id = BrowserOwnerProject, target.ProjectKey
 	}
 	return BrowserOpenOwner{
-		Kind:       kind,
-		OwnerID:    id,
-		WorktreeID: target.WorktreeID,
+		Kind:         kind,
+		OwnerID:      id,
+		WorktreeID:   target.WorktreeID,
+		WorktreePath: target.WorktreePath,
+		SessionID:    target.SessionID,
 	}
 }
 
@@ -174,6 +178,7 @@ type FileCheckout struct {
 	SessionID    mo.Option[string] // Exact member for a delegated review.
 	ProjectKey   mo.Option[string] // Registered project for a project review.
 	WorktreeID   mo.Option[string] // Selected linked checkout.
+	WorktreePath mo.Option[string] // Live checkout selected by physical path.
 	ExpectedRoot string            // Required physical top level.
 }
 

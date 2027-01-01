@@ -14,7 +14,7 @@ func (s *Service) GetProjectFileTree(
 	ctx context.Context,
 	req webapi.GetProjectFileTreeRequestObject,
 ) (webapi.GetProjectFileTreeResponseObject, error) {
-	target, err := projectFileBrowserTarget(req.ProjectKey, req.Params.WorktreeId)
+	target, err := browserTarget(projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath))
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.GetProjectFileTree400JSONResponse{Error: err.Error()}, nil
@@ -56,7 +56,7 @@ func (s *Service) SearchProjectFiles(
 	ctx context.Context,
 	req webapi.SearchProjectFilesRequestObject,
 ) (webapi.SearchProjectFilesResponseObject, error) {
-	target, err := projectFileBrowserTarget(req.ProjectKey, req.Params.WorktreeId)
+	target, err := browserTarget(projectReviewTarget(req.ProjectKey, req.Params.WorktreeId, req.Params.WorktreePath))
 	if err != nil {
 		//nolint:nilerr // Errors are returned in the generated HTTP response.
 		return webapi.SearchProjectFiles400JSONResponse{Error: err.Error()}, nil

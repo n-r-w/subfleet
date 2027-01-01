@@ -7180,6 +7180,18 @@ func NewGetProjectFileDecorationsRequestWithBody(server string, projectKey strin
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.WorktreeId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -7254,6 +7266,18 @@ func NewSearchProjectFilesRequest(server string, projectKey string, params *Sear
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.WorktreeId != nil {
 
@@ -7351,6 +7375,18 @@ func NewGetProjectFileTreeRequest(server string, projectKey string, params *GetP
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.WorktreeId != nil {
 
@@ -8592,6 +8628,18 @@ func NewListWebProjectTerminalsRequest(server string, projectKey string, params 
 		if params.WorktreeId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_id", *params.WorktreeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -10363,6 +10411,30 @@ func NewGetTaskFileDecorationsRequestWithBody(server string, id string, params *
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Automatic != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "automatic", *params.Automatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
@@ -10425,6 +10497,30 @@ func NewSearchTaskFilesRequest(server string, id string, params *SearchTaskFiles
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Q != nil {
 
@@ -10510,6 +10606,30 @@ func NewGetTaskFileTreeRequest(server string, id string, params *GetTaskFileTree
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Path != nil {
 
@@ -12275,6 +12395,18 @@ func NewListWebTerminalsRequest(server string, id string, params *ListWebTermina
 		if params.SessionId != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WorktreePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "worktree_path", *params.WorktreePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -20013,8 +20145,14 @@ type ListWebProjectTerminalsResponse struct {
 	JSON200 *WebTerminalListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebTerminalError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebTerminalError
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorDetail
 }
@@ -20029,9 +20167,24 @@ func (r ListWebProjectTerminalsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
 }
 
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON403() *WebTerminalError {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r ListWebProjectTerminalsResponse) GetJSON404() *WebTerminalError {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON409() *WebTerminalError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ListWebProjectTerminalsResponse) GetJSON422() *WebTerminalError {
+	return r.JSON422
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -24550,8 +24703,14 @@ type ListWebTerminalsResponse struct {
 	JSON200 *WebTerminalListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebTerminalError
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *WebTerminalError
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorDetail
 }
@@ -24566,9 +24725,24 @@ func (r ListWebTerminalsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
 }
 
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON403() *WebTerminalError {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r ListWebTerminalsResponse) GetJSON404() *WebTerminalError {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON409() *WebTerminalError {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ListWebTerminalsResponse) GetJSON422() *WebTerminalError {
+	return r.JSON422
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -32872,12 +33046,33 @@ func ParseListWebProjectTerminalsResponse(rsp *http.Response) (*ListWebProjectTe
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
@@ -36479,12 +36674,33 @@ func ParseListWebTerminalsResponse(rsp *http.Response) (*ListWebTerminalsRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest WebTerminalError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail

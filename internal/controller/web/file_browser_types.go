@@ -70,33 +70,26 @@ const (
 
 // FileBrowserTarget selects the owner and checkout for a browser request.
 type FileBrowserTarget struct {
-	Kind       TargetKind        // Whether the directory belongs to a task or registered project.
-	TaskID     string            // Task owning a chat request.
-	ProjectKey string            // Registered project owning a Project View request.
-	WorktreeID mo.Option[string] // Linked checkout instead of the project's main directory.
+	Kind         TargetKind        // Whether the directory belongs to a task or registered project.
+	TaskID       string            // Task owning a chat request.
+	ProjectKey   string            // Registered project owning a Project View request.
+	WorktreeID   mo.Option[string] // Linked checkout instead of the project's main directory.
+	WorktreePath mo.Option[string] // Live checkout selected by physical path.
+	SessionID    mo.Option[string] // Selected task member.
 }
 
-// taskFileBrowserTarget selects a task's verified working directory.
-func taskFileBrowserTarget(id string) FileBrowserTarget {
-	return FileBrowserTarget{
-		Kind:       TargetKindTask,
-		TaskID:     id,
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-	}
-}
-
-// projectFileBrowserTarget validates the same project selector used by Changes and Terminal.
-func projectFileBrowserTarget(key string, worktree *string) (FileBrowserTarget, error) {
-	target, err := projectReviewTarget(key, worktree, nil)
+// browserTarget retains all validated checkout selectors for Files.
+func browserTarget(target ReviewTarget, err error) (FileBrowserTarget, error) {
 	if err != nil {
 		return FileBrowserTarget{}, err
 	}
 	return FileBrowserTarget{
-		Kind:       target.Kind,
-		TaskID:     "",
-		ProjectKey: target.ProjectKey,
-		WorktreeID: target.WorktreeID,
+		Kind:         target.Kind,
+		TaskID:       target.TaskID,
+		ProjectKey:   target.ProjectKey,
+		SessionID:    target.SessionID,
+		WorktreeID:   target.WorktreeID,
+		WorktreePath: target.WorktreePath,
 	}, nil
 }
 

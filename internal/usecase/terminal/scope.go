@@ -22,8 +22,17 @@ type launchOrigin struct {
 	memberGit mo.Option[string]
 }
 
-// lookupScope reads the registered directory regardless of live filesystem state.
+// lookupScope requires live admission only for path selectors without a recorded scope.
 func (s *Service) lookupScope(ctx context.Context, target web.ReviewTarget) (launchOrigin, error) {
+	if target.WorktreePath.IsSome() {
+		cwd, err := s.liveDirectory(ctx, target)
+		return launchOrigin{
+			target:    target,
+			cwd:       cwd,
+			checkRoot: false,
+			memberGit: mo.None[string](),
+		}, err
+	}
 	switch target.Kind {
 	case web.TargetKindProject:
 		cwd, err := s.dirs.ProjectCheckoutScope(ctx, target.ProjectKey, target.WorktreeID)
@@ -40,6 +49,24 @@ func (s *Service) lookupScope(ctx context.Context, target web.ReviewTarget) (lau
 		return s.lookupTaskScope(ctx, target)
 	default:
 		return launchOrigin{}, web.ErrTerminalInvalidInput
+	}
+}
+
+// liveDirectory verifies a path against the selected owner before any pool access.
+func (s *Service) liveDirectory(ctx context.Context, target web.ReviewTarget) (string, error) {
+	switch target.Kind {
+	case web.TargetKindTask:
+		return s.dirs.ResolveTaskWorktreePath(ctx, target.TaskID, target.WorktreePath.OrEmpty())
+	case web.TargetKindProject:
+		dir, err := s.dirs.ResolveProjectCheckoutDirectory(
+			ctx,
+			target.ProjectKey,
+			target.WorktreeID,
+			target.WorktreePath,
+		)
+		return dir, projectScopeError(err)
+	default:
+		return "", web.ErrTerminalInvalidInput
 	}
 }
 
@@ -91,6 +118,13 @@ func (s *Service) taskMember(ctx context.Context, taskID, member string) (Sessio
 
 // verify checks current launch eligibility without changing the recorded list scope.
 func (s *Service) verify(ctx context.Context, origin launchOrigin) error {
+	if origin.target.WorktreePath.IsSome() {
+		dir, err := s.liveDirectory(ctx, origin.target)
+		if err == nil && dir != origin.cwd {
+			return workspace.ErrStaleCheckout
+		}
+		return err
+	}
 	// A removal that finished after the drain snapshot may have dropped its guard;
 	// the live checks must run after reading that guard to observe the removal.
 	guarded, err := s.dirs.CheckLaunchGuarded(ctx, origin.cwd)
@@ -102,7 +136,12 @@ func (s *Service) verify(ctx context.Context, origin launchOrigin) error {
 	}
 	var dir string
 	if origin.target.Kind == web.TargetKindProject {
-		dir, err = s.dirs.ResolveProjectCheckoutDirectory(ctx, origin.target.ProjectKey, origin.target.WorktreeID)
+		dir, err = s.dirs.ResolveProjectCheckoutDirectory(
+			ctx,
+			origin.target.ProjectKey,
+			origin.target.WorktreeID,
+			origin.target.WorktreePath,
+		)
 		err = projectScopeError(err)
 	} else {
 		dir, err = s.verifyTaskScope(ctx, origin)

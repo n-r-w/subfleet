@@ -24,10 +24,12 @@ func (s *Service) ResolveBrowserWatch(
 		kind = web.TargetKindProject
 	}
 	owner := webfile.NewBrowserOpenOwner(web.FileBrowserTarget{
-		Kind:       kind,
-		TaskID:     interest.TaskID,
-		ProjectKey: interest.ProjectKey,
-		WorktreeID: mo.EmptyableToOption(interest.WorktreeID),
+		Kind:         kind,
+		TaskID:       interest.TaskID,
+		ProjectKey:   interest.ProjectKey,
+		SessionID:    mo.EmptyableToOption(interest.SessionID),
+		WorktreePath: mo.None[string](),
+		WorktreeID:   mo.EmptyableToOption(interest.WorktreeID),
 	})
 	var path string
 	var skip func(string) bool

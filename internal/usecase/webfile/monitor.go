@@ -3,13 +3,10 @@ package webfile
 import (
 	"context"
 	"errors"
-	"io/fs"
-	"path/filepath"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 )
 
@@ -27,7 +24,7 @@ func (s *Service) ResolveGrantWatch(ctx context.Context, token string) (livework
 	if s.reader.IsDenied(g.key.path) {
 		return liveworkspace.WatchBinding{}, ErrDenied
 	}
-	owner, err := s.grantCheckout(ctx, g.key)
+	owner, err := s.grantCheckout(ctx, g.key, true)
 	if err != nil {
 		return liveworkspace.WatchBinding{}, err
 	}
@@ -50,25 +47,34 @@ func (s *Service) LookupGrantLease(token string) (liveworkspace.GrantLease, bool
 	}, ok
 }
 
-// grantCheckout rejects a linked browser grant when its original checkout or physical binding is no longer admitted.
-func (s *Service) grantCheckout(ctx context.Context, key grantKey) (mo.Option[liveworkspace.GrantOwner], error) {
-	if key.checkoutID == "" {
+// grantCheckout rechecks only the admission route that issued the grant.
+func (s *Service) grantCheckout(
+	ctx context.Context,
+	key grantKey,
+	watch bool,
+) (mo.Option[liveworkspace.GrantOwner], error) {
+	var err error
+	switch key.admission {
+	case grantAdmissionHost:
 		return mo.None[liveworkspace.GrantOwner](), nil
-	}
-	resolved, err := s.resolver.ResolveProjectFile(ctx, BrowserOpenOwner{
-		Kind:       BrowserOwnerProject,
-		OwnerID:    key.origin.ID,
-		WorktreeID: mo.Some(key.checkoutID),
-	}, key.relativePath)
-	owner := key.linkedGrantOwner()
-	// Browser admission checks the registered checkout before inspecting the destination.
-	// A missing file in that checkout can still be observed for reappearance.
-	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, workspace.ErrMissingWorkingDirectory) {
-		return owner, nil
-	}
-	// External grants retain the originating checkout anchor rather than a path beneath that root.
-	if err != nil || resolved.Root != key.root || resolved.Path != filepath.Join(key.root, key.relativePath) {
+	case grantAdmissionProject:
+		err = s.verifyProjectGrant(ctx, key)
+		// Keep the watch alive without authorizing a read through a missing anchor.
+		if errors.Is(err, ErrNotFound) {
+			if watch {
+				return key.linkedGrantOwner(), nil
+			}
+			if !key.readOnly() {
+				return mo.None[liveworkspace.GrantOwner](), key.hostError(ErrNotFound)
+			}
+		}
+	case grantAdmissionReview:
+		err = s.checkouts.VerifyFileRoot(ctx, key.reviewCheckout())
+	default:
 		return mo.None[liveworkspace.GrantOwner](), web.ErrFileGrantInvalid
 	}
-	return owner, nil
+	if err != nil {
+		return mo.None[liveworkspace.GrantOwner](), web.ErrFileGrantInvalid
+	}
+	return key.linkedGrantOwner(), nil
 }

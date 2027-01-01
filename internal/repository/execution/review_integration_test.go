@@ -245,13 +245,14 @@ func TestReviewScope(t *testing.T) {
 	require.ErrorAs(t, err, new(*sqlite.Error))
 	// Act on a project file with the same unavailable registry.
 	_, registryErr := viewer.OpenNavigation(ctx, codenav.Selection{
-		Token:      "",
-		TaskID:     "",
-		SessionID:  mo.None[string](),
-		ProjectKey: "project",
-		WorktreeID: mo.None[string](),
-		Root:       linked,
-		Path:       "sub/file",
+		WorktreePath: mo.None[string](),
+		Token:        "",
+		TaskID:       "",
+		SessionID:    mo.None[string](),
+		ProjectKey:   "project",
+		WorktreeID:   mo.None[string](),
+		Root:         linked,
+		Path:         "sub/file",
 	})
 	// Assert project selection requires the registry.
 	require.ErrorAs(t, registryErr, new(*sqlite.Error))
@@ -264,13 +265,14 @@ func TestReviewScope(t *testing.T) {
 		ExpectedHash: filerevision.Hash([]byte("second\n")),
 	})
 	opened, openErr := viewer.OpenNavigation(ctx, codenav.Selection{
-		Token:      "",
-		TaskID:     member.TaskID,
-		SessionID:  member.SessionID,
-		ProjectKey: "",
-		WorktreeID: mo.None[string](),
-		Root:       linked,
-		Path:       "sub/file",
+		WorktreePath: mo.None[string](),
+		Token:        "",
+		TaskID:       member.TaskID,
+		SessionID:    member.SessionID,
+		ProjectKey:   "",
+		WorktreeID:   mo.None[string](),
+		Root:         linked,
+		Path:         "sub/file",
 	})
 	// Assert neither file operation depends on the optional binding.
 	require.NoError(t, saveErr)

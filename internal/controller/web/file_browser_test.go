@@ -24,7 +24,14 @@ func TestBrowserHTTP(t *testing.T) {
 	browser := NewMockFileBrowserUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, nil, nil, nil, nil, nil, browser, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	browser.EXPECT().
-		FileTree(gomock.Any(), taskFileBrowserTarget("task"), "dir", false, false).
+		FileTree(gomock.Any(), FileBrowserTarget{
+			Kind:         TargetKindTask,
+			TaskID:       "task",
+			ProjectKey:   "",
+			SessionID:    mo.None[string](),
+			WorktreeID:   mo.None[string](),
+			WorktreePath: mo.None[string](),
+		}, "dir", false, false).
 		Return(ProjectTreeResult{}, workspace.ErrStaleCheckout)
 	browser.EXPECT().
 		ListHostEntries(gomock.Any(), "/tmp", false, true, mo.Some("")).
@@ -69,9 +76,16 @@ func TestOpenWebFileHTTP(t *testing.T) {
 	files := NewMockFileUsecase(gomock.NewController(t))
 	svc := New(nil, files, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	files.EXPECT().OpenBrowserFile(gomock.Any(), OpenBrowserFileRequest{
-		Target: taskFileBrowserTarget("task"),
-		Scope:  OpenFileHost,
-		Path:   "/private",
+		Target: FileBrowserTarget{
+			Kind:         TargetKindTask,
+			TaskID:       "task",
+			ProjectKey:   "",
+			SessionID:    mo.None[string](),
+			WorktreeID:   mo.None[string](),
+			WorktreePath: mo.None[string](),
+		},
+		Scope: OpenFileHost,
+		Path:  "/private",
 	}).Return(FileInspectView{}, ErrFileGrantInvalid)
 	post := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -88,6 +102,15 @@ func TestOpenWebFileHTTP(t *testing.T) {
 
 	// Act by posting a scope typo and then a protected host path.
 	bad := post(`{"task_id":"task","scope":"invalid","path":"/private"}`)
+	for _, body := range []string{
+		`{"task_id":"task","scope":"host","session_id":"member","path":"/private"}`,
+		`{"task_id":"task","scope":"project","session_id":" ","path":"file"}`,
+		`{"project_key":"p","scope":"project","session_id":"s","path":"file"}`,
+		`{"task_id":"task","scope":"project","worktree_path":"relative","path":"file"}`,
+		`{"project_key":"p","scope":"project","worktree_id":"w","worktree_path":"/w","path":"file"}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, post(body).Code)
+	}
 	denied := post(`{"task_id":"task","scope":"host","path":"/private"}`)
 	// Assert the malformed request is invalid input and denials retain token-route privacy.
 	require.Equal(t, http.StatusBadRequest, bad.Code)

@@ -59,33 +59,33 @@ func (mr *MockWorkspacesMockRecorder) ProjectExists(ctx, projectKey any) *gomock
 }
 
 // ResolveProjectCheckoutDirectory mocks base method.
-func (m *MockWorkspaces) ResolveProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID mo.Option[string]) (string, error) {
+func (m *MockWorkspaces) ResolveProjectCheckoutDirectory(ctx context.Context, projectKey string, worktreeID, worktreePath mo.Option[string]) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveProjectCheckoutDirectory", ctx, projectKey, worktreeID)
+	ret := m.ctrl.Call(m, "ResolveProjectCheckoutDirectory", ctx, projectKey, worktreeID, worktreePath)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ResolveProjectCheckoutDirectory indicates an expected call of ResolveProjectCheckoutDirectory.
-func (mr *MockWorkspacesMockRecorder) ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) ResolveProjectCheckoutDirectory(ctx, projectKey, worktreeID, worktreePath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckoutDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveProjectCheckoutDirectory), ctx, projectKey, worktreeID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProjectCheckoutDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveProjectCheckoutDirectory), ctx, projectKey, worktreeID, worktreePath)
 }
 
-// ResolveTaskDirectory mocks base method.
-func (m *MockWorkspaces) ResolveTaskDirectory(ctx context.Context, taskID string) (string, error) {
+// ResolveTaskCheckoutDirectory mocks base method.
+func (m *MockWorkspaces) ResolveTaskCheckoutDirectory(ctx context.Context, taskID string, sessionID, worktreePath mo.Option[string]) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResolveTaskDirectory", ctx, taskID)
+	ret := m.ctrl.Call(m, "ResolveTaskCheckoutDirectory", ctx, taskID, sessionID, worktreePath)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ResolveTaskDirectory indicates an expected call of ResolveTaskDirectory.
-func (mr *MockWorkspacesMockRecorder) ResolveTaskDirectory(ctx, taskID any) *gomock.Call {
+// ResolveTaskCheckoutDirectory indicates an expected call of ResolveTaskCheckoutDirectory.
+func (mr *MockWorkspacesMockRecorder) ResolveTaskCheckoutDirectory(ctx, taskID, sessionID, worktreePath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveTaskDirectory), ctx, taskID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTaskCheckoutDirectory", reflect.TypeOf((*MockWorkspaces)(nil).ResolveTaskCheckoutDirectory), ctx, taskID, sessionID, worktreePath)
 }
 
 // TaskExists mocks base method.

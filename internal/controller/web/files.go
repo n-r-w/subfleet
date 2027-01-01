@@ -123,22 +123,21 @@ func browserOpenRequest(body *webapi.WebOpenFileRequest) (OpenBrowserFileRequest
 		return OpenBrowserFileRequest{}, errors.New("exactly one of task_id and project_key is required")
 	}
 	scope := OpenFileScope(body.Scope)
-	if body.WorktreeId != nil && (body.ProjectKey == nil || scope != OpenFileProject) {
-		return OpenBrowserFileRequest{}, errors.New("worktree_id requires project_key and project scope")
+	if scope != OpenFileProject && (body.WorktreeId != nil || body.SessionId != nil || body.WorktreePath != nil) {
+		return OpenBrowserFileRequest{}, errors.New("checkout selectors require project scope")
 	}
 	var target FileBrowserTarget
-	if body.ProjectKey != nil {
-		var err error
-		target, err = projectFileBrowserTarget(*body.ProjectKey, body.WorktreeId)
-		if err != nil {
-			return OpenBrowserFileRequest{}, err
-		}
-	} else {
-		id := lo.FromPtr(body.TaskId)
-		if strings.TrimSpace(id) == "" {
-			return OpenBrowserFileRequest{}, errors.New("task_id must not be blank")
-		}
-		target = taskFileBrowserTarget(id)
+	var err error
+	switch {
+	case body.ProjectKey != nil && body.SessionId == nil:
+		target, err = browserTarget(projectReviewTarget(*body.ProjectKey, body.WorktreeId, body.WorktreePath))
+	case body.TaskId != nil && body.WorktreeId == nil:
+		target, err = browserTarget(taskReviewTarget(*body.TaskId, body.SessionId, body.WorktreePath))
+	default:
+		return OpenBrowserFileRequest{}, errors.New("checkout selector does not match owner")
+	}
+	if err != nil {
+		return OpenBrowserFileRequest{}, err
 	}
 	return OpenBrowserFileRequest{
 		Target: target,
@@ -149,12 +148,15 @@ func browserOpenRequest(body *webapi.WebOpenFileRequest) (OpenBrowserFileRequest
 
 // browserOpenError extends token error handling with browser admission failures.
 func browserOpenError(err error) (int, webapi.WebFileErrorDetail) {
+	err = checkoutFailure(err)
 	status, detail := fileError(err)
 	switch {
 	case errors.Is(err, ErrUnknownProject), errors.Is(err, workspace.ErrProjectNotFound):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownProject
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownWorktree
+	case errors.Is(err, ErrUnknownSession):
+		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownSession
 	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorUnknownTask
 		detail.Error = checkoutDiagnostic(err)
@@ -249,7 +251,7 @@ func fileError(err error) (int, webapi.WebFileErrorDetail) {
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorFileNotFound
 	case errors.Is(err, ErrFilePermissionDenied):
 		status, detail.Code = http.StatusForbidden, webapi.WebFileErrorPermissionDenied
-	case errors.Is(err, ErrFileProtectedPath):
+	case errors.Is(err, ErrFileProtectedPath), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
 		status, detail.Code = http.StatusForbidden, webapi.WebFileErrorProtectedPath
 		detail.Path, detail.Origin = nil, nil
 	case errors.Is(err, ErrFileNonRegular):

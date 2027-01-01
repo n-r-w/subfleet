@@ -75,7 +75,12 @@ func TestProvisionRejectsReplacedMainCheckout(t *testing.T) {
 	checkouts := checkout.New(repo, projectdir.New(files), gitworktree.New(files, 0), nil, nil, nil)
 	// Act on both recorded discovery and live verification for the replaced path.
 	scope, scopeErr := checkouts.ProjectCheckoutScope(t.Context(), p.Key, mo.None[string]())
-	_, verificationErr := checkouts.ResolveProjectCheckoutDirectory(t.Context(), p.Key, mo.None[string]())
+	_, verificationErr := checkouts.ResolveProjectCheckoutDirectory(
+		t.Context(),
+		p.Key,
+		mo.None[string](),
+		mo.None[string](),
+	)
 	// Assert the terminal scope remains reachable but a new shell cannot launch through the symlink.
 	require.NoError(t, scopeErr)
 	require.Equal(t, root, scope)

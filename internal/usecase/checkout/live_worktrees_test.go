@@ -60,7 +60,7 @@ func TestLiveWorktrees(t *testing.T) {
 	// Act and assert top-level equality and lifecycle exclusions are unconditional.
 	_, err = m.svc.VerifyProjectWorktreePath(ctx, p.Key, "/other")
 	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
-	_, err = m.svc.VerifyProjectWorktreePath(ctx, p.Key, "/guard")
+	_, err = m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, mo.None[string](), mo.Some("/guard"))
 	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
 	// Arrange an alias and a changed import branch.
 	m.dirs.EXPECT().ResolveWorkingDirectory("/alias").Return("/other", nil)

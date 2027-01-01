@@ -44,26 +44,18 @@ func (s *Service) sourceKey(ctx context.Context, selection codenav.Selection) (g
 		if !ok {
 			return grantKey{}, web.ErrFileGrantInvalid
 		}
-		switch key.scope {
-		case grantScopeHost, grantScopeExternal:
-			_, err := s.grantCheckout(ctx, key)
-			return key, err
-		case grantScopeProject:
-			if err := s.verifyProjectGrant(ctx, key); err != nil {
-				return grantKey{}, browserAdmissionError(err)
-			}
-			return key, nil
-		case grantScopeReview:
+		if key.admission == grantAdmissionReview && !key.readOnly() {
 			return s.reviewKey(ctx, key.reviewCheckout(), key.relativePath)
-		default:
-			return grantKey{}, web.ErrFileGrantInvalid
 		}
+		_, err := s.grantCheckout(ctx, key, false)
+		return key, err
 	}
 	return s.reviewKey(ctx, FileCheckout{
 		TaskID:       selection.TaskID,
 		SessionID:    selection.SessionID,
 		ProjectKey:   mo.EmptyableToOption(selection.ProjectKey),
 		WorktreeID:   selection.WorktreeID,
+		WorktreePath: selection.WorktreePath,
 		ExpectedRoot: selection.Root,
 	}, selection.Path)
 }
@@ -85,20 +77,22 @@ func (s *Service) reviewKey(ctx context.Context, owner FileCheckout, relativePat
 		Kind: web.FileOriginTask,
 		ID:   owner.TaskID,
 	}
-	scope := grantScopeReview
+	admission := grantAdmissionReview
 	if project, ok := owner.ProjectKey.Get(); ok {
 		origin = web.FileOrigin{
 			Kind: web.FileOriginProject,
 			ID:   project,
 		}
-		scope = grantScopeProject
+		admission = grantAdmissionProject
 	}
 	return grantKey{
 		origin:       origin,
-		scope:        scope,
+		admission:    admission,
 		sessionID:    owner.SessionID,
 		root:         owner.ExpectedRoot,
 		checkoutID:   owner.WorktreeID.OrEmpty(),
+		isReadOnly:   false,
+		worktreePath: owner.WorktreePath.OrEmpty(),
 		relativePath: relativePath,
 		path:         path,
 	}, nil
@@ -187,7 +181,7 @@ func (w *navigationWorkspace) Grant(ctx context.Context, path, physical string) 
 		return codenav.Target{}, web.ErrFileGrantInvalid
 	}
 	display := physical
-	if key.scope == grantScopeProject || key.scope == grantScopeReview {
+	if !key.readOnly() && key.admission != grantAdmissionHost {
 		display = key.relativePath
 	}
 	return codenav.Target{
@@ -209,7 +203,7 @@ func (w *navigationWorkspace) admit(ctx context.Context, path string) (grantKey,
 		key.path = path
 		switch {
 		case !rooted:
-			key.scope = grantScopeExternal
+			key.isReadOnly = true
 		case !key.readOnly():
 			key.relativePath = rel
 		}

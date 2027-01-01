@@ -28,13 +28,14 @@ func TestCleanNavigation(t *testing.T) {
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 	access.EXPECT().
 		OpenNavigation(gomock.Any(), nav.Selection{
-			TaskID:     "",
-			SessionID:  mo.None[string](),
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
-			Root:       "",
-			Path:       "",
-			Token:      "a",
+			WorktreePath: mo.None[string](),
+			TaskID:       "",
+			SessionID:    mo.None[string](),
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
+			Root:         "",
+			Path:         "",
+			Token:        "a",
 		}).
 		Return(nav.Source{
 			Root:  "",
@@ -107,13 +108,14 @@ func TestReferenceNavigation(t *testing.T) {
 	draft := "a\n" + strings.Repeat("😀", 300) + "hit()"
 	access.EXPECT().
 		OpenNavigation(gomock.Any(), nav.Selection{
-			Token:      "",
-			ProjectKey: "",
-			WorktreeID: mo.None[string](),
-			TaskID:     "t",
-			SessionID:  mo.Some("s"),
-			Root:       "/p",
-			Path:       "a",
+			WorktreePath: mo.None[string](),
+			Token:        "",
+			ProjectKey:   "",
+			WorktreeID:   mo.None[string](),
+			TaskID:       "t",
+			SessionID:    mo.Some("s"),
+			Root:         "/p",
+			Path:         "a",
 		}).
 		Return(nav.Source{
 			Root:  "/p",
@@ -222,13 +224,14 @@ func TestDefinitionLimit(t *testing.T) {
 		access, engine, files := mocks.NewMockAccess(ctrl), mocks.NewMockEngine(ctrl), mocks.NewMockWorkspace(ctrl)
 		access.EXPECT().
 			OpenNavigation(gomock.Any(), nav.Selection{
-				TaskID:     "",
-				SessionID:  mo.None[string](),
-				ProjectKey: "",
-				WorktreeID: mo.None[string](),
-				Root:       "",
-				Path:       "",
-				Token:      "a",
+				WorktreePath: mo.None[string](),
+				TaskID:       "",
+				SessionID:    mo.None[string](),
+				ProjectKey:   "",
+				WorktreeID:   mo.None[string](),
+				Root:         "",
+				Path:         "",
+				Token:        "a",
 			}).
 			Return(nav.Source{
 				Root:  "",

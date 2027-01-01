@@ -117,10 +117,12 @@ func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string 
 	return s.issueGrant(grantKey{
 		origin:       origin,
 		sessionID:    mo.None[string](),
-		scope:        grantScopeHost,
+		admission:    grantAdmissionHost,
 		path:         resolvedPath,
 		root:         "",
 		checkoutID:   "",
+		isReadOnly:   false,
+		worktreePath: "",
 		relativePath: "",
 	})
 }
@@ -194,7 +196,7 @@ func (s *Service) documentLinks(
 ) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
 	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown), filepath.Dir(currentPath), s.homeDir) {
-		// Keep the opening scope for lexical self-links without probing symlink aliases.
+		// Keep the opening admission for lexical self-links without probing symlink aliases.
 		token := currentToken
 		if ref.Path != currentPath || token == "" {
 			token = s.IssueGrant(origin, ref.Path)
@@ -263,7 +265,7 @@ func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, e
 	if !ok {
 		return grantKey{}, HostFile{}, web.ErrFileGrantInvalid
 	}
-	if _, err := s.grantCheckout(ctx, key); err != nil {
+	if _, err := s.grantCheckout(ctx, key, false); err != nil {
 		return grantKey{}, HostFile{}, err
 	}
 	file, err := s.reader.Open(ctx, key.path)
