@@ -1,22 +1,22 @@
 <!doctype html>
 <!--
-  Exploratory UI prototype for RM68 (Multi-session Orders, clean-context phase orchestration, and configurable checkpoints).
-  Keep reviewer chrome (.rv-bar, .rv-callout) strictly outside the simulated interface (.rv-frame).
-  Exploratory prototype: for concept and behavior alignment only; not a visual specification for implementation.
+  RM68 Exploratory Behavioral Prototype: Multi-Session Orders in Subfleet Web Workbench.
+  Reviewer chrome (.rv-bar, .rv-callout) is strictly separated outside .rv-frame.
+  Self-contained offline HTML with inline styles, SVG icons, and interactive JS.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>RM68: Multi-Session Orders (Exploratory Prototype)</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Cpath d='M4 8h8M8 5l3 3-3 3' stroke='%23ffffff' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<title>Subfleet RM68: Multi-Session Orders Prototype</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='3' fill='%231677ff'/%3E%3Ccircle cx='5' cy='8' r='1.7' fill='%23fff'/%3E%3Ccircle cx='11' cy='5.5' r='1.5' fill='%23fff'/%3E%3Ccircle cx='11' cy='10.5' r='1.5' fill='%23fff'/%3E%3Cpath d='M6.5 7.4L9.6 6M6.5 8.6L9.6 10' stroke='%23fff' stroke-width='1.2'/%3E%3C/svg%3E" />
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
     margin: 0;
     padding: 0;
     height: 100%;
-    background: #06090e;
+    background: #080b10;
     color: #e6edf3;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     font-size: 13px;
@@ -30,8 +30,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
-    padding: 8px 14px;
+    gap: 6px 12px;
+    padding: 7px 14px;
     background: #11161f;
     border-bottom: 1px solid #263040;
     font-size: 12px;
@@ -40,7 +40,7 @@
   .rv-kind {
     display: inline-flex;
     align-items: center;
-    padding: 2px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
     font-size: 10.5px;
     font-weight: 600;
@@ -50,7 +50,7 @@
     background: rgba(210, 153, 34, 0.16);
     color: #f2cc60;
   }
-  .rv-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .rv-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .rv-label {
     font-weight: 600;
     color: #8fa2b8;
@@ -82,64 +82,75 @@
   }
   .rv-btn:hover { background: #1d2634; color: #e6edf3; }
   .rv-btn[aria-pressed="true"] { background: #1677ff; color: #ffffff; }
-  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 
   .rv-stage {
     flex: 1 1 auto;
     min-height: 0;
-    padding: 14px 16px;
+    padding: 10px 14px;
     display: flex;
     justify-content: center;
     align-items: stretch;
     overflow: auto;
-    background: #06090e;
+    background: #080b10;
   }
 
+  /* Simulated product frame using real Subfleet Web Workbench tokens */
   .rv-frame {
     width: 100%;
-    max-width: 1240px;
-    min-height: 540px;
+    max-width: 1320px;
+    min-height: 560px;
     display: flex;
     flex-direction: column;
     border-radius: 10px;
     overflow: hidden;
-    border: 1px solid #303a4c;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+    border: 1px solid #2b3545;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
     transition: max-width 150ms ease;
+    position: relative;
 
-    /* Subfleet Web Workbench tokens (dark default) */
     color-scheme: dark;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     --sf-bg: #0d1117;
     --sf-surface: #161b22;
     --sf-surface-hover: #1c2128;
     --sf-surface-active: #1c2430;
     --sf-border: #30363d;
-    --sf-border-soft: rgba(48, 54, 61, 0.55);
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
     --sf-text: #e6edf3;
-    --sf-text-secondary: #b5bec8;
     --sf-text-muted: #8b949e;
+    --sf-text-secondary: #b5bec7;
     --sf-accent: #1677ff;
-    --sf-accent-hover: #4096ff;
+    --sf-accent-hover: #3c8cff;
     --sf-link: #79c0ff;
-    --sf-green: #7ee787;
-    --sf-amber: #d29922;
-    --sf-red: #ff7b72;
-    --sf-blue: #79c0ff;
-    --sf-purple: #d2a8ff;
-    --sf-order: #fb923c;
-    --sf-project: #eab650;
-    --sf-worktree: #f28bc8;
-    --sf-prompt-bg: #171f29;
     --sf-code-bg: #0b0e14;
-    --sf-warn-bg: rgba(210, 153, 34, 0.11);
-    --sf-err-bg: rgba(248, 81, 73, 0.09);
-    --sf-ok-bg: rgba(126, 231, 135, 0.09);
-    --sf-diff-add: rgba(46, 160, 67, 0.16);
-    --sf-diff-del: rgba(248, 81, 73, 0.16);
-    --sf-popover: #1c2128;
-    --sf-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: rgba(126, 231, 135, 0.48);
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-warning: #d29922;
+    --sf-entity-project: #eab650;
+    --sf-entity-worktree: #f28bc8;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-entity-order: #fb923c;
+    --sf-popover-bg: #1c2128;
+    --sf-warn-tint: rgba(210, 153, 34, 0.13);
+    --sf-warn-border: rgba(210, 153, 34, 0.45);
+    --sf-err-tint: rgba(248, 81, 73, 0.13);
+    --sf-err-card-border: rgba(248, 81, 73, 0.48);
+    --sf-ok-tint: rgba(63, 185, 80, 0.12);
+    --sf-ok-border: rgba(63, 185, 80, 0.42);
+    --sf-info-tint: rgba(121, 192, 255, 0.11);
+    --sf-info-border: rgba(121, 192, 255, 0.38);
+    --sf-pane-footer-height: 37px;
     background: var(--sf-bg);
     color: var(--sf-text);
+    font-family: var(--sf-font-sans);
   }
   .rv-frame[data-theme="light"] {
     color-scheme: light;
@@ -148,92 +159,120 @@
     --sf-surface-hover: #f0f4f8;
     --sf-surface-active: #e6f4ff;
     --sf-border: #d0d7de;
-    --sf-border-soft: rgba(208, 215, 222, 0.7);
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
     --sf-text: #1f2328;
-    --sf-text-secondary: #3b434d;
     --sf-text-muted: #59636e;
+    --sf-text-secondary: #3f4852;
     --sf-accent: #1677ff;
     --sf-accent-hover: #0958d9;
     --sf-link: #0550ae;
-    --sf-green: #116329;
-    --sf-amber: #9a6700;
-    --sf-red: #cf222e;
-    --sf-blue: #0550ae;
-    --sf-purple: #6639ba;
-    --sf-order: #c2410c;
-    --sf-project: #946000;
-    --sf-worktree: #ac226f;
-    --sf-prompt-bg: #eaeff6;
     --sf-code-bg: #f6f8fa;
-    --sf-warn-bg: rgba(180, 83, 9, 0.08);
-    --sf-err-bg: rgba(207, 34, 46, 0.06);
-    --sf-ok-bg: rgba(17, 99, 41, 0.07);
-    --sf-diff-add: rgba(31, 136, 61, 0.12);
-    --sf-diff-del: rgba(207, 34, 46, 0.11);
-    --sf-popover: #ffffff;
-    --sf-shadow: 0 10px 26px rgba(31, 35, 40, 0.14);
+    --sf-prompt-bg: #eaeff6;
+    --sf-answer-accent: rgba(17, 99, 41, 0.42);
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-warning: #9a6700;
+    --sf-entity-project: #946000;
+    --sf-entity-worktree: #ac226f;
+    --sf-entity-workflow: #0d9488;
+    --sf-entity-order: #c2410c;
+    --sf-popover-bg: #ffffff;
+    --sf-warn-tint: rgba(154, 103, 0, 0.09);
+    --sf-warn-border: rgba(154, 103, 0, 0.36);
+    --sf-err-tint: rgba(207, 34, 46, 0.09);
+    --sf-err-card-border: rgba(207, 34, 46, 0.4);
+    --sf-ok-tint: rgba(17, 99, 41, 0.08);
+    --sf-ok-border: rgba(17, 99, 41, 0.34);
+    --sf-info-tint: rgba(5, 80, 174, 0.08);
+    --sf-info-border: rgba(5, 80, 174, 0.32);
   }
-  .rv-frame[data-viewport="narrow"] { max-width: 760px; }
+  .rv-frame[data-viewport="narrow"] { max-width: 720px; }
   .rv-frame[data-viewport="mobile"] { max-width: 390px; }
 
   .rv-callout {
     flex: none;
-    padding: 8px 14px;
+    padding: 7px 14px;
     background: #11161f;
     border-top: 1px solid #263040;
-    color: #b4c3d6;
+    color: #9fb1c8;
     font-size: 11.5px;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout-scope { color: #6e7f96; font-size: 11px; }
+
+  /* Simulated Subfleet Web Workbench layout */
+  .wb-root {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
     flex-direction: column;
-    gap: 3px;
+    position: relative;
+    overflow: hidden;
   }
-  .rv-callout-note { display: flex; gap: 6px; align-items: baseline; }
-  .rv-callout-tag {
-    flex: none;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #f2cc60;
-  }
-  .rv-callout-scope { color: #7b8da5; font-size: 11px; }
+  .mono { font-family: var(--sf-font-mono); font-size: 11.5px; }
 
-  /* ==================== SIMULATED PRODUCT UI ==================== */
-  .app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; }
-
-  /* TopBar: left = live state & attention signals; right = actions, utilities, panel toggles */
-  .topbar {
+  /* TopBar (matches real TopBar.tsx 34px height and left/right zoning) */
+  .sf-topbar {
     flex: none;
     height: 34px;
     padding: 0 6px;
-    background: var(--sf-surface);
-    border-bottom: 1px solid var(--sf-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 4px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
     position: relative;
-    z-index: 20;
+    z-index: 30;
   }
-  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .brand {
+  .sf-topbar-left, .sf-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .sf-topbar-right { flex: none; }
+  .sf-brand {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-weight: 700;
     font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     color: var(--sf-text);
-    white-space: nowrap;
-    padding-inline: 2px;
+    padding: 0 4px 0 2px;
+    flex: none;
   }
-  .rv-frame[data-viewport="mobile"] .brand span { display: none; }
-  .vdiv { width: 1px; height: 16px; background: var(--sf-border); margin: 0 2px; flex: none; }
-
-  .icon-btn {
-    position: relative;
+  .sf-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--sf-border);
+    margin: 0 2px;
+    flex: none;
+  }
+  .sf-status-slot {
     width: 26px;
     height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    position: relative;
+    color: var(--sf-hl-addition);
+  }
+  .sf-icon-btn {
+    width: 26px;
+    height: 26px;
+    padding: 0;
     border: 0;
     border-radius: 5px;
     background: transparent;
@@ -242,28 +281,20 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    position: relative;
     flex: none;
-    padding: 0;
+    transition: background 0.12s, color 0.12s;
   }
-  .icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
-  .icon-btn[aria-expanded="true"],
-  .icon-btn[aria-pressed="true"] { background: var(--sf-surface-active); color: var(--sf-text); }
-  .icon-btn:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: -1px; }
-  .icon-btn.state-blue { color: var(--sf-blue); }
-  .icon-btn.state-amber { color: var(--sf-amber); }
-  .icon-btn.danger { color: var(--sf-red); }
-  .icon-btn.danger:hover { background: var(--sf-err-bg); }
+  .sf-icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn[aria-expanded="true"],
+  .sf-icon-btn[aria-pressed="true"] { background: var(--sf-surface-active); color: var(--sf-text); }
+  .sf-icon-btn.active-blue { color: var(--sf-hl-value); }
+  .sf-icon-btn.active-warn { color: var(--sf-hl-warning); }
+  .sf-icon-btn.active-err { color: var(--sf-hl-keyword); }
+  .sf-icon-btn.danger-ghost { color: var(--sf-hl-keyword); }
+  .sf-icon-btn.danger-ghost:hover { background: var(--sf-err-tint); color: var(--sf-hl-keyword); }
 
-  .status-slot {
-    width: 26px;
-    height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--sf-green);
-    flex: none;
-  }
-  .badge {
+  .sf-corner-badge {
     position: absolute;
     top: 1px;
     right: 1px;
@@ -271,474 +302,885 @@
     height: 13px;
     padding: 0 3px;
     border-radius: 999px;
-    font-size: 9.5px;
+    font-size: 9px;
     font-weight: 700;
     line-height: 13px;
     text-align: center;
-    background: var(--sf-blue);
-    color: #0d1117;
+    color: #fff;
+    background: var(--sf-accent);
+    pointer-events: none;
   }
-  .rv-frame[data-theme="light"] .badge { color: #ffffff; }
-  .badge.amber { background: var(--sf-amber); }
-  .badge.red { background: var(--sf-red); color: #ffffff; }
+  .sf-corner-badge.warn { background: #c27803; }
+  .sf-corner-badge.err { background: #cf222e; }
 
-  .rv-frame[data-viewport="mobile"] .hide-mobile { display: none; }
-  .show-mobile { display: none; }
-  .rv-frame[data-viewport="mobile"] .show-mobile { display: inline-flex; }
-
-  /* Workspace layout */
-  .body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
-  .sidebar {
-    width: 254px;
-    flex: none;
-    display: flex;
-    flex-direction: column;
+  .sf-quota-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
     background: var(--sf-bg);
-    border-right: 1px solid var(--sf-border);
+    border: 1px solid var(--sf-border);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+    flex: none;
+  }
+  .sf-quota-bar {
+    width: 28px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--sf-border);
     overflow: hidden;
   }
-  .sidebar.closed { display: none; }
-  .rv-frame[data-viewport="narrow"] .sidebar:not(.overlay-open),
-  .rv-frame[data-viewport="mobile"] .sidebar:not(.overlay-open) { display: none; }
-  .rv-frame[data-viewport="narrow"] .sidebar.overlay-open,
-  .rv-frame[data-viewport="mobile"] .sidebar.overlay-open {
-    position: absolute;
-    inset-block: 0;
-    left: 0;
-    z-index: 25;
-    width: min(272px, 86%);
-    box-shadow: var(--sf-shadow);
-  }
-  .backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 22;
-    border: 0;
-    cursor: pointer;
-  }
+  .sf-quota-fill { height: 100%; width: 74%; background: var(--sf-hl-addition); }
 
-  .side-scroll { flex: 1; overflow-y: auto; }
-  .proj-hdr {
+  .rv-frame[data-viewport="mobile"] .sf-brand-text,
+  .rv-frame[data-viewport="mobile"] .sf-quota-text,
+  .rv-frame[data-viewport="mobile"] .sf-quota-bar,
+  .rv-frame[data-viewport="mobile"] .sf-desktop-util { display: none; }
+  .rv-frame[data-viewport="mobile"] .sf-quota-pill { padding: 0 5px; }
+  .sf-mobile-util { display: none; }
+  .rv-frame[data-viewport="mobile"] .sf-mobile-util { display: inline-flex; }
+
+  /* Popovers */
+  .sf-popover {
+    position: absolute;
+    top: 38px;
+    left: 68px;
+    width: 340px;
+    max-width: calc(100% - 16px);
+    max-height: 360px;
+    overflow: auto;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+    z-index: 60;
+    padding: 8px;
+  }
+  .rv-frame[data-viewport="mobile"] .sf-popover { left: 8px; width: calc(100% - 16px); }
+  .sf-popover-head {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 8px;
-    background: var(--sf-surface);
-    border-bottom: 1px solid var(--sf-border-soft);
-    font-size: 12px;
+    justify-content: space-between;
+    padding: 2px 4px 7px;
+    border-bottom: 1px solid var(--sf-border);
+    margin-bottom: 6px;
+    font-size: 11.5px;
     font-weight: 600;
+    color: var(--sf-text-secondary);
   }
-  .proj-hdr span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .proj-group + .proj-group { border-top: 1px solid var(--sf-border); }
-
-  .item-row {
+  .sf-wait-item {
     width: 100%;
     text-align: left;
-    border: 0;
-    border-bottom: 1px solid var(--sf-border-soft);
+    border: 1px solid transparent;
     background: transparent;
     color: var(--sf-text);
-    padding: 8px 10px;
+    padding: 7px 8px;
+    border-radius: 6px;
     cursor: pointer;
-    font: inherit;
     display: flex;
     flex-direction: column;
     gap: 3px;
+    font-family: inherit;
+    font-size: 12px;
   }
-  .item-row:hover { background: var(--sf-surface-hover); }
-  .item-row[aria-current="page"] {
-    background: var(--sf-surface-active);
-    box-shadow: inset 3px 0 var(--sf-accent);
+  .sf-wait-item:hover { background: var(--sf-surface-hover); border-color: var(--sf-border); }
+  .sf-wait-row { display: flex; align-items: center; gap: 6px; }
+  .sf-wait-meta { font-size: 11px; color: var(--sf-text-muted); padding-left: 14px; }
+
+  /* Workspace 3-pane body */
+  .wb-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    overflow: hidden;
   }
-  .item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .item-title {
+
+  /* Left Chats Sidebar */
+  .wb-left {
+    width: 248px;
+    flex: none;
+    background: var(--sf-surface);
+    border-right: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    z-index: 20;
+  }
+  .wb-left.hidden { display: none; }
+  .rv-frame[data-viewport="narrow"] .wb-left,
+  .rv-frame[data-viewport="mobile"] .wb-left {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    box-shadow: 8px 0 26px rgba(0, 0, 0, 0.4);
+  }
+  .rv-frame[data-viewport="mobile"] .wb-left { width: 290px; max-width: 86%; }
+
+  .sidebar-head {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 12px inherit;
+  }
+  .search-input::placeholder { color: var(--sf-text-muted); }
+
+  .sidebar-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 6px 10px; }
+  .proj-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text-secondary);
+  }
+  .proj-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
     flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .proj-count { font-size: 11px; font-weight: 500; color: var(--sf-text-muted); }
+
+  .nav-card {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text);
+    border-radius: 6px;
+    padding: 6px 7px;
+    margin-bottom: 3px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .nav-card:hover { background: var(--sf-surface-hover); }
+  .nav-card.selected { background: var(--sf-surface-active); border-color: var(--sf-info-border); }
+  .nav-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .nav-card-title {
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12.5px;
     font-weight: 500;
   }
-  .item-sub {
-    padding-left: 21px;
+  .nav-card.unread .nav-card-title { font-weight: 600; }
+  .nav-card-sub {
+    padding-left: 22px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11px;
     color: var(--sf-text-muted);
+    min-width: 0;
+  }
+  .nav-card-sub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-card-time {
+    padding-left: 22px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    font-size: 10.5px;
+    color: var(--sf-text-muted);
   }
 
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .dot.amber { background: var(--sf-amber); }
-  .dot.blue { background: var(--sf-blue); }
-  .dot.green { background: var(--sf-green); }
-  .dot.red { background: var(--sf-red); }
-  .dot.muted { background: var(--sf-border); }
-  @keyframes pulse { 0% { opacity: 1; } 100% { opacity: 0.35; } }
-  .pulse { animation: pulse 1.3s ease-in-out infinite alternate; }
+  .mini-pips { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+  .mini-pip { width: 8px; height: 3px; border-radius: 2px; background: var(--sf-border); }
+  .mini-pip.done { background: var(--sf-hl-addition); }
+  .mini-pip.active { background: var(--sf-hl-value); }
+  .mini-pip.wait { background: var(--sf-hl-warning); }
+  .mini-pip.err { background: var(--sf-hl-keyword); }
 
-  /* Center Stage */
-  .main {
-    flex: 1;
+  .pane-footer {
+    flex: none;
+    height: var(--sf-pane-footer-height);
+    padding: 0 10px;
+    border-top: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    background: var(--sf-surface);
+  }
+
+  /* Center Main Stage */
+  .wb-main {
+    flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
     background: var(--sf-bg);
+    position: relative;
   }
-  .head {
+
+  .view-header {
     flex: none;
-    padding: 8px 14px;
+    padding: 7px 12px;
     background: var(--sf-surface);
     border-bottom: 1px solid var(--sf-border);
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    min-width: 0;
+    min-height: 44px;
   }
-  .head-info { flex: 1; min-width: 0; }
-  .head-title {
-    font-size: 14px;
+  .view-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .view-title-block { min-width: 0; flex: 1 1 auto; }
+  .view-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .view-title {
+    font-size: 13.5px;
     font-weight: 600;
+    color: var(--sf-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .head-meta {
-    font-size: 11.5px;
-    color: var(--sf-text-muted);
+  .view-meta {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--sf-text-muted);
     margin-top: 1px;
   }
+  .view-header-right { display: flex; align-items: center; gap: 4px; flex: none; }
 
-  /* Phase strip with clickable pause-point pins */
-  .steps {
+  /* Phase / Wave DAG Bar */
+  .dag-strip {
     flex: none;
+    padding: 7px 12px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--sf-border);
-    background: var(--sf-bg);
+    gap: 6px;
     overflow-x: auto;
   }
-  .step {
+  .dag-node {
     flex: none;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 9px;
+    padding: 4px 8px;
     border-radius: 6px;
     border: 1px solid var(--sf-border);
-    background: var(--sf-surface);
-    color: var(--sf-text-muted);
-    font-size: 12px;
+    background: var(--sf-bg);
+    color: var(--sf-text-secondary);
+    font-size: 11.5px;
     cursor: pointer;
     white-space: nowrap;
+    transition: border-color 0.12s, background 0.12s;
   }
-  .step:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
-  .step.selected { border-color: var(--sf-accent); background: var(--sf-surface-active); color: var(--sf-text); font-weight: 500; }
-  .step.waiting { border-color: var(--sf-amber); color: var(--sf-text); }
-  .step.failed { border-color: var(--sf-red); color: var(--sf-text); }
-  .step-arrow { color: var(--sf-border); flex: none; user-select: none; }
-
-  .rv-frame[data-viewport="mobile"] .steps {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
-    padding: 8px 10px;
-    overflow-x: visible;
+  .dag-node:hover { border-color: var(--sf-btn-border); color: var(--sf-text); }
+  .dag-node.selected { border-color: var(--sf-accent); background: var(--sf-surface-active); color: var(--sf-text); font-weight: 600; }
+  .dag-node.done { color: var(--sf-text); }
+  .dag-node.skipped { opacity: 0.55; border-style: dashed; }
+  .dag-node.superseded { opacity: 0.55; text-decoration: line-through; }
+  .dag-arrow { color: var(--sf-text-muted); font-size: 11px; flex: none; user-select: none; }
+  .dag-stack {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: none;
   }
-  .rv-frame[data-viewport="mobile"] .step { justify-content: space-between; padding: 5px 8px; font-size: 11.5px; }
-  .rv-frame[data-viewport="mobile"] .step > span:not(.dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .rv-frame[data-viewport="mobile"] .step-arrow { display: none; }
-
-  .pin {
-    width: 18px;
-    height: 18px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--sf-text-muted);
-    opacity: 0.4;
+  .dag-pin {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    width: 16px;
+    height: 16px;
+    border: 0;
     padding: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
   }
-  .pin:hover { opacity: 1; background: var(--sf-surface-hover); }
-  .pin.on { opacity: 1; color: var(--sf-amber); }
-  .pin.done { opacity: 0.75; color: var(--sf-green); }
-  .pin.err { opacity: 1; color: var(--sf-red); }
+  .dag-pin:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-hl-warning); }
+  .dag-pin.pinned { color: var(--sf-hl-warning); }
+  .dag-pin:disabled { opacity: 0.45; cursor: default; }
 
-  /* Content column */
-  .content { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
-  .rv-frame[data-viewport="mobile"] .content { padding: 12px; }
-  .col { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 13px; }
+  /* Dots and Status Badges */
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+    flex: none;
+  }
+  .dot.green { background: var(--sf-hl-addition); }
+  .dot.blue { background: var(--sf-hl-value); }
+  .dot.amber { background: var(--sf-hl-warning); }
+  .dot.red { background: var(--sf-hl-keyword); }
+  .dot.muted { background: var(--sf-text-muted); }
 
-  /* Buttons: compact natural width, at most ONE primary per decision area */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 500;
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    background: var(--sf-bg);
+    white-space: nowrap;
+  }
+  .tag.ok { color: var(--sf-hl-addition); border-color: var(--sf-ok-border); background: var(--sf-ok-tint); }
+  .tag.warn { color: var(--sf-hl-warning); border-color: var(--sf-warn-border); background: var(--sf-warn-tint); }
+  .tag.err { color: var(--sf-hl-keyword); border-color: var(--sf-err-card-border); background: var(--sf-err-tint); }
+  .tag.info { color: var(--sf-hl-value); border-color: var(--sf-info-border); background: var(--sf-info-tint); }
+
+  /* Scrollable Main Canvas */
+  .main-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rv-frame[data-viewport="mobile"] .main-scroll { padding: 10px 10px 14px; }
+
+  /* Cards & Decision Panels */
+  .card {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .card.ok { border-color: var(--sf-ok-border); background: linear-gradient(180deg, var(--sf-ok-tint), var(--sf-surface) 64px); }
+  .card.warn { border-color: var(--sf-warn-border); background: linear-gradient(180deg, var(--sf-warn-tint), var(--sf-surface) 64px); }
+  .card.err { border-color: var(--sf-err-card-border); background: linear-gradient(180deg, var(--sf-err-tint), var(--sf-surface) 64px); }
+  .card.info { border-color: var(--sf-info-border); background: linear-gradient(180deg, var(--sf-info-tint), var(--sf-surface) 64px); }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .card-sub { font-size: 12px; color: var(--sf-text-secondary); }
+  .section-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+  }
+
+  /* Buttons (Zone B compact natural-width rules) */
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    position: relative;
+  }
   .btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 28px;
     padding: 0 10px;
     border-radius: 6px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-surface);
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
     color: var(--sf-text);
     font: 500 12px/1 inherit;
     cursor: pointer;
     white-space: nowrap;
     width: auto;
   }
-  .btn:hover { background: var(--sf-surface-hover); }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
   .btn.primary { background: var(--sf-accent); border-color: var(--sf-accent); color: #ffffff; }
-  .btn.primary:hover { background: var(--sf-accent-hover); border-color: var(--sf-accent-hover); }
-  .btn.ghost { background: transparent; border-color: transparent; color: var(--sf-text-muted); }
-  .btn.ghost:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; position: relative; }
+  .btn.primary:hover:not(:disabled) { background: var(--sf-accent-hover); filter: none; }
+  .btn.danger { color: var(--sf-hl-keyword); border-color: var(--sf-err-card-border); background: var(--sf-err-tint); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--sf-text-secondary); }
+  .btn.ghost:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); filter: none; }
 
-  /* Cards & lists */
-  .card {
-    padding: 12px 14px;
-    border-radius: 8px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-surface);
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-  }
-  .card.warn { border-color: var(--sf-amber); background: var(--sf-warn-bg); }
-  .card.err { border-color: var(--sf-red); background: var(--sf-err-bg); }
-  .card.ok { border-color: var(--sf-green); background: var(--sf-ok-bg); }
-  .card.active { border-color: var(--sf-accent); background: var(--sf-surface-active); }
-
-  .card-title { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 7px; }
-  .card-sub { font-size: 12.5px; color: var(--sf-text-secondary); }
-
-  .sec-label {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--sf-text-muted);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .list {
-    border: 1px solid var(--sf-border);
-    border-radius: 7px;
-    background: var(--sf-surface);
-    overflow: hidden;
-  }
-  .list-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 11px;
-    border-bottom: 1px solid var(--sf-border-soft);
-    font-size: 12.5px;
-    min-width: 0;
-  }
-  .list-row:last-child { border-bottom: 0; }
-  .list-row.click { cursor: pointer; }
-  .list-row.click:hover { background: var(--sf-surface-hover); }
-  .row-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-wrap { flex: 1; min-width: 0; white-space: normal; }
-  .row-muted { font-size: 11.5px; color: var(--sf-text-muted); white-space: nowrap; flex: none; }
-  .row-detail {
-    padding: 8px 11px;
-    background: var(--sf-code-bg);
-    border-bottom: 1px solid var(--sf-border-soft);
-    font-size: 12px;
-    color: var(--sf-text-secondary);
-  }
-  .row-detail:last-child { border-bottom: 0; }
-
-  .sec-label .mono, .sec-label .link { text-transform: none; letter-spacing: 0; font-weight: 500; }
-  .link {
-    background: none;
+  .link-btn {
     border: 0;
     padding: 0;
+    background: transparent;
     color: var(--sf-link);
-    font: inherit;
+    font: 500 12px/1.3 inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .link-btn:hover .link-text { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Proposed Visual DAG Preview inside Planning Checkpoint */
+  .plan-dag {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 7px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+  }
+  .plan-wave {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .plan-wave-num {
+    width: 60px;
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--sf-text-muted);
+    padding-top: 6px;
+  }
+  .rv-frame[data-viewport="mobile"] .plan-wave { flex-direction: column; gap: 4px; }
+  .rv-frame[data-viewport="mobile"] .plan-wave-num { width: auto; padding-top: 0; }
+  .rv-frame[data-viewport="mobile"] .plan-wave-nodes { flex: none; grid-template-columns: 1fr; }
+  .plan-wave-nodes {
+    flex: 1 1 220px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 7px;
+  }
+  .plan-box {
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    border-radius: 6px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .plan-box.optional { border-style: dashed; opacity: 0.85; }
+  .plan-box-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 600; font-size: 12px; }
+  .plan-box-meta { font-size: 11px; color: var(--sf-text-muted); }
+
+  /* Dossier 2-col grid */
+  .dossier-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .rv-frame[data-viewport="narrow"] .dossier-grid,
+  .rv-frame[data-viewport="mobile"] .dossier-grid { grid-template-columns: 1fr; }
+
+  .kv-list { display: flex; flex-direction: column; gap: 5px; }
+  .kv-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    padding: 4px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+  }
+  .kv-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .kv-val { white-space: nowrap; flex: none; }
+
+  /* Verification Artifacts inline strip */
+  .artifact-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+  }
+  .artifact-tile {
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    border-radius: 7px;
+    padding: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     cursor: pointer;
     text-align: left;
+    color: var(--sf-text);
+    font-family: inherit;
   }
-  .link:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .artifact-tile:hover { border-color: var(--sf-accent); }
+  .artifact-thumb {
+    height: 76px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--sf-code-bg);
+    border: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .artifact-name { font-size: 11.5px; font-weight: 600; }
+  .artifact-meta { font-size: 10.5px; color: var(--sf-text-muted); }
 
-  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .rv-frame[data-viewport="narrow"] .grid-2,
-  .rv-frame[data-viewport="mobile"] .grid-2 { grid-template-columns: 1fr; }
-
-  /* Chat bubbles & composer */
-  .bubble { padding: 10px 12px; border-radius: 8px; background: var(--sf-prompt-bg); }
-  .reply {
-    padding: 2px 0 2px 12px;
-    border-left: 2px solid var(--sf-green);
+  /* Stream / Chat Messages (matches ui-time-and-metadata.md) */
+  .stream { display: flex; flex-direction: column; gap: 10px; }
+  .msg-user {
+    background: var(--sf-prompt-bg);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    color: var(--sf-text);
+  }
+  .msg-agent {
+    padding: 2px 0 2px 11px;
+    border-left: 2px solid var(--sf-answer-accent);
+    font-size: 12.5px;
+    color: var(--sf-text);
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
-  .reply p { margin: 0; }
+  .step-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    padding: 2px 0;
+  }
+  .step-row .step-main { color: var(--sf-text-secondary); }
+
+  /* Composer */
   .composer {
     flex: none;
-    padding: 9px 14px;
-    border-top: 1px solid var(--sf-border);
+    padding: 8px 12px 10px;
     background: var(--sf-surface);
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .composer-box {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 6px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-bg);
-    color: var(--sf-text-muted);
-    display: flex;
-    align-items: center;
-    font-size: 12.5px;
-  }
-  .readonly-bar {
-    flex: none;
-    padding: 8px 14px;
     border-top: 1px solid var(--sf-border);
-    background: var(--sf-surface);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 12px;
-    color: var(--sf-text-muted);
-  }
-
-  .textarea {
-    width: 100%;
-    min-height: 58px;
-    padding: 8px 10px;
-    border-radius: 6px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-bg);
-    color: var(--sf-text);
-    font: 12.5px/1.45 inherit;
-    resize: vertical;
-  }
-  .codeblock {
-    padding: 10px 12px;
-    border-radius: 6px;
-    background: var(--sf-code-bg);
-    border: 1px solid var(--sf-border);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11.5px;
-    color: var(--sf-text-secondary);
-    white-space: pre-wrap;
-    overflow-x: auto;
-  }
-  .diff-line { display: flex; padding: 1px 8px; white-space: pre; }
-  .diff-line.add { background: var(--sf-diff-add); }
-  .diff-line.del { background: var(--sf-diff-del); }
-  .diff-ln { width: 30px; color: var(--sf-text-muted); opacity: 0.65; text-align: right; padding-right: 8px; flex: none; }
-
-  /* Left-anchored Waiting popover (below Left TopBar status slot) */
-  .popover {
-    position: absolute;
-    top: 38px;
-    left: 10px;
-    width: min(336px, calc(100% - 20px));
-    background: var(--sf-popover);
-    border: 1px solid var(--sf-border);
-    border-radius: 8px;
-    box-shadow: var(--sf-shadow);
-    z-index: 35;
-    overflow: hidden;
-  }
-  .rv-frame[data-viewport="mobile"] .popover { left: 8px; right: 8px; width: auto; }
-  .popover-hdr {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--sf-border);
-    font-weight: 600;
-    font-size: 12.5px;
-  }
-
-  .menu {
-    position: absolute;
-    top: 32px;
-    left: 0;
-    min-width: 220px;
-    background: var(--sf-popover);
-    border: 1px solid var(--sf-border);
-    border-radius: 7px;
-    box-shadow: var(--sf-shadow);
-    z-index: 30;
-    padding: 4px;
     display: flex;
     flex-direction: column;
+    gap: 6px;
+  }
+  .composer-box {
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 12.5px/1.4 inherit;
+    resize: none;
+  }
+  .composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .composer-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--sf-text-muted); }
+
+  /* Parallel Track Cards */
+  .track-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .rv-frame[data-viewport="mobile"] .track-grid { grid-template-columns: 1fr; }
+  .track-card {
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .track-card.active { border-color: var(--sf-info-border); }
+
+  /* Inline Diff / CodeMirror Editor Preview */
+  .code-surface {
+    background: var(--sf-code-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    overflow: auto;
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .code-line { padding: 1px 10px; white-space: pre; display: flex; gap: 10px; }
+  .code-line.add { background: rgba(63, 185, 80, 0.14); color: var(--sf-hl-addition); }
+  .code-line.del { background: rgba(248, 81, 73, 0.14); color: var(--sf-hl-keyword); }
+  .code-ln { color: var(--sf-text-muted); min-width: 24px; text-align: right; user-select: none; }
+
+  /* Right Inspector */
+  .wb-right {
+    width: 276px;
+    flex: none;
+    background: var(--sf-surface);
+    border-left: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    z-index: 20;
+  }
+  .wb-right.hidden { display: none; }
+  .rv-frame[data-viewport="narrow"] .wb-right,
+  .rv-frame[data-viewport="mobile"] .wb-right {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    box-shadow: -8px 0 26px rgba(0, 0, 0, 0.4);
+  }
+  .rv-frame[data-viewport="mobile"] .wb-right { width: 296px; max-width: 88%; }
+
+  .insp-tabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--sf-border);
+    padding: 0 6px;
+    height: 34px;
     gap: 2px;
   }
-  .menu-item {
+  .insp-tab {
     border: 0;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 500 11.5px/1 inherit;
+    padding: 0 8px;
+    height: 34px;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+  }
+  .insp-tab:hover { color: var(--sf-text); }
+  .insp-tab.active { color: var(--sf-text); border-bottom-color: var(--sf-accent); }
+  .insp-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .insp-head-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 2px 6px;
+    border-bottom: 1px solid var(--sf-border);
+    position: relative;
+  }
+  .wt-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 7px;
     border-radius: 5px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 500 11px/1 inherit;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .wt-switcher:hover { border-color: var(--sf-btn-border); }
+  .wt-menu {
+    position: absolute;
+    top: 30px;
+    left: 0;
+    right: 0;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+    padding: 4px;
+    z-index: 40;
+  }
+  .wt-opt {
+    width: 100%;
+    text-align: left;
+    border: 0;
     background: transparent;
     color: var(--sf-text);
-    text-align: left;
-    padding: 6px 8px;
+    padding: 5px 7px;
+    border-radius: 4px;
+    font: 11.5px inherit;
     cursor: pointer;
-    font: inherit;
-    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
   }
-  .menu-item:hover { background: var(--sf-surface-hover); }
+  .wt-opt:hover { background: var(--sf-surface-hover); }
+
+  .tree-row {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--sf-text);
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font: 12px inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .tree-row:hover { background: var(--sf-surface-hover); }
+
+  /* Center-stage Modal / Inline Overlay (New Order, File/Artifact Viewer, Reopen Confirm) */
+  .modal-backdrop {
+    position: absolute;
+    inset: 34px 0 0 0;
+    background: rgba(8, 11, 16, 0.62);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 50;
+  }
+  .modal {
+    width: 100%;
+    max-width: 580px;
+    max-height: 100%;
+    overflow: auto;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 9px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .mode-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .rv-frame[data-viewport="mobile"] .mode-cards { grid-template-columns: 1fr; }
+  .mode-card {
+    text-align: left;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    border-radius: 7px;
+    padding: 9px 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: inherit;
+  }
+  .mode-card.selected { border-color: var(--sf-accent); background: var(--sf-surface-active); }
+
+  .field-row { display: flex; flex-direction: column; gap: 4px; }
+  .field-label { font-size: 11.5px; font-weight: 600; color: var(--sf-text-secondary); }
+  .select-input, .text-input {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font: 12px inherit;
+  }
+
+  .inline-form {
+    padding: 9px 10px;
+    border-radius: 6px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.42);
+    z-index: 15;
+  }
 
   .toast {
     position: absolute;
-    bottom: 12px;
-    right: 12px;
-    max-width: calc(100% - 24px);
-    padding: 8px 12px;
-    border-radius: 6px;
-    background: var(--sf-popover);
-    border: 1px solid var(--sf-green);
+    bottom: 14px;
+    right: 14px;
+    background: var(--sf-popover-bg);
+    border: 1px solid var(--sf-border);
     color: var(--sf-text);
+    padding: 7px 12px;
+    border-radius: 6px;
     font-size: 12px;
-    box-shadow: var(--sf-shadow);
-    z-index: 40;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    z-index: 80;
   }
 </style>
 </head>
 <body>
 <div class="rv-shell">
   <header class="rv-bar" role="toolbar" aria-label="Mockup controls">
-    <span class="rv-title">RM68: Multi-Session Orders</span>
+    <span class="rv-title">RM68 · Multi-Session Orders</span>
     <span class="rv-kind" data-kind="exploratory">Exploratory prototype</span>
 
     <div class="rv-group">
+      <span class="rv-label">Version</span>
+      <div class="rv-seg" data-rv-group="version">
+        <button class="rv-btn" type="button" data-value="current" aria-pressed="false">Current</button>
+        <button class="rv-btn" type="button" data-value="proposed" aria-pressed="true">Proposed</button>
+      </div>
+    </div>
+
+    <div class="rv-group" id="rv-state-group">
       <span class="rv-label">State</span>
       <div class="rv-seg" data-rv-group="state">
-        <button class="rv-btn" type="button" data-value="design" aria-pressed="false">1. Design</button>
-        <button class="rv-btn" type="button" data-value="build" aria-pressed="false">2. Parallel Build</button>
-        <button class="rv-btn" type="button" data-value="checkpoint" aria-pressed="true">3. Acceptance Checkpoint</button>
-        <button class="rv-btn" type="button" data-value="sealed" aria-pressed="false">4. Past Phase (Sealed)</button>
-        <button class="rv-btn" type="button" data-value="escalation" aria-pressed="false">5. Escalation</button>
+        <button class="rv-btn" type="button" data-value="new_order" aria-pressed="false">1. New Order</button>
+        <button class="rv-btn" type="button" data-value="planner" aria-pressed="true">2. Order Planner</button>
+        <button class="rv-btn" type="button" data-value="design" aria-pressed="false">3. Design</button>
+        <button class="rv-btn" type="button" data-value="build" aria-pressed="false">4. Wave Build</button>
+        <button class="rv-btn" type="button" data-value="accept" aria-pressed="false">5. Acceptance</button>
+        <button class="rv-btn" type="button" data-value="sealed" aria-pressed="false">6. Sealed &amp; Reopen</button>
+        <button class="rv-btn" type="button" data-value="escalation" aria-pressed="false">7. Escalation</button>
       </div>
     </div>
 
@@ -751,7 +1193,6 @@
           <button class="rv-btn" type="button" data-value="mobile" aria-pressed="false">Mobile</button>
         </div>
       </div>
-
       <div class="rv-group">
         <span class="rv-label">Theme</span>
         <div class="rv-seg" data-rv-group="theme">
@@ -763,16 +1204,13 @@
   </header>
 
   <main class="rv-stage">
-    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" aria-label="Simulated Subfleet interface">
-      <div class="app" id="sim-root"></div>
+    <section class="rv-frame" id="sim-frame" data-theme="dark" data-viewport="desktop" data-version="proposed" data-state="planner" aria-label="Simulated Subfleet Web Workbench">
+      <div class="wb-root" id="sim-root"></div>
     </section>
   </main>
 
   <footer class="rv-callout">
-    <div class="rv-callout-note">
-      <span class="rv-callout-tag">Note</span>
-      <span id="rv-callout-text"></span>
-    </div>
+    <div id="rv-callout-text"></div>
     <span class="rv-callout-scope">Exploratory prototype: for concept and behavior alignment only; not a visual specification for implementation.</span>
   </footer>
 </div>
@@ -781,477 +1219,768 @@
 (() => {
   const frame = document.getElementById('sim-frame');
   const root = document.getElementById('sim-root');
-  const callout = document.getElementById('rv-callout-text');
+  const calloutText = document.getElementById('rv-callout-text');
+  const stateGroup = document.getElementById('rv-state-group');
+
+  const ic = {
+    logo: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="18" rx="4" fill="#1677ff"/><circle cx="8" cy="12" r="2.2" fill="#fff"/><circle cx="16" cy="8.5" r="2" fill="#fff"/><circle cx="16" cy="15.5" r="2" fill="#fff"/><path d="M10 11.2L14.2 9.2M10 12.8L14.2 14.8" stroke="#fff" stroke-width="1.6"/></svg>`,
+    wifi: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>`,
+    wave: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2.5-6 4 12 3-8 2.5 2H22"/></svg>`,
+    bell: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+    layers: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`,
+    search: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>`,
+    board: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1.5"/><rect x="14" y="3" width="7" height="12" rx="1.5"/></svg>`,
+    reload: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+    gear: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+    sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`,
+    panelL: (open) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/>${open ? `<rect x="4" y="5" width="5.5" height="14" fill="currentColor" stroke="none"/>` : `<path d="M9 4v16"/>`}</svg>`,
+    panelR: (open) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/>${open ? `<rect x="14.5" y="5" width="5.5" height="14" fill="currentColor" stroke="none"/>` : `<path d="M15 4v16"/>`}</svg>`,
+    more: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>`,
+    plus: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+    back: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-7-7 7 7 7"/></svg>`,
+    close: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+    stop: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>`,
+    folder: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-project)" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    chat: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+    order: (badge) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-order)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M7.8 10.9 15.2 7.6M7.8 13.1 15.2 16.4"/>${badge === 'active' ? `<circle cx="19.5" cy="19.5" r="3.2" fill="var(--sf-hl-value)" stroke="var(--sf-surface)" stroke-width="1.5"/>` : badge === 'err' ? `<circle cx="19.5" cy="19.5" r="3.5" fill="var(--sf-hl-keyword)" stroke="var(--sf-surface)" stroke-width="1.5"/>` : ''}</svg>`,
+    worktree: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--sf-entity-worktree)" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="5" r="2.8"/><circle cx="18" cy="5" r="2.8"/><circle cx="12" cy="19" r="2.8"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>`,
+    subagent: (state) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sf-hl-symbol)" stroke-width="1.9"><rect x="3" y="6.5" width="18" height="14" rx="3.2"/><path d="M12 6.5V3.5"/><circle cx="9" cy="13.5" r="1.2" fill="var(--sf-hl-symbol)" stroke="none"/><circle cx="15" cy="13.5" r="1.2" fill="var(--sf-hl-symbol)" stroke="none"/>${state === 'active' ? `<circle cx="19.5" cy="19.5" r="3.2" fill="var(--sf-hl-value)" stroke="var(--sf-surface)" stroke-width="1.5"/>` : state === 'stopped' ? `<rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1" fill="var(--sf-hl-warning)" stroke="var(--sf-surface)" stroke-width="1.3"/>` : ''}</svg>`,
+    file: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+    editor: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  };
 
   const s = {
-    state: 'checkpoint', // design | build | checkpoint | sealed | escalation
-    viewport: 'desktop', // desktop | narrow | mobile
-    theme: 'dark', // dark | light
-    sidebarOpen: true,
+    version: 'proposed',
+    state: 'planner',
+    viewport: 'desktop',
+    theme: 'dark',
+    leftOpen: true,
+    rightOpen: true,
     waitingOpen: false,
-    subview: null, // null | 'diff' | 'track-chat' | 'subagent'
-    subviewTarget: '',
-    cpMode: 'review', // review | rework | edit | approved
-    reopenMenu: false,
-    confirmReopen: false,
-    designRev: 1,
-    expandedDecision: null,
-    expandedCheck: null,
-    outOfScopeOpen: false,
-    pins: { design: true, build: false, merge: false, accept: true },
+    inspectorTab: 'activity',
+    wtMenuOpen: false,
+    activeWorktree: 'sf/webhook-batch/outbox',
+    // State 1 (New Order)
+    launchMode: 'planner',
+    selectedTemplate: 'feature-dag',
+    checkpointProfile: 'balanced',
+    // State 2 (Order Planner)
+    plannerPins: { design: true, wavePlan: true, build: false, merge: true, accept: true },
+    saveTplOpen: false,
+    savedTplName: '',
+    // State 3 (Design)
+    designReworkOpen: false,
+    showStartupPrompt: false,
+    // State 4 (Wave Build)
+    buildSubmode: 'running', // 'running' | 'wave_approval'
+    selectedTrack: 'outbox',
+    inspectSubagent: null, // null | { role, parent, track, running, summary, log }
+    // State 5 (Acceptance)
+    acceptMode: 'dossier', // 'dossier' | 'rework' | 'edit_local' | 'reopen_menu'
+    localEdited: false,
+    assessmentsStale: false,
+    waivedStale: false,
+    previewOverlay: null, // null | { title, kind, body }
+    // State 6 (Sealed & Reopen)
+    reopenConfirmOpen: false,
+    reopenedRev: 1,
+    // State 7 (Escalation)
+    escalationResolved: false,
     toast: null,
   };
 
-  const NOTES = {
-    design: 'Interactive Design phase: direct dialogue with the Design Lead produces approved documents and a compact Decision Log before launching a fresh implementation session.',
-    build: 'Parallel Build: two fresh Track Leads run in isolated worktrees. Click "Chat / Steer" to direct either Lead, or "Subagents" to inspect read-only workers with Stop (no backdoor chat behind the Lead). Click diamond pins on Merge or Accept to toggle checkpoints live.',
-    checkpoint: 'Acceptance Checkpoint: left TopBar shows Waiting (2) beside Connection and Activity (status left, controls right). The Dossier surfaces commits, all 5 independent check outcomes, active Decision Log, out-of-scope findings, and four actions (including local edit reconciliation and phase reopen).',
-    sealed: 'Past Phase (Sealed): completed phases remain fully inspectable in read-only mode to prevent split-brain edits. Clicking "Reopen Design" pauses downstream work without deleting worktrees or commits and opens Design (rev 2).',
-    escalation: 'Protective Escalation: when an active Lead hits a contradiction or unestablished compatibility boundary, execution pauses and surfaces the exact question in the left-TopBar Waiting inbox with actionable recovery choices.',
+  const CALLOUTS = {
+    'current': 'Current Web Workbench baseline: flat per-chat list with no Order layer, no Order Planner, and no left-TopBar Waiting queue.',
+    'proposed:new_order': '1. New Order: start ad-hoc with an Order Planner Lead (for custom multi-feature processes) or instantiate a saved YAML template, on a clean dedicated worktree.',
+    'proposed:planner': '2. Order Planner (Phase 0): converse with a short-lived Planning Lead to author a validated acyclic DAG, toggle upcoming checkpoint pins, Save as template, or Approve & start (sealing Phase 0).',
+    'proposed:design': '3. Design phase checkpoint: dynamic primary artifact button (View solution.md), explicitly justified skipped slot (prd.md), proposed decisions awaiting ratification, gate evidence, and startup prompt inspection.',
+    'proposed:build': '4. Mid-Order Wave Plan & Parallel Build: switch between Wave Approval and live parallel worktree tracks, inspect read-only Level 2 subagents (Stop only, no backdoor chat), and switch track checkouts in Changes.',
+    'proposed:accept': '5. Acceptance Dossier: reviewed candidate against pinned baseline, inline visual/log verification artifacts, 5 independent checks + out-of-scope note, and live Edit locally flow showing stale-assessment handling.',
+    'proposed:sealed': '6. Past Phase (Sealed & Reopen): completed phases are read-only; Reopen previews branch-from-predecessor and downstream superseding before launching rev 2 without destructive git reset.',
+    'proposed:escalation': '7. Escalation (Write-Boundary Breach): non-destructive protective stop preserving suspect changes on protected paths with inline diff and explicit operator disposition.',
   };
 
-  const ic = {
-    brand: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" fill="#1677ff"/><path d="M6.5 12h11M12.5 7l5 5-5 5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    wifi: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>`,
-    pulse: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`,
-    diamond: (filled) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 21 12 12 21 3 12Z"/></svg>`,
-    search: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>`,
-    board: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>`,
-    reload: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>`,
-    settings: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
-    sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
-    moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
-    more: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>`,
-    paneLeft: (open) => `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">${open ? '<rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}<rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
-    project: `<svg style="color:var(--sf-project);flex:none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
-    order: `<svg style="color:var(--sf-order);flex:none" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.6"/><circle cx="19" cy="12" r="2.6"/><path d="M7.6 12h2.4M14 12h2.4"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12Z"/></svg>`,
-    chat: `<svg style="color:var(--sf-text-muted);flex:none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
-    subagent: `<svg style="color:var(--sf-purple);flex:none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/></svg>`,
-    worktree: `<svg style="color:var(--sf-worktree);flex:none" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 4v4"/></svg>`,
-    check: `<svg style="color:var(--sf-green);flex:none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>`,
-    cross: `<svg style="color:var(--sf-red);flex:none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
-    back: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>`,
-    editor: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-    stop: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" fill="currentColor"/></svg>`,
-    lock: `<svg style="color:var(--sf-text-muted);flex:none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
-  };
-
-  function toast(msg) {
+  let toastTimer = null;
+  function showToast(msg) {
     s.toast = msg;
     render();
-    clearTimeout(window.__t);
-    window.__t = setTimeout(() => { s.toast = null; render(); }, 2800);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { s.toast = null; render(); }, 2600);
+  }
+
+  function applyViewportDefaults() {
+    if (s.viewport === 'desktop') {
+      s.leftOpen = true;
+      s.rightOpen = true;
+    } else {
+      s.leftOpen = false;
+      s.rightOpen = false;
+    }
   }
 
   function renderTopBar() {
-    const waiting = s.cpMode === 'approved' ? 1 : 2;
-    const running = s.state === 'build' ? 4 : 1;
-    const compact = s.viewport !== 'desktop';
+    const isProposed = s.version === 'proposed';
+    const waitingCount = s.escalationResolved ? 1 : 2;
+    const isEsc = s.state === 'escalation';
     return `
-      <header class="topbar">
-        <div class="topbar-left">
-          <span class="brand">${ic.brand}<span>Subfleet</span></span>
-          <span class="vdiv"></span>
-          <span class="status-slot" role="status" title="Connected">${ic.wifi}</span>
-          <button class="icon-btn state-blue" type="button" data-act="go" data-val="build" title="Global activity: ${running} active" aria-label="Global activity">
-            ${ic.pulse}
-            <span class="badge">${running}</span>
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">${ic.logo}<span class="sf-brand-text">Subfleet</span></span>
+          <span class="sf-divider"></span>
+          <span class="sf-status-slot" role="status" title="Connected">${ic.wifi}</span>
+          <button class="sf-icon-btn active-blue" type="button" title="Global activity: 4 active" data-act="toast" data-msg="Global activity: 2 Order Leads, 2 subagents active">
+            ${ic.wave}<span class="sf-corner-badge">4</span>
           </button>
-          <button class="icon-btn state-amber" type="button" data-act="toggle-waiting" aria-expanded="${s.waitingOpen}" title="Waiting for you: ${waiting}" aria-label="Waiting for decision">
-            ${ic.diamond(false)}
-            <span class="badge amber">${waiting}</span>
-          </button>
+          ${isProposed ? `
+            <button class="sf-icon-btn ${waitingCount > 0 ? (isEsc && !s.escalationResolved ? 'active-err' : 'active-warn') : ''}" type="button" title="Waiting for operator (${waitingCount})" aria-expanded="${s.waitingOpen}" data-act="toggle-waiting">
+              ${ic.bell}${waitingCount > 0 ? `<span class="sf-corner-badge ${!s.escalationResolved ? 'warn' : 'warn'}">${waitingCount}</span>` : ''}
+            </button>
+          ` : ''}
+          <span class="sf-quota-pill" title="Codex quota: 74% remaining">
+            <span class="dot green"></span>
+            <span class="sf-quota-text">Codex 74%</span>
+            <span class="sf-quota-bar"><span class="sf-quota-fill"></span></span>
+          </span>
         </div>
 
-        <div class="topbar-right">
-          <button class="icon-btn" type="button" title="Search history (Ctrl+K)" aria-label="Search">${ic.search}</button>
-          <button class="icon-btn" type="button" title="Workspace board" aria-label="Workspace board">${ic.board}</button>
-          <span class="vdiv hide-mobile"></span>
-          <button class="icon-btn hide-mobile" type="button" title="Reload config" aria-label="Reload config">${ic.reload}</button>
-          <button class="icon-btn hide-mobile" type="button" title="Settings" aria-label="Settings">${ic.settings}</button>
-          <button class="icon-btn hide-mobile" type="button" data-act="toggle-theme" title="Switch theme" aria-label="Toggle theme">${s.theme === 'dark' ? ic.sun : ic.moon}</button>
-          <button class="icon-btn show-mobile" type="button" data-act="toggle-theme" title="Utilities" aria-label="Utilities">${ic.more}</button>
-          <span class="vdiv"></span>
-          <button class="icon-btn" type="button" data-act="toggle-sidebar" aria-expanded="${s.sidebarOpen}" title="Toggle sidebar" aria-label="Toggle sidebar">
-            ${ic.paneLeft(s.sidebarOpen && !compact)}
+        <div class="sf-topbar-right">
+          <button class="sf-icon-btn" type="button" title="Project groups: All groups" data-act="toast" data-msg="Project groups: All groups">${ic.layers}</button>
+          <button class="sf-icon-btn" type="button" title="Search history" data-act="toast" data-msg="Search history">${ic.search}</button>
+          <button class="sf-icon-btn" type="button" title="Workspace board" data-act="toast" data-msg="Workspace board">${ic.board}</button>
+          <span class="sf-divider sf-desktop-util"></span>
+          <button class="sf-icon-btn sf-desktop-util" type="button" title="Reload config" data-act="toast" data-msg="Configuration reloaded">${ic.reload}</button>
+          <button class="sf-icon-btn sf-desktop-util" type="button" title="Settings" data-act="toast" data-msg="Settings">${ic.gear}</button>
+          <button class="sf-icon-btn sf-desktop-util" type="button" title="Toggle theme" data-act="toggle-theme">${ic.sun}</button>
+          <button class="sf-icon-btn sf-mobile-util" type="button" title="More utilities (Reload, Settings, Theme)" data-act="toast" data-msg="Utilities: Reload config, Settings, Toggle theme">${ic.more}</button>
+          <span class="sf-divider"></span>
+          <button class="sf-icon-btn" type="button" title="Toggle Chats sidebar" aria-pressed="${s.leftOpen}" data-act="toggle-left">
+            ${ic.panelL(s.leftOpen)}${!s.leftOpen && isProposed ? `<span class="sf-corner-badge warn">${waitingCount}</span>` : ''}
+          </button>
+          <button class="sf-icon-btn" type="button" title="Toggle Activity, Changes, Files, and Terminal" aria-pressed="${s.rightOpen}" data-act="toggle-right">
+            ${ic.panelR(s.rightOpen)}${!s.rightOpen ? `<span class="sf-corner-badge">2</span>` : ''}
           </button>
         </div>
       </header>
-      ${s.waitingOpen ? `
-        <div class="popover" role="dialog" aria-label="Waiting for you">
-          <div class="popover-hdr">
-            <span>Waiting for you (${waiting})</span>
-            <button class="icon-btn" type="button" data-act="toggle-waiting" title="Close">×</button>
+      ${isProposed && s.waitingOpen ? `
+        <div class="sf-popover" role="dialog" aria-label="Waiting items">
+          <div class="sf-popover-head">
+            <span>Waiting (${waitingCount})</span>
+            <button class="sf-icon-btn" type="button" title="Close" data-act="toggle-waiting">${ic.close}</button>
           </div>
-          ${s.cpMode !== 'approved' ? `
-            <button class="item-row" type="button" data-act="go" data-val="checkpoint">
-              <div class="item-top">${ic.order}<span class="item-title">Webhook retry queue</span><span class="dot amber"></span></div>
-              <div class="item-sub"><span>checkout-service · Acceptance</span><span>12m</span></div>
+          <button class="sf-wait-item" type="button" data-act="jump-state" data-target="accept">
+            <div class="sf-wait-row"><span class="dot amber"></span><strong>Webhook retries &amp; backoff</strong><span class="tag warn" style="margin-left:auto">Checkpoint</span></div>
+            <div class="sf-wait-meta">checkout-service · Ready for acceptance (6 commits -> master) · Jan 1, 19:22</div>
+          </button>
+          ${!s.escalationResolved ? `
+            <button class="sf-wait-item" type="button" data-act="jump-state" data-target="escalation">
+              <div class="sf-wait-row"><span class="dot red"></span><strong>Rate limiter v2</strong><span class="tag err" style="margin-left:auto">Write boundary</span></div>
+              <div class="sf-wait-meta">edge-gateway · Protected file modified in Build · Jan 1, 19:14</div>
             </button>
           ` : ''}
-          <button class="item-row" type="button" data-act="go" data-val="escalation">
-            <div class="item-top">${ic.order}<span class="item-title">Rate limiter v2</span><span class="dot red"></span></div>
-            <div class="item-sub"><span>edge-gateway · Compatibility question</span><span>6m</span></div>
-          </button>
         </div>
       ` : ''}
     `;
   }
 
-  function renderSidebar() {
-    const compact = s.viewport !== 'desktop';
-    const cls = `sidebar${!s.sidebarOpen ? ' closed' : ''}${compact && s.sidebarOpen ? ' overlay-open' : ''}`;
+  function renderLeftSidebar() {
+    const isProposed = s.version === 'proposed';
     const isEsc = s.state === 'escalation';
-    const mainLabel = s.state === 'design' ? `Design${s.designRev > 1 ? ` (rev ${s.designRev})` : ''}`
-      : s.state === 'build' ? 'Build · 2 tracks'
-      : s.cpMode === 'approved' ? 'Accepted'
-      : 'Waiting · Accept';
-    const mainDot = s.state === 'design' || s.state === 'build' ? 'blue pulse' : s.cpMode === 'approved' ? 'green' : 'amber';
-
     return `
-      ${compact && s.sidebarOpen ? `<button class="backdrop" type="button" data-act="toggle-sidebar" aria-label="Close sidebar"></button>` : ''}
-      <aside class="${cls}">
-        <div class="side-scroll">
-          <section class="proj-group">
-            <div class="proj-hdr">${ic.project}<span>checkout-service</span></div>
-            <button class="item-row" type="button" aria-current="${!isEsc ? 'page' : 'false'}" data-act="go" data-val="${isEsc ? 'checkpoint' : s.state}">
-              <div class="item-top">${ic.order}<span class="item-title">Webhook retry queue</span><span class="dot ${mainDot}"></span></div>
-              <div class="item-sub"><span>${mainLabel}</span><span>Dec 31</span></div>
+      <aside class="wb-left ${s.leftOpen ? '' : 'hidden'}" aria-label="Projects and chats">
+        <div class="sidebar-head">
+          <input class="search-input" type="text" placeholder="Filter projects &amp; items..." aria-label="Filter" />
+          ${isProposed ? `<button class="sf-icon-btn" type="button" title="New order" data-act="jump-state" data-target="new_order">${ic.plus}</button>` : `<button class="sf-icon-btn" type="button" title="New chat" data-act="toast" data-msg="New chat">${ic.plus}</button>`}
+        </div>
+        <div class="sidebar-list">
+          <div class="proj-head">
+            <span class="proj-name">${ic.folder} checkout-service</span>
+            <span class="proj-count">${isProposed ? '3' : '2'}</span>
+          </div>
+          ${isProposed ? `
+            <button class="nav-card ${!isEsc && s.state !== 'new_order' ? 'selected' : ''} unread" type="button" data-act="jump-state" data-target="${s.state === 'escalation' || s.state === 'new_order' ? 'planner' : s.state}">
+              <div class="nav-card-top">
+                ${ic.order(s.state === 'build' ? 'active' : '')}
+                <span class="nav-card-title">Webhook retries &amp; backoff</span>
+                <span class="dot ${s.state === 'build' ? 'blue' : 'amber'}"></span>
+              </div>
+              <div class="nav-card-sub">
+                <span class="mini-pips">
+                  <span class="mini-pip done"></span>
+                  <span class="mini-pip ${['planner'].includes(s.state) ? 'wait' : 'done'}"></span>
+                  <span class="mini-pip ${s.state === 'design' ? 'wait' : ['build','accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
+                  <span class="mini-pip ${s.state === 'build' ? 'active' : ['accept','sealed'].includes(s.state) ? 'done' : ''}"></span>
+                  <span class="mini-pip ${s.state === 'accept' ? 'wait' : ''}"></span>
+                </span>
+                <span>${s.state === 'planner' ? 'Order Planner · Approval' : s.state === 'design' ? 'Design · Waiting' : s.state === 'build' ? 'Wave 1 · 2 tracks' : 'Acceptance · Ready'}</span>
+              </div>
+              <div class="nav-card-time"><span>Jan 1, 18:10</span><span class="mono">master</span></div>
             </button>
-            <button class="item-row" type="button" data-act="toast" data-msg="Standalone chats stay available beside Orders">
-              <div class="item-top">${ic.chat}<span class="item-title">Go 1.24 synctest flags</span></div>
-              <div class="item-sub"><span>Chat</span><span>Dec 31</span></div>
-            </button>
-          </section>
+          ` : ''}
+          <button class="nav-card ${!isProposed ? 'selected' : ''}" type="button" data-act="toast" data-msg="Opened standalone chat">
+            <div class="nav-card-top">
+              ${ic.chat}
+              <span class="nav-card-title">Webhook retry design draft</span>
+            </div>
+            <div class="nav-card-time"><span>Jan 1, 17:40</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="toast" data-msg="Opened standalone chat">
+            <div class="nav-card-top">
+              ${ic.chat}
+              <span class="nav-card-title">Quick check: Go 1.24 synctest</span>
+            </div>
+            <div class="nav-card-time"><span>Jan 1, 16:05</span></div>
+          </button>
 
-          <section class="proj-group">
-            <div class="proj-hdr">${ic.project}<span>edge-gateway</span></div>
-            <button class="item-row" type="button" aria-current="${isEsc ? 'page' : 'false'}" data-act="go" data-val="escalation">
-              <div class="item-top">${ic.order}<span class="item-title">Rate limiter v2</span><span class="dot red"></span></div>
-              <div class="item-sub"><span>Needs decision · Build</span><span>Dec 31</span></div>
+          <div class="proj-head" style="margin-top:8px">
+            <span class="proj-name">${ic.folder} edge-gateway</span>
+            <span class="proj-count">1</span>
+          </div>
+          ${isProposed ? `
+            <button class="nav-card ${isEsc ? 'selected' : ''} ${!s.escalationResolved ? 'unread' : ''}" type="button" data-act="jump-state" data-target="escalation">
+              <div class="nav-card-top">
+                ${ic.order(s.escalationResolved ? 'active' : 'err')}
+                <span class="nav-card-title">Rate limiter v2</span>
+                <span class="dot ${s.escalationResolved ? 'blue' : 'red'}"></span>
+              </div>
+              <div class="nav-card-sub">
+                <span class="mini-pips">
+                  <span class="mini-pip done"></span>
+                  <span class="mini-pip done"></span>
+                  <span class="mini-pip ${s.escalationResolved ? 'active' : 'err'}"></span>
+                  <span class="mini-pip"></span>
+                </span>
+                <span>${s.escalationResolved ? 'Build · Resumed' : 'Escalation · Write boundary'}</span>
+              </div>
+              <div class="nav-card-time"><span>Jan 1, 18:45</span></div>
             </button>
-          </section>
+          ` : `
+            <button class="nav-card" type="button" data-act="toast" data-msg="Opened standalone chat">
+              <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Rate limiter sliding window</span></div>
+              <div class="nav-card-time"><span>Jan 1, 18:45</span></div>
+            </button>
+          `}
+        </div>
+        <div class="pane-footer">
+          <span>Archive</span>
+          <span>14</span>
         </div>
       </aside>
     `;
   }
 
-  function renderSteps() {
+  function renderDagStrip() {
+    if (s.state === 'escalation') {
+      return `
+        <div class="dag-strip" aria-label="Order phases">
+          <button class="dag-node done" type="button" data-act="toast" data-msg="Design sealed (rev 1)">Design</button>
+          <span class="dag-arrow">→</span>
+          <button class="dag-node selected" type="button"><span class="dot red"></span> Build · Limiter</button>
+          <span class="dag-arrow">→</span>
+          <button class="dag-node" type="button">Accept <span class="dag-pin pinned" title="Checkpoint pinned">◆</span></button>
+        </div>
+      `;
+    }
     const st = s.state;
-    const approved = s.cpMode === 'approved';
-    const phases = [
-      {
-        id: 'design',
-        name: s.designRev > 1 ? `1. Design (rev ${s.designRev})` : '1. Design',
-        status: st === 'design' ? 'active' : 'done',
-        selected: st === 'design' || st === 'sealed',
-      },
-      {
-        id: 'build',
-        name: '2. Build (2)',
-        status: st === 'design' ? 'pending' : st === 'build' ? 'active' : st === 'escalation' ? 'failed' : 'done',
-        selected: st === 'build' || st === 'escalation',
-      },
-      {
-        id: 'merge',
-        name: '3. Merge',
-        status: st === 'checkpoint' || st === 'sealed' ? 'done' : 'pending',
-        selected: false,
-      },
-      {
-        id: 'accept',
-        name: '4. Accept',
-        status: st === 'checkpoint' ? (approved ? 'done' : 'waiting') : st === 'sealed' ? 'waiting' : 'pending',
-        selected: st === 'checkpoint',
-      },
-    ];
-
+    const revTag = s.reopenedRev > 1 ? ` (rev ${s.reopenedRev})` : '';
+    const isPastDesign = ['build', 'accept', 'sealed'].includes(st);
+    const isPastPlan = st !== 'planner';
     return `
-      <nav class="steps" aria-label="Order phases">
-        ${phases.map((p, i) => {
-          const mark = p.status === 'done' ? ic.check
-            : p.status === 'failed' ? ic.cross
-            : p.status === 'waiting' ? `<span class="dot amber"></span>`
-            : p.status === 'active' ? `<span class="dot blue pulse"></span>`
-            : `<span class="dot muted"></span>`;
-          const pinned = !!s.pins[p.id];
-          const pinCls = p.status === 'done' ? 'done' : p.status === 'failed' ? 'err' : pinned ? 'on' : '';
-          const pinTitle = p.status === 'done' ? 'Phase completed' : pinned ? 'Checkpoint ON (click to remove)' : 'Auto-continue (click to add checkpoint)';
-          return `
-            ${i > 0 ? `<span class="step-arrow">→</span>` : ''}
-            <div class="step ${p.status} ${p.selected ? 'selected' : ''}" data-act="phase-click" data-phase="${p.id}">
-              ${mark}
-              <span>${p.name}</span>
-              <button class="pin ${pinCls}" type="button" data-act="pin" data-phase="${p.id}" title="${pinTitle}" aria-label="${pinTitle}">
-                ${ic.diamond(pinned || p.status === 'waiting' || p.status === 'failed')}
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </nav>
+      <div class="dag-strip" aria-label="Order phase graph">
+        <button class="dag-node ${st === 'planner' ? 'selected' : 'done'}" type="button" data-act="jump-state" data-target="planner">
+          <span class="dot ${st === 'planner' ? 'amber' : 'green'}"></span>
+          Order Planner
+        </button>
+        <span class="dag-arrow">→</span>
+        <div class="dag-stack">
+          <button class="dag-node ${st === 'design' || st === 'sealed' ? 'selected' : isPastDesign ? 'done' : ''}" type="button" data-act="jump-state" data-target="${isPastDesign ? 'sealed' : 'design'}">
+            <span class="dot ${st === 'design' ? 'amber' : st === 'sealed' && s.reopenedRev > 1 ? 'blue' : isPastDesign ? 'green' : 'muted'}"></span>
+            Design (2)${revTag}
+            <span class="dag-pin ${s.plannerPins.design ? 'pinned' : ''}" ${isPastDesign ? 'data-locked="1"' : 'data-act="toggle-pin" data-pin="design"'} title="${isPastDesign ? 'Phase sealed' : 'Toggle checkpoint pin'}">${s.plannerPins.design ? '◆' : '◇'}</span>
+          </button>
+          <button class="dag-node skipped" type="button" title="${st === 'planner' ? 'Conditional alternate route if task turns out trivial' : 'Conditional route skipped when multi-feature path was chosen'}" data-act="toast" data-msg="${st === 'planner' ? 'Direct Fix alternate route (selected on direct_fix outcome)' : 'Direct Fix route skipped (multi-feature path selected)'}">
+            ${st === 'planner' ? 'Direct Fix · alternate' : 'Direct Fix · skipped'}
+          </button>
+        </div>
+        <span class="dag-arrow">→</span>
+        <button class="dag-node ${st === 'build' && s.buildSubmode === 'wave_approval' ? 'selected' : st === 'build' || st === 'accept' ? 'done' : ''} ${s.reopenedRev > 1 ? 'superseded' : ''}" type="button" data-act="jump-wave-plan">
+          <span class="dot ${st === 'build' && s.buildSubmode === 'wave_approval' ? 'amber' : st === 'build' || st === 'accept' ? 'green' : 'muted'}"></span>
+          Plan Execution
+          <span class="dag-pin ${s.plannerPins.wavePlan ? 'pinned' : ''}" ${st === 'accept' ? 'data-locked="1"' : 'data-act="toggle-pin" data-pin="wavePlan"'} title="Toggle checkpoint pin">${s.plannerPins.wavePlan ? '◆' : '◇'}</span>
+        </button>
+        <span class="dag-arrow">→</span>
+        <button class="dag-node ${st === 'build' && s.buildSubmode === 'running' ? 'selected' : st === 'accept' ? 'done' : ''} ${s.reopenedRev > 1 ? 'superseded' : ''}" type="button" data-act="jump-state" data-target="build">
+          <span class="dot ${st === 'build' && s.buildSubmode === 'running' ? 'blue' : st === 'accept' ? 'green' : 'muted'}"></span>
+          Build (2)
+          <span class="dag-pin ${s.plannerPins.build ? 'pinned' : ''}" ${st === 'accept' ? 'data-locked="1"' : 'data-act="toggle-pin" data-pin="build"'} title="Toggle checkpoint pin">${s.plannerPins.build ? '◆' : '◇'}</span>
+        </button>
+        <span class="dag-arrow">→</span>
+        <button class="dag-node ${st === 'accept' ? 'selected' : ''} ${s.reopenedRev > 1 ? 'superseded' : ''}" type="button" data-act="jump-state" data-target="accept">
+          <span class="dot ${st === 'accept' ? 'amber' : 'muted'}"></span>
+          Merge &amp; Accept
+          <span class="dag-pin ${s.plannerPins.accept ? 'pinned' : ''}" data-act="toggle-pin" data-pin="accept" title="Toggle checkpoint pin">${s.plannerPins.accept ? '◆' : '◇'}</span>
+        </button>
+      </div>
     `;
   }
 
-  function renderSubView() {
-    if (s.subview === 'diff') {
-      return `
-        <div class="content">
-          <div class="col">
-            <div class="sec-label">
-              <span class="mono">internal/webhook/store.go · +48 -6 · a18f204..e7b31c9</span>
-              <button class="link" type="button" data-act="close-sub">← Back</button>
-            </div>
-            <div class="codeblock" style="padding:6px 0;">
-              <div class="diff-line"><span class="diff-ln">76</span>  tx, err := s.db.BeginTx(ctx, nil)</div>
-              <div class="diff-line del"><span class="diff-ln">78</span>- rows, err := tx.QueryContext(ctx, selectPendingSQL, limit)</div>
-              <div class="diff-line add"><span class="diff-ln">78</span>+ rows, err := tx.QueryContext(ctx, selectClaimForUpdateSkipLockedSQL, time.Now().UTC(), limit)</div>
-              <div class="diff-line add"><span class="diff-ln">84</span>+ jobs, err := scanClaimedJobs(rows)</div>
-              <div class="diff-line add"><span class="diff-ln">85</span>+ if err != nil { _ = tx.Rollback(); return nil, err }</div>
-              <div class="diff-line add"><span class="diff-ln">86</span>+ return jobs, tx.Commit()</div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    if (s.subview === 'track-chat') {
-      return `
-        <div class="content">
-          <div class="col">
-            <div class="sec-label">
-              <span>Active track session · ${s.subviewTarget}</span>
-              <button class="link" type="button" data-act="close-sub">← Back to tracks</button>
-            </div>
-            <div class="reply">
-              <p>Implementing transactional outbox claiming with <code>FOR UPDATE SKIP LOCKED</code>. Running <code>go test -race ./internal/webhook/store/...</code> via extractor now.</p>
-            </div>
-          </div>
-        </div>
-        <div class="composer">
-          <div class="composer-box">Steer ${s.subviewTarget}…</div>
-          <button class="btn primary" type="button" data-act="toast" data-msg="Steer queued for ${s.subviewTarget}">Steer</button>
-        </div>
-      `;
-    }
-
-    if (s.subview === 'subagent') {
-      return `
-        <div class="content">
-          <div class="col">
-            <div class="sec-label">
-              <span>${ic.subagent} ${s.subviewTarget} · Read-only live transcript</span>
-              <button class="link" type="button" data-act="close-sub">← Back to tracks</button>
-            </div>
-            <div class="codeblock">10:41  Read internal/webhook/store.go (lines 1-140)
-10:42  Edit internal/webhook/store.go (+48 -6)
-10:43  Run go test -race ./internal/webhook/store/... -> PASS (11 tests)</div>
-          </div>
-        </div>
-        <div class="readonly-bar">
-          <span>Subagent managed by Outbox storage track</span>
-          <div class="actions">
-            <button class="btn" type="button" data-act="open-track" data-target="Outbox storage">Steer via Track Lead</button>
-            <button class="icon-btn danger" type="button" data-act="toast" data-msg="Stop requested for subagent" title="Stop subagent">${ic.stop}</button>
-          </div>
-        </div>
-      `;
-    }
-    return '';
-  }
-
-  function renderDesignState() {
+  function renderCurrentBaseline() {
     return `
-      <div class="content">
-        <div class="col">
-          <div class="card ok">
-            <div class="card-title">${ic.check} Design ready · 3 active decisions</div>
-            <div class="card-sub">Approved scope: PostgreSQL transactional outbox with <code class="mono">SKIP LOCKED</code>, 5-attempt dead-letter cap, and 2 parallel implementation tracks.</div>
-            <div class="actions">
-              <button class="btn primary" type="button" data-act="go" data-val="build">Approve &amp; start Build</button>
-              <button class="btn" type="button" data-act="toast" data-msg="Opened solution.md">View solution.md</button>
-            </div>
+      <div class="view-header">
+        <div class="view-header-left">
+          ${ic.chat}
+          <div class="view-title-block">
+            <div class="view-title-row"><span class="view-title">Webhook retry design draft</span></div>
+            <div class="view-meta"><span>antigravity · gemini-pro · high</span><span>·</span><span class="mono">~/dev/checkout-service</span><span>·</span><span>Jan 1, 17:40</span></div>
           </div>
-
-          <div class="bubble">
-            Add an idempotent retry queue for outbound webhooks. Keep it on PostgreSQL without introducing Redis, and preserve the existing v1 webhook payload schema.
-          </div>
-          <div class="reply">
-            <p>Verified <code>internal/webhook</code> and current write load. A transactional outbox table with <code>FOR UPDATE SKIP LOCKED</code> handles peak retries without new dependencies.</p>
-            <p>Prepared <code>prd.md</code>, <code>solution.md</code>, and a 2-track split (storage vs. retry worker) with non-overlapping packages. Any adjustments before starting Build?</p>
+        </div>
+        <div class="view-header-right">
+          <button class="sf-icon-btn" type="button" title="Open in editor">${ic.editor}</button>
+          <button class="sf-icon-btn" type="button" title="More actions">${ic.more}</button>
+        </div>
+      </div>
+      <div class="main-scroll">
+        <div class="stream">
+          <div class="msg-user">Draft the design for outbound webhook retries and exponential backoff, then split it so I can open new chats for implementation.</div>
+          <div class="msg-agent">
+            <p style="margin:0">I wrote <code>docs/specs/webhook-retries/solution.md</code>. To keep implementation clean, open a new chat in a separate worktree for the outbox schema, another chat for the retry worker, copy the approved constraints into both, and open a fourth chat later to merge them.</p>
           </div>
         </div>
       </div>
       <div class="composer">
-        <div class="composer-box">Reply to refine design…</div>
-        <button class="btn" type="button" disabled>Send</button>
+        <textarea class="composer-box" rows="2" placeholder="Message chat..."></textarea>
+        <div class="composer-bar">
+          <span class="composer-meta">Standalone chat · manual handoff between sessions</span>
+          <button class="btn primary" type="button" data-act="toast" data-msg="Sent message">Send ↵</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPlannerState() {
+    return `
+      <div class="card warn">
+        <div class="card-head">
+          <div class="card-title"><span class="dot amber"></span> Proposed process graph ready for approval</div>
+          <div class="actions">
+            <span class="tag ok">DAG valid</span>
+            <span class="tag">Target: master (local)</span>
+          </div>
+        </div>
+        <div class="card-sub">
+          Order Planner composed a multi-feature DAG: parallel design for Outbox and Retry Worker, a mid-Order execution planner to sequence build waves after designs settle, and local integration into <code class="mono">master</code>.
+        </div>
+
+        <div class="plan-dag">
+          <div class="plan-wave">
+            <div class="plan-wave-num">Step 1</div>
+            <div class="plan-wave-nodes">
+              <div class="plan-box">
+                <div class="plan-box-head">
+                  <span>Design: Outbox schema</span>
+                  <button class="dag-pin ${s.plannerPins.design ? 'pinned' : ''}" type="button" data-act="toggle-pin" data-pin="design" title="Toggle checkpoint pin">${s.plannerPins.design ? '◆' : '◇'}</button>
+                </div>
+                <div class="plan-box-meta">Interactive · expects <code class="mono">solution</code>, <code class="mono">prd</code></div>
+              </div>
+              <div class="plan-box">
+                <div class="plan-box-head">
+                  <span>Design: Retry worker</span>
+                  <button class="dag-pin ${s.plannerPins.design ? 'pinned' : ''}" type="button" data-act="toggle-pin" data-pin="design" title="Toggle checkpoint pin">${s.plannerPins.design ? '◆' : '◇'}</button>
+                </div>
+                <div class="plan-box-meta">Interactive · expects <code class="mono">solution</code></div>
+              </div>
+              <div class="plan-box optional">
+                <div class="plan-box-head"><span>Direct Fix (alternate)</span><span class="tag">on direct_fix</span></div>
+                <div class="plan-box-meta">Skips Design if scope turns out trivial</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-wave">
+            <div class="plan-wave-num">Step 2</div>
+            <div class="plan-wave-nodes">
+              <div class="plan-box">
+                <div class="plan-box-head">
+                  <span>Plan Execution (Mid-Order)</span>
+                  <button class="dag-pin ${s.plannerPins.wavePlan ? 'pinned' : ''}" type="button" data-act="toggle-pin" data-pin="wavePlan" title="Toggle checkpoint pin">${s.plannerPins.wavePlan ? '◆' : '◇'}</button>
+                </div>
+                <div class="plan-box-meta">Reads approved specs -> proposes parallel &amp; sequential Build waves</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-wave">
+            <div class="plan-wave-num">Step 3</div>
+            <div class="plan-wave-nodes">
+              <div class="plan-box">
+                <div class="plan-box-head">
+                  <span>Build waves &amp; Integration</span>
+                  <button class="dag-pin ${s.plannerPins.accept ? 'pinned' : ''}" type="button" data-act="toggle-pin" data-pin="accept" title="Toggle checkpoint pin">${s.plannerPins.accept ? '◆' : '◇'}</button>
+                </div>
+                <div class="plan-box-meta">Isolated worktrees (<code class="mono">sf/webhook-batch/*</code>) -> local merge to <code class="mono">master</code> + Acceptance</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="kv-list">
+          <div class="kv-row"><span>Validation checks</span><span style="color:var(--sf-hl-addition)">Acyclic graph · 4 profiles resolved · Branch prefix <code class="mono">sf/webhook-batch/*</code> valid</span></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn primary" type="button" data-act="approve-plan">Approve &amp; start Design</button>
+          <button class="btn" type="button" data-act="toast" data-msg="Continue chatting below to adjust the proposed graph">Request changes</button>
+          <button class="btn" type="button" data-act="toggle-save-tpl">Save as template…</button>
+        </div>
+
+        ${s.saveTplOpen ? `
+          <div class="inline-form">
+            <div class="card-head">
+              <strong style="font-size:12px">Save graph as reusable template</strong>
+              <button class="sf-icon-btn" type="button" title="Close" data-act="toggle-save-tpl">${ic.close}</button>
+            </div>
+            <div class="field-row">
+              <label class="field-label">Template name (saved under orders_dir)</label>
+              <input class="text-input mono" id="tpl-name-input" value="${s.savedTplName || 'multi-feature-batch.yaml'}" />
+            </div>
+            <div class="card-sub">Task titles and branch prefix (<code class="mono">sf/webhook-batch/*</code>) will be parameterized as template placeholders.</div>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="confirm-save-tpl">Save template</button>
+              <button class="btn" type="button" data-act="toggle-save-tpl">Cancel</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="stream">
+        <div class="msg-user">I want to design two related features (outbox table + retry worker), then decide which parts can run in parallel worktrees and merge the batch into local master once verified.</div>
+        <div class="step-row">${ic.subagent('')} <span class="step-main">Finished · extractor</span> <span>· Inspected packages internal/webhook, migrations/, and Makefile</span></div>
+        <div class="msg-agent">
+          <p style="margin:0">I proposed a 3-step graph above: parallel design phases first, followed by a fresh mid-Order planning phase that inspects both approved specs to schedule parallel vs. sequential build waves and converge locally into <code>master</code>.</p>
+          <p style="margin:0;color:var(--sf-text-muted)">Toggle any checkpoint pin (◆) directly on the preview, or tell me what to adjust before starting.</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDesignState() {
+    return `
+      <div class="card ok">
+        <div class="card-head">
+          <div class="card-title"><span class="dot amber"></span> Design ready · 3 proposed decisions awaiting ratification</div>
+          <button class="link-btn" type="button" data-act="toggle-startup-prompt"><span class="link-text">${s.showStartupPrompt ? 'Hide startup prompt' : 'Inspect startup prompt'}</span></button>
+        </div>
+        <div class="card-sub">Registered primary artifact <code class="mono">docs/specs/webhook-retries/solution.md</code>. Ratifying approves the decisions below and launches a fresh <code class="mono">Plan Execution</code> Lead.</div>
+
+        <div class="inline-form" style="border-color:var(--sf-warn-border);background:var(--sf-warn-tint)">
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px">
+            <span class="dot amber"></span>
+            <strong>Skipped expected slot: <code class="mono">prd</code></strong>
+          </div>
+          <div class="card-sub">Reason: "Requirements are already locked in the issue brief and covered directly in solution.md." Downstream <code class="mono">Plan Execution</code> accepts <code class="mono">solution</code> alone.</div>
+        </div>
+
+        <div class="dossier-grid">
+          <div class="card" style="padding:9px 11px">
+            <div class="section-label">Proposed Decisions (ratified on Approve)</div>
+            <div class="kv-list">
+              <div class="kv-row"><span><strong>Transactional outbox</strong> · PostgreSQL <code class="mono">SKIP LOCKED</code></span><span class="tag warn">Proposed</span></div>
+              <div class="kv-row"><span><strong>Payload v1</strong> · preserve existing JSON envelope</span><span class="tag warn">Proposed</span></div>
+              <div class="kv-row"><span><strong>Dead-letter cap</strong> · max 5 attempts + jitter</span><span class="tag warn">Proposed</span></div>
+            </div>
+          </div>
+          <div class="card" style="padding:9px 11px">
+            <div class="section-label">Gate Evidence</div>
+            <div class="kv-list">
+              <div class="kv-row"><span><code class="mono">solution.md</code> registered</span><span style="color:var(--sf-hl-addition)">exists, 4.8 KB</span></div>
+              <div class="kv-row"><span>Expected slot <code class="mono">prd</code></span><span style="color:var(--sf-hl-warning)">explicitly skipped</span></div>
+              <div class="kv-row"><span>Write boundaries (<code class="mono">docs/**</code>)</span><span style="color:var(--sf-hl-addition)">clean, 0 violations</span></div>
+            </div>
+          </div>
+        </div>
+
+        ${s.showStartupPrompt ? `
+          <div class="code-surface" style="padding:8px 10px">
+            <div style="color:var(--sf-text-muted);margin-bottom:4px">Compiled startup prompt snapshot (read-only):</div>
+            <div>Role: design-lead (antigravity · gemini-pro)</div>
+            <div>Baseline commit: a18f204 (clean worktree sf/webhook-batch/design)</div>
+            <div>Inputs: approved Order goal, repository map</div>
+            <div>Expected outputs: solution (primary), prd (optional skip allowed)</div>
+          </div>
+        ` : ''}
+
+        <div class="actions">
+          <button class="btn primary" type="button" data-act="jump-wave-plan">Approve &amp; plan waves</button>
+          <button class="btn" type="button" data-act="open-preview" data-kind="solution">View solution.md</button>
+          <button class="btn" type="button" data-act="toggle-design-rework">Request changes</button>
+        </div>
+
+        ${s.designReworkOpen ? `
+          <div class="inline-form">
+            <textarea class="composer-box" rows="2" placeholder="Specify what to revise in solution.md or the proposed decisions..."></textarea>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="toast" data-msg="Sent revision request to Design Lead">Send to Design Lead</button>
+              <button class="btn" type="button" data-act="toggle-design-rework">Cancel</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="stream">
+        <div class="msg-agent">
+          <p style="margin:0">Finalized <code>solution.md</code> with the PostgreSQL outbox schema, retry backoff policy, and boundary between storage and worker packages. Waiting on your ratification before handing off to wave planning.</p>
+        </div>
       </div>
     `;
   }
 
   function renderBuildState() {
+    if (s.inspectSubagent) {
+      const sub = s.inspectSubagent;
+      return `
+        <div class="card info">
+          <div class="card-head">
+            <div class="card-title">
+              <button class="sf-icon-btn" type="button" title="Back to Build" data-act="close-subagent">${ic.back}</button>
+              ${ic.subagent(sub.running ? 'active' : '')}
+              <span>${sub.role}</span>
+              <span class="tag">Parent: ${sub.parent}</span>
+              <span class="tag">${sub.running ? 'Running' : 'Completed'}</span>
+            </div>
+            <div class="actions">
+              ${sub.running ? `<button class="sf-icon-btn danger-ghost" type="button" title="Stop subagent" data-act="stop-subagent">${ic.stop}</button>` : ''}
+            </div>
+          </div>
+          <div class="card-sub">Read-only inspection of delegated session. To redirect work, steer the owning <strong>${sub.parent}</strong> directly.</div>
+          <div class="code-surface" style="padding:8px 10px">${sub.log}</div>
+        </div>
+      `;
+    }
+
+    if (s.buildSubmode === 'wave_approval') {
+      return `
+        <div class="card warn">
+          <div class="card-head">
+            <div class="card-title"><span class="dot amber"></span> Wave execution plan ready (Mid-Order Planner)</div>
+            <span class="tag">Fork commit: a18f204</span>
+          </div>
+          <div class="card-sub">Based on the approved specs, <code class="mono">internal/webhook/store</code> and <code class="mono">internal/webhook/retry</code> do not overlap. Proposed 2 concurrent worktrees in Wave 1, followed by Integration into local <code class="mono">master</code>.</div>
+          <div class="plan-dag">
+            <div class="plan-wave">
+              <div class="plan-wave-num">Wave 1</div>
+              <div class="plan-wave-nodes">
+                <div class="plan-box">
+                  <div class="plan-box-head"><span>Track A · Outbox storage</span><span class="tag info">Parallel</span></div>
+                  <div class="plan-box-meta">${ic.worktree} <code class="mono">sf/webhook-batch/outbox</code> · writes <code class="mono">migrations/, internal/webhook/store/</code></div>
+                </div>
+                <div class="plan-box">
+                  <div class="plan-box-head"><span>Track B · Retry worker</span><span class="tag info">Parallel</span></div>
+                  <div class="plan-box-meta">${ic.worktree} <code class="mono">sf/webhook-batch/worker</code> · writes <code class="mono">internal/webhook/retry/</code></div>
+                </div>
+              </div>
+            </div>
+            <div class="plan-wave">
+              <div class="plan-wave-num">Join</div>
+              <div class="plan-wave-nodes">
+                <div class="plan-box">
+                  <div class="plan-box-head"><span>Integration Lead</span><span class="tag warn">Target: master</span></div>
+                  <div class="plan-box-meta">Converge both tracks from frozen fork <code class="mono">a18f204</code>, run full <code class="mono">task check-race</code>, pause for Acceptance</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn primary" type="button" data-act="start-wave-build">Approve &amp; launch 2 tracks</button>
+            <button class="btn" type="button" data-act="toast" data-msg="Switched to sequential execution">Run sequentially instead</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const activeName = s.selectedTrack === 'outbox' ? 'Track A · Outbox storage' : 'Track B · Retry worker';
+    const activeBranch = s.selectedTrack === 'outbox' ? 'sf/webhook-batch/outbox' : 'sf/webhook-batch/worker';
     return `
-      <div class="content">
-        <div class="col">
-          <div class="sec-label">
-            <span>Parallel tracks · 2 active worktrees</span>
-            <button class="link" type="button" data-act="pin" data-phase="merge">${s.pins.merge ? 'Checkpoint after Merge: ON' : 'Checkpoint after Merge: OFF'}</button>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="dot blue"></span> Wave 1 · 2 parallel tracks running</div>
+          <div class="actions">
+            <span class="tag">Frozen fork: a18f204</span>
+            <button class="link-btn" type="button" data-act="jump-wave-plan"><span class="link-text">View wave plan</span></button>
           </div>
-
-          <div class="list">
-            <div class="list-row" style="flex-wrap:wrap;row-gap:8px;">
-              <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 220px;min-width:0;">
-                <span class="dot blue pulse" style="margin-top:6px;"></span>
-                <div class="row-wrap">
-                  <strong>Outbox storage</strong>
-                  <div style="font-size:11.5px;color:var(--sf-text-muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                    ${ic.worktree} <span class="mono">sf/webhook-retries/outbox</span> · 2 commits · Running race tests
-                  </div>
-                </div>
-              </div>
-              <div class="actions">
-                <button class="btn" type="button" data-act="open-track" data-target="Outbox storage">Chat / Steer</button>
-                <button class="btn" type="button" data-act="open-sub" data-target="coder (Outbox storage)">Subagents (2)</button>
-                <button class="btn ghost" type="button" data-act="open-diff">Diff</button>
-              </div>
+        </div>
+        <div class="track-grid">
+          <div class="track-card ${s.selectedTrack === 'outbox' ? 'active' : ''}">
+            <div class="card-head">
+              <div class="card-title"><span class="dot blue"></span> Track A · Outbox storage</div>
+              <button class="sf-icon-btn danger-ghost" type="button" title="Stop Track A" data-act="toast" data-msg="Requested Stop for Track A">${ic.stop}</button>
             </div>
-
-            <div class="list-row" style="flex-wrap:wrap;row-gap:8px;">
-              <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 220px;min-width:0;">
-                <span class="dot blue pulse" style="margin-top:6px;"></span>
-                <div class="row-wrap">
-                  <strong>Retry worker</strong>
-                  <div style="font-size:11.5px;color:var(--sf-text-muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                    ${ic.worktree} <span class="mono">sf/webhook-retries/worker</span> · 1 commit · Behavior check running
-                  </div>
-                </div>
-              </div>
-              <div class="actions">
-                <button class="btn" type="button" data-act="open-track" data-target="Retry worker">Chat / Steer</button>
-                <button class="btn" type="button" data-act="open-sub" data-target="behavior-assessor (Retry worker)">Subagents (1)</button>
-                <button class="btn ghost" type="button" data-act="open-diff">Diff</button>
-              </div>
+            <div class="view-meta">${ic.worktree} <span class="mono">sf/webhook-batch/outbox</span> <span>· 2 commits · 3m</span></div>
+            <div class="step-row">${ic.subagent('active')} <button class="link-btn" type="button" data-act="open-subagent" data-sub="coder-outbox"><span class="link-text">coder · race tests in internal/webhook/store</span></button></div>
+            <div class="actions">
+              <button class="btn" type="button" data-act="select-track" data-track="outbox">${s.selectedTrack === 'outbox' ? 'Viewing chat' : 'Open chat'}</button>
             </div>
           </div>
+
+          <div class="track-card ${s.selectedTrack === 'worker' ? 'active' : ''}">
+            <div class="card-head">
+              <div class="card-title"><span class="dot blue"></span> Track B · Retry worker</div>
+              <button class="sf-icon-btn danger-ghost" type="button" title="Stop Track B" data-act="toast" data-msg="Requested Stop for Track B">${ic.stop}</button>
+            </div>
+            <div class="view-meta">${ic.worktree} <span class="mono">sf/webhook-batch/worker</span> <span>· 1 commit · 2m</span></div>
+            <div class="step-row">${ic.subagent('active')} <button class="link-btn" type="button" data-act="open-subagent" data-sub="assessor-worker"><span class="link-text">behavior-assessor · verifying retry cap</span></button></div>
+            <div class="actions">
+              <button class="btn" type="button" data-act="select-track" data-track="worker">${s.selectedTrack === 'worker' ? 'Viewing chat' : 'Open chat'}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stream">
+        <div class="section-label">Active Lead Stream · ${activeName} (${activeBranch})</div>
+        <div class="step-row">${ic.subagent('')} <span class="step-main">Finished · coder</span> <span>· Implemented migration 039 and SKIP LOCKED batch claim (commit b09d44e)</span></div>
+        <div class="msg-agent">
+          <p style="margin:0">${s.selectedTrack === 'outbox' ? 'Outbox schema and idempotency unique constraint passed unit tests. Running race tests before independent assessments.' : 'Retry backoff scheduler implemented with jittered 5-attempt cap. Running independent behavior verification now.'}</p>
         </div>
       </div>
     `;
   }
 
-  function renderCheckpointState() {
-    let topCard = '';
-    if (s.cpMode === 'approved') {
-      topCard = `
-        <div class="card ok">
-          <div class="card-title">${ic.check} Order accepted · Ready for PR</div>
-          <div class="actions">
-            <button class="btn" type="button" data-act="cp-mode" data-mode="review">Reset state</button>
-          </div>
-        </div>
-      `;
-    } else if (s.cpMode === 'edit') {
-      topCard = `
-        <div class="card active">
-          <div class="card-title">${ic.editor} Editing locally in worktree</div>
-          <div class="card-sub">Detected 1 new local commit: <code class="mono">9c4e1a2</code> "set 2s statement timeout on batch claim" · Working tree clean.</div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-act="cp-approve">Re-verify &amp; approve</button>
-            <button class="btn" type="button" data-act="cp-mode" data-mode="review">Cancel</button>
-          </div>
-        </div>
-      `;
-    } else {
-      topCard = `
-        <div class="card warn">
-          <div class="card-title"><span class="dot amber"></span> Ready for acceptance</div>
-          <div class="card-sub">2 tracks merged onto <code class="mono">sf/webhook-retries/integration</code> (6 commits, 8 files, +524 -62). All automated checks and independent reviews passed.</div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-act="cp-approve">Approve &amp; finish</button>
-            <button class="btn" type="button" data-act="cp-mode" data-mode="rework">Request changes</button>
-            <button class="btn" type="button" data-act="cp-mode" data-mode="edit">Edit locally</button>
-            <button class="btn ghost" type="button" data-act="toggle-reopen-menu">Reopen phase ▾</button>
-            ${s.reopenMenu ? `
-              <div class="menu" role="menu">
-                <button class="menu-item" type="button" data-act="go" data-val="sealed">Reopen Design (inspect first)</button>
-                <button class="menu-item" type="button" data-act="go" data-val="build">Reopen Build tracks</button>
-              </div>
-            ` : ''}
-          </div>
-          ${s.cpMode === 'rework' ? `
-            <textarea class="textarea" placeholder="Describe changes required before acceptance..."></textarea>
-            <div class="actions">
-              <button class="btn primary" type="button" data-act="go" data-val="build">Send to rework</button>
-              <button class="btn" type="button" data-act="cp-mode" data-mode="review">Cancel</button>
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }
-
-    const decisions = [
-      { id: 'd1', title: 'PostgreSQL outbox with SKIP LOCKED', detail: 'Rationale: ~120 webhooks/s peak; avoids adding Redis. Rejected: Redis Streams. Confirmed by operator.' },
-      { id: 'd2', title: 'Preserve v1 webhook payload schema', detail: 'Rationale: Existing consumers depend on v1 fields; migration stays internal. Confirmed by operator.' },
-      { id: 'd3', title: 'Dead-letter after 5 attempts', detail: 'Rationale: Preserves last HTTP status and excerpt for diagnostics. Confirmed by operator.' },
-    ];
-
-    const checks = [
-      { id: 'c1', label: 'Tests & lint', status: 'Passed · 38s', ok: true, detail: 'task lint (0 issues), go test -race ./internal/webhook/... (18 passed).' },
-      { id: 'c2', label: 'Behavior & Merge integrity', status: 'Passed', ok: true, detail: 'Verified end-to-end idempotency, retry backoff, and merged branch interactions.' },
-      { id: 'c3', label: 'Architecture & Code quality', status: 'Passed', ok: true, detail: 'Blind architecture check confirmed layer boundaries; tests and comments match conventions.' },
-      { id: 'c4', label: 'Simplification', status: '1 note', ok: false, detail: 'Optional: consider explicit 2s statement timeout in internal/webhook/store.go:84.' },
-    ];
-
+  function renderAcceptState() {
+    const candidateHead = s.localEdited ? '9c4e1a2' : 'e7b31c9';
+    const commitCount = s.localEdited ? 7 : 6;
+    const checksStale = s.assessmentsStale && !s.waivedStale;
     return `
-      <div class="content">
-        <div class="col">
-          ${topCard}
+      <div class="card ${checksStale ? 'warn' : 'ok'}">
+        <div class="card-head">
+          <div class="card-title"><span class="dot ${checksStale ? 'amber' : 'green'}"></span> ${checksStale ? 'Candidate updated locally · assessments stale' : 'Ready for acceptance'}</div>
+          <div class="actions">
+            <span class="tag mono">a18f204..${candidateHead}</span>
+            <span class="tag ${checksStale ? 'warn' : 'ok'}">Target: master (local)</span>
+          </div>
+        </div>
+        <div class="card-sub">
+          ${s.localEdited
+            ? `Detected local commit <code class="mono">9c4e1a2</code> (+1 human override) on clean tree. Assessments from <code class="mono">e7b31c9</code> are marked stale until re-verified or explicitly waived.`
+            : `2 parallel tracks merged cleanly onto <code class="mono">sf/webhook-batch/integration</code> (${commitCount} commits, 8 files, +524 -62). Target local branch <code class="mono">master</code> is fast-forwardable and unchanged.`}
+        </div>
 
-          <div class="grid-2">
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              <div class="sec-label">
-                <span>Commits · <span class="mono">a18f204..e7b31c9</span> (6)</span>
-                <button class="link" type="button" data-act="open-diff">View diff →</button>
-              </div>
-              <div class="list">
-                <div class="list-row click" data-act="open-diff"><span class="mono link">e7b31c9</span><span class="row-grow">Merge outbox storage and retry worker</span></div>
-                <div class="list-row click" data-act="open-diff"><span class="mono link">c42a91b</span><span class="row-grow">Add jittered backoff &amp; race tests</span></div>
-                <div class="list-row click" data-act="open-diff"><span class="mono link">b09d44e</span><span class="row-grow">Claim batches with SKIP LOCKED</span></div>
-                <div class="list-row click" data-act="open-diff"><span class="mono link">8f31c02</span><span class="row-grow">Add webhook_outbox migration</span></div>
-              </div>
-            </div>
+        <div class="actions">
+          ${checksStale ? `
+            <button class="btn primary" type="button" data-act="rerun-checks">Re-run affected checks</button>
+            <button class="btn" type="button" data-act="waive-stale">Waive &amp; approve anyway</button>
+          ` : `
+            <button class="btn primary" type="button" data-act="toast" data-msg="Approved and merged locally onto master (no remote push)">Approve &amp; merge to master</button>
+          `}
+          <button class="btn" type="button" data-act="set-accept-mode" data-mode="${s.acceptMode === 'rework' ? 'dossier' : 'rework'}">Request changes</button>
+          <button class="btn" type="button" data-act="set-accept-mode" data-mode="${s.acceptMode === 'edit_local' ? 'dossier' : 'edit_local'}">Edit locally</button>
+          <button class="btn ghost" type="button" data-act="jump-state" data-target="sealed">Reopen earlier phase…</button>
+        </div>
 
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              <div class="sec-label"><span>Checks &amp; assessments</span><span>All clear</span></div>
-              <div class="list">
-                ${checks.map(c => `
-                  <div class="list-row click" data-act="toggle-check" data-id="${c.id}">
-                    ${c.ok ? ic.check : `<span class="dot amber"></span>`}
-                    <span class="row-grow">${c.label}</span>
-                    <span class="row-muted">${c.status}</span>
-                  </div>
-                  ${s.expandedCheck === c.id ? `<div class="row-detail">${c.detail} ${c.id === 'c4' ? `<button class="link mono" type="button" data-act="open-diff">Open store.go:84</button>` : ''}</div>` : ''}
-                `).join('')}
-              </div>
+        ${s.acceptMode === 'rework' ? `
+          <div class="inline-form">
+            <textarea class="composer-box" rows="2" placeholder="Describe changes for Integration Lead..."></textarea>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="toast" data-msg="Requested rework from Integration Lead">Send rework</button>
+              <button class="btn" type="button" data-act="set-accept-mode" data-mode="dossier">Cancel</button>
             </div>
           </div>
+        ` : ''}
 
-          <div class="sec-label">
-            <span>Active decisions (3)</span>
-            <button class="link" type="button" data-act="toggle-oos">Out-of-scope findings (1) ${s.outOfScopeOpen ? '▾' : '▸'}</button>
-          </div>
-          ${s.outOfScopeOpen ? `
-            <div class="list">
-              <div class="list-row"><span class="dot muted"></span><span class="row-wrap">Pre-existing retry metrics label mismatch in <code class="mono">internal/metrics/http.go:42</code> (left untouched outside scope).</span></div>
+        ${s.acceptMode === 'edit_local' ? `
+          <div class="inline-form">
+            <div class="card-head">
+              <strong style="font-size:12px">Edit in Workbench or external editor · <code class="mono">internal/webhook/store.go</code></strong>
+              <button class="sf-icon-btn" type="button" title="Close" data-act="set-accept-mode" data-mode="dossier">${ic.close}</button>
             </div>
-          ` : ''}
-          <div class="list">
-            ${decisions.map(d => `
-              <div class="list-row click" data-act="toggle-dec" data-id="${d.id}">
-                ${ic.check}
-                <span class="row-grow">${d.title}</span>
-                <span class="row-muted">${s.expandedDecision === d.id ? 'Hide' : 'Details'}</span>
+            <div class="code-surface">
+              <div class="code-line"><span class="code-ln">82</span>func (s *Store) ClaimBatch(ctx context.Context, limit int) ([]Job, error) {</div>
+              <div class="code-line del"><span class="code-ln">83</span>-   rows, err := s.db.QueryContext(ctx, claimSQL, limit)</div>
+              <div class="code-line add"><span class="code-ln">83</span>+   qctx, cancel := context.WithTimeout(ctx, 2*time.Second)</div>
+              <div class="code-line add"><span class="code-ln">84</span>+   defer cancel()</div>
+              <div class="code-line add"><span class="code-ln">85</span>+   rows, err := s.db.QueryContext(qctx, claimSQL, limit)</div>
+            </div>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="simulate-local-commit">Save &amp; commit locally (9c4e1a2)</button>
+              <button class="btn" type="button" data-act="toast" data-msg="Opened worktree in VS Code">Open in Editor</button>
+              <button class="btn" type="button" data-act="set-accept-mode" data-mode="dossier">Cancel</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="section-label">Verification Artifacts (Immutable Snapshots)</div>
+          <span class="tag">3 captured</span>
+        </div>
+        <div class="artifact-strip">
+          <button class="artifact-tile" type="button" data-act="open-preview" data-kind="screenshot">
+            <div class="artifact-thumb">
+              <svg width="150" height="62" viewBox="0 0 150 62" fill="none">
+                <rect x="4" y="4" width="66" height="54" rx="4" fill="#161b22" stroke="#30363d"/>
+                <text x="12" y="18" fill="#8b949e" font-size="8" font-family="sans-serif">Before</text>
+                <rect x="12" y="25" width="48" height="6" rx="2" fill="#f85149" opacity="0.5"/>
+                <rect x="12" y="36" width="38" height="6" rx="2" fill="#30363d"/>
+                <rect x="80" y="4" width="66" height="54" rx="4" fill="#161b22" stroke="#3fb950"/>
+                <text x="88" y="18" fill="#7ee787" font-size="8" font-family="sans-serif">After</text>
+                <rect x="88" y="25" width="48" height="6" rx="2" fill="#3fb950" opacity="0.7"/>
+                <rect x="88" y="36" width="42" height="6" rx="2" fill="#79c0ff" opacity="0.55"/>
+              </svg>
+            </div>
+            <div class="artifact-name">retry-queue-before-after.png</div>
+            <div class="artifact-meta">Image · 84 KB · pinned to e7b31c9</div>
+          </button>
+
+          <button class="artifact-tile" type="button" data-act="open-preview" data-kind="testlog">
+            <div class="artifact-thumb" style="padding:6px;align-items:flex-start;justify-content:flex-start">
+              <div class="mono" style="font-size:10px;color:var(--sf-hl-addition);text-align:left">
+                ok internal/webhook/store 1.4s<br/>
+                ok internal/webhook/retry 2.1s<br/>
+                PASS (18/18, -race)
               </div>
-              ${s.expandedDecision === d.id ? `<div class="row-detail">${d.detail}</div>` : ''}
-            `).join('')}
+            </div>
+            <div class="artifact-name">race-verification.log</div>
+            <div class="artifact-meta">Command log · 18/18 passed</div>
+          </button>
+
+          <button class="artifact-tile" type="button" data-act="open-preview" data-kind="solution">
+            <div class="artifact-thumb" style="padding:6px;align-items:flex-start;justify-content:flex-start">
+              <div class="mono" style="font-size:10px;color:var(--sf-text-secondary);text-align:left">
+                # Webhook Retry Outbox<br/>
+                ## Schema &amp; Locking<br/>
+                FOR UPDATE SKIP LOCKED…
+              </div>
+            </div>
+            <div class="artifact-name">solution.md (approved)</div>
+            <div class="artifact-meta">Specification · 4.8 KB · sealed</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="dossier-grid">
+        <div class="card">
+          <div class="card-head">
+            <div class="section-label">Independent Assessments</div>
+            <span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale (e7b31c9)' : s.waivedStale ? 'Waived' : '5 / 5 passed'}</span>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span>Behavior · contract &amp; retry cap</span><span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale' : 'Pass'}</span></div>
+            <div class="kv-row"><span>Architecture · package boundaries</span><span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale' : 'Pass'}</span></div>
+            <div class="kv-row"><span>Code quality · lint &amp; conventions</span><span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale' : 'Pass'}</span></div>
+            <div class="kv-row"><span>UI / UX · retry status badge</span><span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale' : 'Pass'}</span></div>
+            <div class="kv-row"><span>Simplification · no redundant layers</span><span class="tag ${checksStale ? 'warn' : 'ok'}">${checksStale ? 'Stale' : 'Pass'}</span></div>
+          </div>
+          <div class="inline-form" style="padding:7px 9px">
+            <div style="font-size:11.5px"><strong>Unaddressed finding (non-blocking):</strong> <code class="mono">internal/webhook/store.go:84</code> uses default statement timeout; consider explicit 2s context deadline.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-label">Gate Evidence &amp; Ratified Decisions</div>
+          <div class="kv-list">
+            <div class="kv-row"><span>Working tree &amp; target <code class="mono">master</code></span><span style="color:var(--sf-hl-addition)">clean · fast-forward OK</span></div>
+            <div class="kv-row"><span>Write boundaries</span><span style="color:var(--sf-hl-addition)">0 protected paths touched</span></div>
+            <div class="kv-row"><span>Decisions ratified (3)</span><span class="tag ok">Approved</span></div>
+            <div class="kv-row"><span>Outbox: <code class="mono">SKIP LOCKED</code> · v1 schema · 5-attempt cap</span><span class="mono kv-val" style="color:var(--sf-text-muted)">Design rev 1</span></div>
           </div>
         </div>
       </div>
@@ -1259,139 +1988,450 @@
   }
 
   function renderSealedState() {
-    return `
-      <div class="content">
-        <div class="col">
-          <div class="card">
-            <div class="card-title">${ic.lock} Completed phase · Design (rev ${s.designRev})</div>
-            <div class="card-sub">This phase is sealed to keep downstream work consistent. Reopening pauses active downstream phases without deleting their worktrees or commits.</div>
-            ${!s.confirmReopen ? `
-              <div class="actions">
-                <button class="btn primary" type="button" data-act="ask-reopen">Reopen Design</button>
-                <button class="btn" type="button" data-act="go" data-val="checkpoint">Back to Acceptance</button>
-              </div>
-            ` : `
-              <div class="row-detail" style="border:1px solid var(--sf-amber);border-radius:6px;">
-                Confirm reopening Design? Downstream Build and Merge phases will be marked superseded while preserving existing worktrees and commits.
-                <div class="actions" style="margin-top:8px;">
-                  <button class="btn primary" type="button" data-act="do-reopen">Confirm &amp; open rev ${s.designRev + 1}</button>
-                  <button class="btn" type="button" data-act="cancel-reopen">Cancel</button>
-                </div>
-              </div>
-            `}
+    if (s.reopenedRev > 1) {
+      return `
+        <div class="card info">
+          <div class="card-head">
+            <div class="card-title"><span class="dot blue"></span> Design (rev 2) · Active replacement branch</div>
+            <span class="tag mono">sf/webhook-batch/design-r2</span>
           </div>
-
-          <div class="bubble">
-            Add an idempotent retry queue for outbound webhooks. Keep it on PostgreSQL without introducing Redis, and preserve the existing v1 webhook payload schema.
+          <div class="card-sub">
+            Branched cleanly from Phase 0's sealed commit <code class="mono">a18f204</code>. Previous branch tip preserved at <code class="mono">refs/subfleet/orders/ord-42/rev-1</code>. Downstream Plan Execution, Build, and Integration were marked <code class="mono">Superseded</code> (still readable in history).
           </div>
-          <div class="reply">
-            <p>Finalized <code>prd.md</code>, <code>solution.md</code>, and 3 approved decisions (PostgreSQL outbox, v1 compatibility, 5-attempt dead-letter cap).</p>
+          <div class="actions">
+            <button class="btn" type="button" data-act="reset-reopen">View sealed rev 1</button>
+            <button class="btn" type="button" data-act="open-preview" data-kind="solution">View solution.md</button>
           </div>
         </div>
+        <div class="stream">
+          <div class="msg-agent">
+            <p style="margin:0">Started fresh <code>Design (rev 2)</code> with the prior approved decisions loaded as superseded context. What constraint or requirement should we revise?</p>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Design (rev 1) · Sealed</div>
+          <span class="tag">Read-only · Approved Jan 1, 18:24</span>
+        </div>
+        <div class="card-sub">
+          Completed phases are sealed to prevent silent drift while downstream work exists. You can inspect all artifacts, prompts, and transcripts below, or explicitly reopen this phase.
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" data-act="open-preview" data-kind="solution">View sealed solution.md</button>
+          <button class="btn" type="button" data-act="toggle-reopen-confirm">Reopen Design…</button>
+        </div>
+
+        ${s.reopenConfirmOpen ? `
+          <div class="inline-form" style="border-color:var(--sf-warn-border)">
+            <strong style="font-size:12px">Reopen Design as rev 2?</strong>
+            <div class="kv-list">
+              <div class="kv-row"><span>Starting branch</span><span class="mono">new branch from Phase 0 commit a18f204</span></div>
+              <div class="kv-row"><span>Preserved history</span><span class="mono">refs/subfleet/orders/ord-42/rev-1 (no git reset)</span></div>
+              <div class="kv-row"><span>Marked Superseded</span><span>Design rev 1, Plan Execution, Build (2), Integration &amp; their decisions</span></div>
+            </div>
+            <div class="actions">
+              <button class="btn primary" type="button" data-act="confirm-reopen">Reopen as rev 2</button>
+              <button class="btn" type="button" data-act="toggle-reopen-confirm">Cancel</button>
+            </div>
+          </div>
+        ` : ''}
       </div>
-      <div class="readonly-bar">
-        <span>Read-only history · Approved Dec 31, 10:12</span>
-        <button class="link" type="button" data-act="ask-reopen">Reopen Design</button>
+      <div class="stream">
+        <div class="msg-user">Keep PostgreSQL outbox on the existing v1 payload schema with a 5-attempt dead-letter cap.</div>
+        <div class="msg-agent"><p style="margin:0">Locked those 3 decisions and sealed <code>solution.md</code> (4.8 KB).</p></div>
       </div>
     `;
   }
 
   function renderEscalationState() {
-    return `
-      <div class="content">
-        <div class="col">
-          <div class="card err">
-            <div class="card-title">${ic.cross} Compatibility decision needed · Rate limiter v2</div>
-            <div class="card-sub">Existing v1 middleware clients expect millisecond window timestamps, while the new store schema uses UTC seconds. Choose which contract to preserve before continuing.</div>
-            <div class="actions">
-              <button class="btn primary" type="button" data-act="resolve-esc" data-msg="Confirmed v1 milliseconds · Build resumed">Keep v1 milliseconds</button>
-              <button class="btn" type="button" data-act="resolve-esc" data-msg="Confirmed breaking switch to seconds · Build resumed">Switch to seconds</button>
-              <button class="btn ghost" type="button" data-act="open-diff">View diff</button>
-              <button class="btn ghost" type="button" data-act="toast" data-msg="Opened worktree in editor">Open in editor</button>
-            </div>
+    if (s.escalationResolved) {
+      return `
+        <div class="card ok">
+          <div class="card-head">
+            <div class="card-title"><span class="dot blue"></span> Build · Limiter resumed after explicit exception</div>
+            <span class="tag ok">Exception recorded</span>
           </div>
+          <div class="card-sub">Operator approved the change to <code class="mono">config/rate_limits.prod.yaml</code> and resumed the Delivery Lead on <code class="mono">sf/rate-limiter-v2/limiter</code>.</div>
+          <div class="actions">
+            <button class="btn" type="button" data-act="reset-escalation">Reset escalation preview</button>
+          </div>
+        </div>
+      `;
+    }
 
-          <div class="sec-label"><span>Evidence</span><span class="mono">TestLimiterWindowRollover</span></div>
-          <div class="codeblock">--- FAIL: TestLimiterWindowRollover (0.04s)
-    limiter_test.go:118: expected remaining=4 after burst rollover, got remaining=5
-    store truncated WindowKey to UTC seconds; middleware passed millisecond epoch</div>
+    return `
+      <div class="card err">
+        <div class="card-head">
+          <div class="card-title"><span class="dot red"></span> Protective stop · Protected file modified</div>
+          <span class="tag err">Non-destructive · No files deleted</span>
+        </div>
+        <div class="card-sub">
+          <strong>Build · Limiter</strong> modified <code class="mono">config/rate_limits.prod.yaml</code>, which is outside its allowed write scope (<code class="mono">internal/limiter/**</code>) and matches <code class="mono">protected_files</code>. All changes were preserved intact for your review.
+        </div>
+        <div class="code-surface">
+          <div class="code-line"><span class="code-ln">14</span>  burst_window_ms: 1000</div>
+          <div class="code-line del"><span class="code-ln">15</span>- max_requests_per_ip: 120</div>
+          <div class="code-line add"><span class="code-ln">15</span>+ max_requests_per_ip: 240</div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="button" data-act="resolve-escalation">Approve exception &amp; resume</button>
+          <button class="btn danger" type="button" data-act="toast" data-msg="Reverted config/rate_limits.prod.yaml and asked Lead to rework">Revert file &amp; rework</button>
+          <button class="btn" type="button" data-act="toast" data-msg="Opened config/rate_limits.prod.yaml in editor">Edit locally</button>
         </div>
       </div>
-      <div class="composer">
-        <div class="composer-box">Or reply directly to Build Lead with custom guidance…</div>
-        <button class="btn" type="button" disabled>Send</button>
+      <div class="stream">
+        <div class="msg-agent">
+          <p style="margin:0">I bumped <code>max_requests_per_ip</code> in <code>config/rate_limits.prod.yaml</code> while updating burst defaults. Phase paused automatically because that path is protected.</p>
+        </div>
       </div>
     `;
   }
 
   function renderMain() {
+    if (s.version === 'current') return renderCurrentBaseline();
+
     const isEsc = s.state === 'escalation';
-    const title = isEsc ? 'Rate limiter v2' : 'Webhook retry queue';
-    const branch = isEsc ? 'sf/rate-limiter-v2/integration' : 'sf/webhook-retries/integration';
-    let body = '';
-    if (s.subview) body = renderSubView();
-    else if (s.state === 'design') body = renderDesignState();
-    else if (s.state === 'build') body = renderBuildState();
-    else if (s.state === 'sealed') body = renderSealedState();
-    else if (s.state === 'escalation') body = renderEscalationState();
-    else body = renderCheckpointState();
+    const title = isEsc ? 'Rate limiter v2' : 'Webhook retries & backoff';
+    const branch = isEsc ? 'sf/rate-limiter-v2/integration' : 'sf/webhook-batch/integration';
+    const isActiveChat = s.state === 'planner' || s.state === 'design' || (s.state === 'build' && !s.inspectSubagent && s.buildSubmode === 'running') || (s.state === 'sealed' && s.reopenedRev > 1);
+
+    let content = '';
+    if (s.state === 'planner' || s.state === 'new_order') content = renderPlannerState();
+    else if (s.state === 'design') content = renderDesignState();
+    else if (s.state === 'build') content = renderBuildState();
+    else if (s.state === 'accept') content = renderAcceptState();
+    else if (s.state === 'sealed') content = renderSealedState();
+    else if (s.state === 'escalation') content = renderEscalationState();
+
+    const composerPlaceholder = s.state === 'planner'
+      ? 'Discuss phases, parallel tracks, or merge targets with Order Planner…'
+      : s.state === 'build'
+        ? `Steer or queue message for ${s.selectedTrack === 'outbox' ? 'Track A (Outbox)' : 'Track B (Retry worker)'}…`
+        : 'Message active Phase Lead…';
 
     return `
-      <main class="main">
-        <header class="head">
-          ${s.subview ? `<button class="icon-btn" type="button" data-act="close-sub" title="Back">${ic.back}</button>` : ic.order}
-          <div class="head-info">
-            <div class="head-title">${title}</div>
-            <div class="head-meta"><span class="mono">${branch}</span><span>·</span><span>Dec 31, 09:40</span></div>
+      <div class="view-header">
+        <div class="view-header-left">
+          ${ic.order(s.state === 'build' ? 'active' : isEsc && !s.escalationResolved ? 'err' : '')}
+          <div class="view-title-block">
+            <div class="view-title-row">
+              <span class="view-title">${title}</span>
+              ${s.state === 'accept' ? `<span class="tag warn">Waiting</span>` : s.state === 'build' ? `<span class="tag info">Running</span>` : ''}
+            </div>
+            <div class="view-meta">
+              <span class="mono">${branch}</span>
+              <span>·</span>
+              <span>baseline <code class="mono">a18f204</code></span>
+              <span>·</span>
+              <span>Jan 1, 18:10</span>
+            </div>
           </div>
-          <button class="icon-btn" type="button" data-act="toast" data-msg="Opened Order worktree in editor" title="Open in editor">${ic.editor}</button>
-        </header>
-        ${renderSteps()}
-        ${body}
-      </main>
+        </div>
+        <div class="view-header-right">
+          ${s.state === 'build' ? `<button class="sf-icon-btn danger-ghost" type="button" title="Stop active phase" data-act="toast" data-msg="Stop requested for active phase">${ic.stop}</button>` : ''}
+          <button class="sf-icon-btn" type="button" title="Open in editor" data-act="toast" data-msg="Opened Order worktree in VS Code">${ic.editor}</button>
+          <button class="sf-icon-btn" type="button" title="Order actions (Pause, Save as template, Archive)" data-act="toggle-save-tpl">${ic.more}</button>
+        </div>
+      </div>
+
+      ${renderDagStrip()}
+
+      <div class="main-scroll">
+        ${content}
+      </div>
+
+      ${isActiveChat ? `
+        <div class="composer">
+          <textarea class="composer-box" rows="2" placeholder="${composerPlaceholder}"></textarea>
+          <div class="composer-bar">
+            <span class="composer-meta">${s.state === 'build' ? 'Active Lead · Steer / Queue' : 'Active Phase Lead · awaiting input'}</span>
+            <button class="btn primary" type="button" data-act="toast" data-msg="Sent to active Phase Lead">${s.state === 'build' ? 'Steer ↵' : 'Send ↵'}</button>
+          </div>
+        </div>
+      ` : `
+        <div class="pane-footer">
+          <span>${s.state === 'sealed' ? 'Sealed phase (read-only) · use Reopen Design above to start rev 2' : s.state === 'escalation' && !s.escalationResolved ? 'Order paused at protective stop · choose disposition above' : 'Checkpoint waiting for decision'}</span>
+        </div>
+      `}
+    `;
+  }
+
+  function renderInspector() {
+    const isEsc = s.state === 'escalation';
+    const tabs = [
+      { id: 'activity', label: 'Activity' },
+      { id: 'changes', label: 'Changes' },
+      { id: 'files', label: 'Files' },
+      { id: 'terminal', label: 'Terminal' },
+    ];
+
+    let body = '';
+    if (s.inspectorTab === 'activity') {
+      if (isEsc) {
+        body = `
+          <div class="section-label">Phase Sessions</div>
+          <button class="nav-card" type="button" data-act="toast" data-msg="Viewing Build · Limiter session">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Build · Limiter Lead</span><span class="dot red"></span></div>
+            <div class="nav-card-sub"><span>Paused · Write boundary</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:52, 6m</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="toast" data-msg="Design Lead (rev 1) sealed">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Design Lead (rev 1)</span></div>
+            <div class="nav-card-sub"><span>Sealed</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:45, 5m</span></div>
+          </button>
+        `;
+      } else if (s.state === 'planner' || s.state === 'new_order') {
+        body = `
+          <div class="section-label">Phase 0 Sessions</div>
+          <button class="nav-card selected" type="button" data-act="jump-state" data-target="planner">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Order Planner Lead</span><span class="dot amber"></span></div>
+            <div class="nav-card-sub"><span>Graph approval · Waiting</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:10, 3m</span><span>18% ctx</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="toast" data-msg="extractor inspected repository packages (completed)">
+            <div class="nav-card-top">${ic.subagent('')}<span class="nav-card-title">extractor · Repo layout</span></div>
+            <div class="nav-card-sub"><span>Parent: Order Planner</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:11, 24s</span><span>11% ctx</span></div>
+          </button>
+        `;
+      } else if (s.state === 'design') {
+        body = `
+          <div class="section-label">Design Phase Sessions</div>
+          <button class="nav-card selected" type="button" data-act="jump-state" data-target="design">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Design: Outbox Lead</span><span class="dot amber"></span></div>
+            <div class="nav-card-sub"><span>Waiting ratification</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:15, 7m</span><span>34% ctx</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="toast" data-msg="analyst dry-run passed with 0 blockers">
+            <div class="nav-card-top">${ic.subagent('')}<span class="nav-card-title">analyst · Spec dry-run</span></div>
+            <div class="nav-card-sub"><span>Parent: Design: Outbox</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:20, 2m</span><span>22% ctx</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="jump-state" data-target="planner">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Order Planner Lead</span></div>
+            <div class="nav-card-sub"><span>Phase 0 · Sealed</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:10, 3m</span></div>
+          </button>
+        `;
+      } else {
+        body = `
+          <div class="section-label">Active &amp; Recent Sessions</div>
+          <button class="nav-card" type="button" data-act="open-subagent" data-sub="coder-outbox">
+            <div class="nav-card-top">${ic.subagent(s.state === 'build' ? 'active' : '')}<span class="nav-card-title">coder · Outbox schema</span></div>
+            <div class="nav-card-sub">${ic.worktree}<span>sf/webhook-batch/outbox</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:48, 4m</span><span>42% ctx</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="open-subagent" data-sub="assessor-worker">
+            <div class="nav-card-top">${ic.subagent(s.state === 'build' ? 'active' : '')}<span class="nav-card-title">behavior-assessor · Retry cap</span></div>
+            <div class="nav-card-sub">${ic.worktree}<span>sf/webhook-batch/worker</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:51, 2m</span><span>28% ctx</span></div>
+          </button>
+          <button class="nav-card" type="button" data-act="jump-state" data-target="planner">
+            <div class="nav-card-top">${ic.chat}<span class="nav-card-title">Order Planner Lead</span></div>
+            <div class="nav-card-sub"><span>Phase 0 · Sealed</span></div>
+            <div class="nav-card-time"><span>Jan 1, 18:10, 3m</span></div>
+          </button>
+        `;
+      }
+    } else if (s.inspectorTab === 'changes') {
+      const checkouts = isEsc
+        ? ['sf/rate-limiter-v2/limiter']
+        : ['sf/webhook-batch/integration', 'sf/webhook-batch/outbox', 'sf/webhook-batch/worker'];
+      const curWt = checkouts.includes(s.activeWorktree) ? s.activeWorktree : checkouts[0];
+      const files = isEsc
+        ? [{ name: 'config/rate_limits.prod.yaml', stat: 'M', warn: true }, { name: 'internal/limiter/window.go', stat: 'M' }]
+        : curWt.endsWith('/worker')
+          ? [{ name: 'internal/webhook/retry/scheduler.go', stat: 'A' }, { name: 'internal/webhook/retry/scheduler_test.go', stat: 'A' }]
+          : [{ name: 'migrations/039_webhook_outbox.sql', stat: 'A' }, { name: 'internal/webhook/store/outbox.go', stat: 'A' }, { name: 'internal/webhook/store/outbox_test.go', stat: 'A' }];
+      body = `
+        <div class="insp-head-bar">
+          <button class="wt-switcher" type="button" data-act="toggle-wt-menu" title="Switch track checkout">
+            ${ic.worktree}
+            <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${curWt.split('/').slice(-1)[0]}</span>
+            <span>(${checkouts.length}) ▾</span>
+          </button>
+          <button class="sf-icon-btn" type="button" title="Refresh changes" data-act="toast" data-msg="Refreshed Changes">${ic.reload}</button>
+          ${s.wtMenuOpen ? `
+            <div class="wt-menu">
+              ${checkouts.map((c) => `
+                <button class="wt-opt" type="button" data-act="pick-wt" data-wt="${c}">
+                  <span class="mono">${c}</span>
+                  <span>${c === curWt ? '✓' : ''}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+        <div class="section-label" style="margin-top:4px">${isEsc ? 'Working tree' : 'Committed slice'}</div>
+        ${files.map((f) => `
+          <button class="tree-row" type="button" data-act="toast" data-msg="Opened diff for ${f.name}">
+            <span style="display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ic.file} ${f.name}</span>
+            <span class="mono" style="color:${f.warn ? 'var(--sf-hl-keyword)' : f.stat === 'A' ? 'var(--sf-hl-addition)' : 'var(--sf-hl-warning)'}">${f.stat}</span>
+          </button>
+        `).join('')}
+      `;
+    } else if (s.inspectorTab === 'files') {
+      body = `
+        <div class="section-label">Order Artifacts &amp; Repo Files</div>
+        <button class="tree-row" type="button" data-act="open-preview" data-kind="solution"><span>${ic.file} docs/specs/webhook-retries/solution.md</span><span class="tag ok">Sealed</span></button>
+        <button class="tree-row" type="button" data-act="open-preview" data-kind="screenshot"><span>${ic.file} retry-queue-before-after.png</span><span class="tag">Snapshot</span></button>
+        <button class="tree-row" type="button" data-act="open-preview" data-kind="testlog"><span>${ic.file} race-verification.log</span><span class="tag">Snapshot</span></button>
+      `;
+    } else {
+      body = `
+        <div class="code-surface" style="padding:8px;flex:1">
+          <div style="color:var(--sf-text-muted)">$ pwd</div>
+          <div>~/.local/state/subfleet/worktrees/${isEsc ? 'rate-limiter-v2' : 'webhook-batch'}</div>
+          <div style="color:var(--sf-text-muted);margin-top:6px">$ git status -sb</div>
+          <div>## ${isEsc ? 'sf/rate-limiter-v2/limiter' : 'sf/webhook-batch/integration'}</div>
+          ${isEsc ? '<div style="color:var(--sf-hl-keyword)"> M config/rate_limits.prod.yaml</div>' : '<div style="color:var(--sf-hl-addition)">clean</div>'}
+        </div>
+      `;
+    }
+
+    return `
+      <aside class="wb-right ${s.rightOpen ? '' : 'hidden'}" aria-label="Inspector">
+        <div class="insp-tabs">
+          ${tabs.map((t) => `<button class="insp-tab ${s.inspectorTab === t.id ? 'active' : ''}" type="button" data-act="set-insp" data-tab="${t.id}">${t.label}</button>`).join('')}
+        </div>
+        <div class="insp-body">${body}</div>
+      </aside>
+    `;
+  }
+
+  function renderNewOrderModal() {
+    if (s.version !== 'proposed' || s.state !== 'new_order') return '';
+    return `
+      <div class="modal-backdrop">
+        <div class="modal" role="dialog" aria-label="New Order">
+          <div class="card-head">
+            <div class="card-title">${ic.order('')} New Order · checkout-service</div>
+            <button class="sf-icon-btn" type="button" title="Close" data-act="jump-state" data-target="planner">${ic.close}</button>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">How to define phases</span>
+            <div class="mode-cards">
+              <button class="mode-card ${s.launchMode === 'planner' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="planner">
+                <strong style="font-size:12.5px">Plan with Order Planner</strong>
+                <span style="font-size:11.5px;color:var(--sf-text-muted)">Discuss a custom or multi-feature process interactively; approve the proposed DAG and optionally save it as a template.</span>
+              </button>
+              <button class="mode-card ${s.launchMode === 'template' ? 'selected' : ''}" type="button" data-act="set-launch-mode" data-mode="template">
+                <strong style="font-size:12.5px">Use saved template</strong>
+                <span style="font-size:11.5px;color:var(--sf-text-muted)">Start directly from a reusable YAML process in <code class="mono">orders_dir</code>.</span>
+              </button>
+            </div>
+          </div>
+
+          ${s.launchMode === 'template' ? `
+            <div class="field-row">
+              <label class="field-label">Template</label>
+              <select class="select-input" data-act="set-tpl">
+                <option value="feature-dag" ${s.selectedTemplate === 'feature-dag' ? 'selected' : ''}>Standard Feature (Intake -> Design | Direct Fix -> Build -> Accept)</option>
+                <option value="quick-fix" ${s.selectedTemplate === 'quick-fix' ? 'selected' : ''}>Quick Bugfix (Build -> Accept)</option>
+                <option value="multi-feature" ${s.selectedTemplate === 'multi-feature' ? 'selected' : ''}>Multi-Feature Batch (Parallel Design -> Plan Waves -> Build -> Merge)</option>
+              </select>
+            </div>
+          ` : ''}
+
+          <div class="dossier-grid">
+            <div class="field-row">
+              <label class="field-label">Base checkout</label>
+              <select class="select-input"><option>New clean worktree from master</option><option>New clean worktree from release/v2</option></select>
+            </div>
+            <div class="field-row">
+              <label class="field-label">Checkpoint profile</label>
+              <select class="select-input" data-act="set-cp-prof">
+                <option value="balanced" ${s.checkpointProfile === 'balanced' ? 'selected' : ''}>Balanced (Design, Waves, Accept)</option>
+                <option value="strict" ${s.checkpointProfile === 'strict' ? 'selected' : ''}>Strict (Every phase)</option>
+                <option value="autonomous" ${s.checkpointProfile === 'autonomous' ? 'selected' : ''}>Autonomous (Graph approval + Final accept)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label class="field-label">Goal</label>
+            <textarea class="composer-box" rows="2">Add an idempotent PostgreSQL outbox and retry worker for outbound webhooks, then merge into local master once verified.</textarea>
+          </div>
+
+          <div class="actions">
+            <button class="btn primary" type="button" data-act="launch-order">${s.launchMode === 'planner' ? 'Start Order Planner' : 'Create & start Order'}</button>
+            <button class="btn" type="button" data-act="jump-state" data-target="planner">Cancel</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPreviewOverlay() {
+    if (!s.previewOverlay) return '';
+    const p = s.previewOverlay;
+    return `
+      <div class="modal-backdrop">
+        <div class="modal" role="dialog" aria-label="${p.title}">
+          <div class="card-head">
+            <div class="card-title">${ic.file} ${p.title}</div>
+            <button class="sf-icon-btn" type="button" title="Close" data-act="close-preview">${ic.close}</button>
+          </div>
+          ${p.body}
+          <div class="actions">
+            <button class="btn" type="button" data-act="close-preview">Close</button>
+          </div>
+        </div>
+      </div>
     `;
   }
 
   function render() {
     frame.dataset.theme = s.theme;
     frame.dataset.viewport = s.viewport;
+    frame.dataset.version = s.version;
+    frame.dataset.state = s.state;
 
-    document.querySelectorAll('[data-rv-group]').forEach((g) => {
-      const k = g.dataset.rvGroup;
-      g.querySelectorAll('.rv-btn').forEach((b) => {
-        b.setAttribute('aria-pressed', String(b.dataset.value === s[k]));
+    stateGroup.style.display = s.version === 'current' ? 'none' : 'inline-flex';
+    document.querySelectorAll('[data-rv-group]').forEach((group) => {
+      const key = group.dataset.rvGroup;
+      group.querySelectorAll('.rv-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === s[key]));
       });
     });
 
-    callout.textContent = NOTES[s.state] || '';
+    const calloutKey = s.version === 'current' ? 'current' : `proposed:${s.state}`;
+    calloutText.textContent = CALLOUTS[calloutKey] || '';
+
+    const overlayBackdrop = s.viewport !== 'desktop' && (s.leftOpen || s.rightOpen)
+      ? `<div class="drawer-backdrop" data-act="close-drawers"></div>` : '';
 
     root.innerHTML = `
       ${renderTopBar()}
-      <div class="body">
-        ${renderSidebar()}
-        ${renderMain()}
+      <div class="wb-body">
+        ${overlayBackdrop}
+        ${renderLeftSidebar()}
+        <section class="wb-main">${renderMain()}</section>
+        ${renderInspector()}
       </div>
+      ${renderNewOrderModal()}
+      ${renderPreviewOverlay()}
       ${s.toast ? `<div class="toast" role="status">${s.toast}</div>` : ''}
     `;
   }
 
-  document.querySelectorAll('[data-rv-group]').forEach((g) => {
-    const k = g.dataset.rvGroup;
-    g.addEventListener('click', (e) => {
-      const b = e.target.closest('.rv-btn');
-      if (!b) return;
-      s[k] = b.dataset.value;
-      if (k === 'state') {
-        s.subview = null;
-        s.waitingOpen = false;
-        s.reopenMenu = false;
-        s.confirmReopen = false;
-        if (s.state === 'checkpoint') s.cpMode = 'review';
-      }
-      if (k === 'viewport') {
-        s.sidebarOpen = s.viewport === 'desktop';
-        s.waitingOpen = false;
-      }
+  document.querySelectorAll('[data-rv-group]').forEach((group) => {
+    const key = group.dataset.rvGroup;
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('.rv-btn');
+      if (!btn) return;
+      s[key] = btn.dataset.value;
+      s.waitingOpen = false;
+      s.previewOverlay = null;
+      s.inspectSubagent = null;
+      if (key === 'viewport') applyViewportDefaults();
+      if (key === 'state' && s.state === 'build') s.buildSubmode = 'running';
       render();
     });
   });
@@ -1399,61 +2439,105 @@
   root.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
-    const a = el.dataset.act;
-    if (a === 'pin') {
-      e.stopPropagation();
-      const ph = el.dataset.phase;
-      s.pins[ph] = !s.pins[ph];
-      toast(`Checkpoint on "${ph}": ${s.pins[ph] ? 'ON' : 'OFF'}`);
-      return;
-    }
-    if (a === 'phase-click') {
-      const ph = el.dataset.phase;
-      s.subview = null;
-      s.reopenMenu = false;
-      s.confirmReopen = false;
-      if (ph === 'design') s.state = s.state === 'design' ? 'design' : 'sealed';
-      else if (ph === 'build') s.state = 'build';
-      else if (ph === 'accept') s.state = 'checkpoint';
-      else toast('Merge phase runs automatically once Build tracks finish');
-      render();
-      return;
-    }
-    if (a === 'toggle-waiting') { s.waitingOpen = !s.waitingOpen; render(); return; }
-    if (a === 'toggle-sidebar') { s.sidebarOpen = !s.sidebarOpen; render(); return; }
-    if (a === 'toggle-theme') { s.theme = s.theme === 'dark' ? 'light' : 'dark'; render(); return; }
-    if (a === 'go') {
-      s.state = el.dataset.val;
-      s.subview = null;
+    const act = el.dataset.act;
+    if (act === 'toast') showToast(el.dataset.msg);
+    else if (act === 'toggle-theme') { s.theme = s.theme === 'dark' ? 'light' : 'dark'; render(); }
+    else if (act === 'toggle-left') { s.leftOpen = !s.leftOpen; if (s.viewport !== 'desktop' && s.leftOpen) s.rightOpen = false; render(); }
+    else if (act === 'toggle-right') { s.rightOpen = !s.rightOpen; if (s.viewport !== 'desktop' && s.rightOpen) s.leftOpen = false; render(); }
+    else if (act === 'close-drawers') { s.leftOpen = false; s.rightOpen = false; render(); }
+    else if (act === 'toggle-waiting') { s.waitingOpen = !s.waitingOpen; render(); }
+    else if (act === 'jump-state') {
+      s.version = 'proposed';
+      s.state = el.dataset.target;
       s.waitingOpen = false;
-      s.reopenMenu = false;
-      s.confirmReopen = false;
-      if (s.viewport !== 'desktop') s.sidebarOpen = false;
-      if (s.state === 'checkpoint') s.cpMode = 'review';
+      s.inspectSubagent = null;
+      s.previewOverlay = null;
+      if (s.viewport !== 'desktop') { s.leftOpen = false; s.rightOpen = false; }
       render();
-      return;
-    }
-    if (a === 'open-diff') { s.subview = 'diff'; render(); return; }
-    if (a === 'open-track') { s.subview = 'track-chat'; s.subviewTarget = el.dataset.target; render(); return; }
-    if (a === 'open-sub') { s.subview = 'subagent'; s.subviewTarget = el.dataset.target; render(); return; }
-    if (a === 'close-sub') { s.subview = null; render(); return; }
-    if (a === 'cp-mode') { s.cpMode = el.dataset.mode; s.reopenMenu = false; render(); return; }
-    if (a === 'cp-approve') { s.cpMode = 'approved'; s.reopenMenu = false; toast('Order accepted · ready to open PR'); return; }
-    if (a === 'toggle-reopen-menu') { s.reopenMenu = !s.reopenMenu; render(); return; }
-    if (a === 'ask-reopen') { s.confirmReopen = true; render(); return; }
-    if (a === 'cancel-reopen') { s.confirmReopen = false; render(); return; }
-    if (a === 'do-reopen') {
-      s.designRev += 1;
-      s.confirmReopen = false;
+    } else if (act === 'jump-wave-plan') {
+      s.state = 'build';
+      s.buildSubmode = 'wave_approval';
+      s.inspectSubagent = null;
+      render();
+    } else if (act === 'start-wave-build') {
+      s.buildSubmode = 'running';
+      showToast('Launched 2 parallel Delivery Leads in isolated worktrees');
+    } else if (act === 'toggle-pin') {
+      e.stopPropagation();
+      const pin = el.dataset.pin;
+      s.plannerPins[pin] = !s.plannerPins[pin];
+      showToast(`${pin} checkpoint ${s.plannerPins[pin] ? 'pinned' : 'unpinned'}`);
+    } else if (act === 'toggle-save-tpl') { s.saveTplOpen = !s.saveTplOpen; render(); }
+    else if (act === 'confirm-save-tpl') {
+      const inp = document.getElementById('tpl-name-input');
+      s.savedTplName = inp ? inp.value : 'multi-feature-batch.yaml';
+      s.saveTplOpen = false;
+      showToast(`Saved template orders_dir/${s.savedTplName}`);
+    } else if (act === 'approve-plan') {
       s.state = 'design';
-      toast(`Opened Design (rev ${s.designRev}) · downstream worktrees preserved`);
-      return;
-    }
-    if (a === 'toggle-dec') { s.expandedDecision = s.expandedDecision === el.dataset.id ? null : el.dataset.id; render(); return; }
-    if (a === 'toggle-check') { s.expandedCheck = s.expandedCheck === el.dataset.id ? null : el.dataset.id; render(); return; }
-    if (a === 'toggle-oos') { s.outOfScopeOpen = !s.outOfScopeOpen; render(); return; }
-    if (a === 'resolve-esc') { s.state = 'build'; toast(el.dataset.msg); return; }
-    if (a === 'toast') { toast(el.dataset.msg); return; }
+      showToast('Order Planner sealed · started Design phase');
+    } else if (act === 'toggle-startup-prompt') { s.showStartupPrompt = !s.showStartupPrompt; render(); }
+    else if (act === 'toggle-design-rework') { s.designReworkOpen = !s.designReworkOpen; render(); }
+    else if (act === 'select-track') { s.selectedTrack = el.dataset.track; s.activeWorktree = `sf/webhook-batch/${el.dataset.track}`; render(); }
+    else if (act === 'open-subagent') {
+      s.state = 'build';
+      s.buildSubmode = 'running';
+      s.inspectSubagent = el.dataset.sub === 'assessor-worker'
+        ? { role: 'behavior-assessor', parent: 'Track B · Retry worker', running: true, log: 'Checking 5-attempt dead-letter cap against approved solution.md…\nVerified jitter range [500ms..30s]\nRunning integration test TestRetryDeadLetterCap…' }
+        : { role: 'coder', parent: 'Track A · Outbox storage', running: true, log: '$ go test -race ./internal/webhook/store/...\nok internal/webhook/store 1.42s (11 tests, -race)\nPreparing summary for Track A Lead…' };
+      render();
+    } else if (act === 'close-subagent') { s.inspectSubagent = null; render(); }
+    else if (act === 'stop-subagent') {
+      if (s.inspectSubagent) s.inspectSubagent.running = false;
+      showToast('Stopped delegated subagent');
+    } else if (act === 'set-insp') { s.inspectorTab = el.dataset.tab; s.wtMenuOpen = false; render(); }
+    else if (act === 'toggle-wt-menu') { s.wtMenuOpen = !s.wtMenuOpen; render(); }
+    else if (act === 'pick-wt') { s.activeWorktree = el.dataset.wt; s.wtMenuOpen = false; render(); }
+    else if (act === 'set-accept-mode') { s.acceptMode = el.dataset.mode; render(); }
+    else if (act === 'simulate-local-commit') {
+      s.localEdited = true;
+      s.assessmentsStale = true;
+      s.waivedStale = false;
+      s.acceptMode = 'dossier';
+      showToast('Committed 9c4e1a2 locally · prior assessments marked stale');
+    } else if (act === 'rerun-checks') {
+      s.assessmentsStale = false;
+      showToast('Re-verified affected checks on 9c4e1a2 · 5/5 passed');
+    } else if (act === 'waive-stale') {
+      s.waivedStale = true;
+      showToast('Recorded explicit operator waiver on 9c4e1a2');
+    } else if (act === 'toggle-reopen-confirm') { s.reopenConfirmOpen = !s.reopenConfirmOpen; render(); }
+    else if (act === 'confirm-reopen') {
+      s.reopenConfirmOpen = false;
+      s.reopenedRev = 2;
+      showToast('Reopened Design as rev 2 on fresh branch from a18f204');
+    } else if (act === 'reset-reopen') { s.reopenedRev = 1; render(); }
+    else if (act === 'resolve-escalation') { s.escalationResolved = true; showToast('Recorded write-boundary exception and resumed Build'); }
+    else if (act === 'reset-escalation') { s.escalationResolved = false; render(); }
+    else if (act === 'set-launch-mode') { s.launchMode = el.dataset.mode; render(); }
+    else if (act === 'launch-order') {
+      s.state = s.launchMode === 'planner' ? 'planner' : 'design';
+      showToast(s.launchMode === 'planner' ? 'Started Order Planner in clean worktree' : 'Instantiated template in clean worktree');
+    } else if (act === 'open-preview') {
+      const k = el.dataset.kind;
+      if (k === 'solution') {
+        s.previewOverlay = {
+          title: 'docs/specs/webhook-retries/solution.md (Immutable Snapshot)',
+          body: `<div class="code-surface" style="padding:10px"># Webhook Retry Outbox\n\n## Decisions\n- Transactional outbox table using PostgreSQL FOR UPDATE SKIP LOCKED\n- Preserve existing v1 webhook JSON payload schema\n- Dead-letter cap: 5 attempts with jittered exponential backoff\n\n## Package Boundaries\n- Track A: migrations/, internal/webhook/store/\n- Track B: internal/webhook/retry/</div>`,
+        };
+      } else if (k === 'screenshot') {
+        s.previewOverlay = {
+          title: 'retry-queue-before-after.png (Verification Artifact)',
+          body: `<div class="card-sub">Captured by UI verification on commit <code class="mono">e7b31c9</code>.</div><div style="background:var(--sf-code-bg);border:1px solid var(--sf-border);border-radius:6px;padding:14px;display:flex;justify-content:center"><svg width="460" height="150" viewBox="0 0 460 150" fill="none"><rect x="8" y="8" width="212" height="134" rx="6" fill="#161b22" stroke="#30363d"/><text x="20" y="30" fill="#8b949e" font-size="12" font-family="sans-serif">Before: Dropped on 503</text><rect x="20" y="46" width="180" height="16" rx="4" fill="#f85149" opacity="0.35"/><text x="28" y="58" fill="#ff7b72" font-size="11" font-family="monospace">POST /hook -> 503 (lost)</text><rect x="240" y="8" width="212" height="134" rx="6" fill="#161b22" stroke="#3fb950"/><text x="252" y="30" fill="#7ee787" font-size="12" font-family="sans-serif">After: Outbox Retry Queue</text><rect x="252" y="46" width="184" height="16" rx="4" fill="#3fb950" opacity="0.28"/><text x="260" y="58" fill="#7ee787" font-size="11" font-family="monospace">queued -> attempt 2/5 -> 200 OK</text><rect x="252" y="72" width="160" height="14" rx="4" fill="#79c0ff" opacity="0.22"/><text x="260" y="83" fill="#79c0ff" font-size="10.5" font-family="monospace">idempotency_key: whk_91a2</text></svg></div>`,
+        };
+      } else {
+        s.previewOverlay = {
+          title: 'race-verification.log (Verification Artifact)',
+          body: `<div class="code-surface" style="padding:10px">$ go test -race ./internal/webhook/...\nok  checkout-service/internal/webhook/store   1.42s (11 tests, -race)\nok  checkout-service/internal/webhook/retry   2.11s (7 tests, -race)\nPASS (18/18 checks, 0 race warnings)</div>`,
+        };
+      }
+      render();
+    } else if (act === 'close-preview') { s.previewOverlay = null; render(); }
   });
 
   render();

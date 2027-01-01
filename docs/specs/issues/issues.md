@@ -26,3 +26,4 @@
 | ISS.58 | Fixed | Antigravity ACP startup retries lack observability, waste attempts on negative cache, and leak bridge processes | [problem](acp-antigravity-startup-retries/problem.md), [analysis](acp-antigravity-startup-retries/analysis.md) |
 | ISS.59 | Fixed | Nested Pi background commands appear as separate tools and inflate step counts instead of staying inside `codemode` | [problem](pi-codemode-nested-tools/problem.md) |
 | ISS.60 | Open | Workbench Back and Forward disagree with in-view navigation and can exit file inspection instead of restoring the previous code location | [problem](web-workbench-navigation-history/problem.md) |
+| ISS.61 | Open | Global `Exact` history search stalls for 15+ seconds on large local histories | [problem](memory-exact-search-performance/problem.md), [analysis](memory-exact-search-performance/analysis.md) |
