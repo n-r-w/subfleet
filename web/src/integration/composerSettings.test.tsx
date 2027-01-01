@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
 import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
@@ -15,7 +15,54 @@ import {
   typeText,
 } from '../test/workbench';
 
+// Start a visible idle interval on a controlled clock after the shell has mounted.
+function startIdleClock() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  vi.useFakeTimers();
+  visibility.mockReturnValue('visible');
+  fireEvent(document, new Event('visibilitychange'));
+}
+
+// Flush both the delay and React Query's asynchronous notifications.
+async function advance(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  await act(() => vi.advanceTimersByTimeAsync(10));
+}
+
 describe('Managed composer', () => {
+  // A mounted editor behind the board must not spend a generation slot.
+  it('pauses prompt demand while the board covers the chat', async () => {
+    // Arrange
+    const request = vi.fn();
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, attempt_id: 1, outcome: 'completed' },
+        });
+      if (path.endsWith('/prompt-suggestion')) {
+        request();
+        return Response.json({ pending: false });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    await screen.findByLabelText('Instruction');
+    startIdleClock();
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace board', pressed: false }));
+    await advance(3200);
+    expect(screen.getByRole('region', { name: 'Workspace board' })).toBeVisible();
+    // Assert
+    expect(request).not.toHaveBeenCalled();
+    // Act: return to the same editor.
+    fireEvent.click(screen.getByRole('button', { name: 'Close workspace board' }));
+    await advance(3000);
+    // Assert
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   // Pending generation must not take ownership of an edited draft.
   it.each(['Tab', 'Escape'])('handles %s only on an empty suggested draft', async (key) => {
     // Arrange
@@ -38,17 +85,22 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
     const view = EditorView.findFromDOM(field);
+    startIdleClock();
+    await advance(3000);
     if (key === 'Tab') {
-      // Act: finish polling while the user is typing.
+      // Act: start typing while waiting for the next poll.
+      expect(polls).toBe(1);
       typeText(field, 'My draft');
-      await waitFor(() => expect(polls).toBe(2), { timeout: 2500 });
+      await advance(900);
+      expect(polls).toBe(1);
       // Assert the draft survives until explicitly cleared.
       expect(field).not.toHaveTextContent(suggestion);
       expect(view?.state.doc.toString()).toBe('My draft');
       typeText(field, '');
+      await advance(3000);
     }
     // Act: accept or dismiss the visible suggestion.
-    await within(field).findByText(suggestion);
+    expect(within(field).getByText(suggestion)).toBeVisible();
     expect(within(field).getByText('Tab')).toBeVisible();
     expect(view?.state.doc.length).toBe(0);
     fireEvent.keyDown(field, { key });
@@ -77,19 +129,25 @@ describe('Managed composer', () => {
     });
     browse('/tasks/orch-alpha');
     await connect();
-    await waitFor(() => expect(requests).toBe(1));
+    await screen.findByLabelText('Instruction');
+    startIdleClock();
+    await advance(3000);
+    expect(requests).toBe(1);
 
     // Act
     chat = { ...working, revision: 2, outcome: '' };
     changed();
-    await screen.findByRole('button', { name: 'Queue ↵' });
+    await advance(100);
+    expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeVisible();
     finish(Response.json({ pending: false, turnId: '10', suggestion: 'Old prompt' }));
     chat = { ...ready, revision: 3, attempt_id: 11, outcome: 'stopped' };
     changed();
 
     // Assert
     const field = screen.getByLabelText('Instruction');
-    await within(field).findByText('New prompt');
+    await advance(100);
+    await advance(3000);
+    expect(within(field).getByText('New prompt')).toBeVisible();
     expect(requests).toBe(2);
   });
 
@@ -109,14 +167,28 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
-    await waitFor(() => expect(reply).toHaveBeenCalled());
-    typeText(field, 'Draft');
-    typeText(field, '');
-    // Assert
-    expect(field).not.toHaveTextContent('Unseen');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    vi.useFakeTimers();
+    try {
+      // Act: hidden time does not contribute to the visible idle interval.
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      await act(() => vi.advanceTimersByTimeAsync(2999));
+      // Assert
+      expect(reply).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(reply).toHaveBeenCalledOnce();
+      expect(field).not.toHaveTextContent('Unseen');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 

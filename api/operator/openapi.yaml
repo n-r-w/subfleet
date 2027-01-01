@@ -13144,7 +13144,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebResolvedSettingField'
-      description: Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override.
+      description: Shared preferences. In chat.suggestion, enabled, backend, model, thinking and interval_seconds are global; only prompt allows a project override.
     WebResumeQueue:
       type: object
       required:

@@ -56,6 +56,15 @@ func (s *Service) suggest(ctx context.Context, id string, current *entry, prefix
 	if !prefs.Enabled {
 		return result, nil
 	}
+	raw, _ := resolved.String(promptsuggestion.FieldInterval)
+	interval, valid := promptsuggestion.ParseInterval(raw)
+	if !valid {
+		return result, errors.New("invalid prompt suggestion interval")
+	}
+	if !s.admit(id, current, interval, false) {
+		result.Pending = true
+		return result, nil
+	}
 	h, input, err := s.input(ctx, id, prefix)
 	if err != nil || input == "" {
 		return result, err
@@ -83,6 +92,11 @@ func (s *Service) suggest(ctx context.Context, id string, current *entry, prefix
 			return result, err
 		}
 	}
+	// Another chat may have started while history and the session were prepared.
+	if !s.admit(id, current, interval, true) {
+		result.Pending = true
+		return result, nil
+	}
 	reply, err := prefix.session.Generate(ctx, input)
 	if err != nil {
 		return result, err
@@ -96,13 +110,33 @@ func (s *Service) suggest(ctx context.Context, id string, current *entry, prefix
 	return result, nil
 }
 
+// admit defers to the next live composer poll instead of scheduling unattended work.
+// Only the final check immediately before Generate consumes the slot.
+func (s *Service) admit(id string, current *entry, interval time.Duration, start bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.chats[id] != current {
+		return false
+	}
+	now := time.Now()
+	if next := s.lastStart.Add(interval); now.Before(next) {
+		current.retryAt = next
+		return false
+	}
+	if start {
+		s.lastStart = now
+	}
+	return true
+}
+
 // input requests a fresh history window only for an initial seed or a rollover.
 func (s *Service) input(ctx context.Context, id string, prefix *epoch) (History, string, error) {
 	h, err := s.history.SuggestionHistory(ctx, id, prefix.cursor)
 	if err != nil || h.LatestOutcome.IsNone() {
 		return h, "", err
 	}
-	if prefix.session.Close != nil {
+	// A session may have opened but lost admission before its first successful seed.
+	if prefix.input != "" {
 		if input, fits := prefix.extend(h.Turns); fits {
 			return h, input, nil
 		}

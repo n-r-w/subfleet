@@ -2,6 +2,9 @@
 package promptsuggestion
 
 import (
+	"strconv"
+	"time"
+
 	"github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/domain/textgen"
 )
@@ -11,9 +14,10 @@ const Namespace = settings.Namespace("chat.suggestion")
 
 // Field keys identify individual prompt suggestion preferences.
 const (
-	FieldEnabled = textgen.FieldEnabled
-	FieldBackend = textgen.FieldBackend
-	FieldPrompt  = "prompt"
+	FieldEnabled  = textgen.FieldEnabled
+	FieldBackend  = textgen.FieldBackend
+	FieldPrompt   = "prompt"
+	FieldInterval = "interval_seconds"
 )
 
 // DefaultPrompt frames the input as a read-only transcript and asks for the user's next message to the assistant.
@@ -27,6 +31,9 @@ const DefaultPrompt = "Draft one short message that the user would send next to 
 	"Use the conversation's language and the user's tone. Return only the message text, without role " +
 	"labels (such as `user:`), quotes, or commentary."
 
+// Decimal digits in a 32-bit seconds value.
+const maxIntervalDigits = 10
+
 // Maximum length of the project-overridable system prompt.
 const maxPromptLength = 16384
 
@@ -35,6 +42,13 @@ func NamespaceSpec() settings.NamespaceSpec {
 	return settings.NamespaceSpec{
 		Namespace: Namespace,
 		Fields: append(textgen.GlobalFields(), settings.FieldSpec{
+			Key:                  FieldInterval,
+			Kind:                 settings.KindString,
+			Default:              settings.StringValue("10"),
+			AllowProjectOverride: false,
+			AllowEmpty:           false,
+			MaxLength:            maxIntervalDigits,
+		}, settings.FieldSpec{
 			Key:                  FieldPrompt,
 			Kind:                 settings.KindString,
 			Default:              settings.StringValue(DefaultPrompt),
@@ -43,6 +57,12 @@ func NamespaceSpec() settings.NamespaceSpec {
 			MaxLength:            maxPromptLength,
 		}),
 	}
+}
+
+// ParseInterval accepts whole positive seconds that fit the daemon clock.
+func ParseInterval(value string) (time.Duration, bool) {
+	seconds, err := strconv.ParseUint(value, 10, 32)
+	return time.Duration(seconds) * time.Second, err == nil && seconds > 0
 }
 
 // Settings holds the effective resolved preferences for automatic prompt suggestion generation.

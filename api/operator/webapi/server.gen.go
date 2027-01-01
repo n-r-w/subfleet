@@ -4643,7 +4643,7 @@ type WebResolvedSettingField struct {
 	Value WebSettingValue `json:"value"`
 }
 
-// WebResolvedSettingsNamespace Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override.
+// WebResolvedSettingsNamespace Shared preferences. In chat.suggestion, enabled, backend, model, thinking and interval_seconds are global; only prompt allows a project override.
 type WebResolvedSettingsNamespace struct {
 	Fields     []WebResolvedSettingField         `json:"fields"`
 	Namespace  string                            `json:"namespace"`

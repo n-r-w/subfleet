@@ -15,6 +15,14 @@ it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (pr
   const prompt = namespace.fields.find((field) => field.key === 'instructions');
   if (!prompt) throw new Error('Missing prompt fixture');
   prompt.key = 'prompt';
+  namespace.fields.push({
+    ...prompt,
+    key: 'interval_seconds',
+    inherited_value: stringVal('10'),
+    default_value: stringVal('10'),
+    allow_project_override: false,
+    value: stringVal('10'),
+  });
   const patch = vi.fn();
   const catalog = vi.fn(() => Response.json({ backends: [] }));
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
@@ -37,6 +45,11 @@ it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (pr
     fireEvent.click(screen.getByRole('button', { name: /Reset to inherited/ }));
   } else {
     expect(catalog).toHaveBeenCalled();
+    const interval = screen.getByRole('spinbutton');
+    fireEvent.change(interval, { target: { value: '' } });
+    fireEvent.blur(interval);
+    expect(interval).toHaveValue(10);
+    fireEvent.change(interval, { target: { value: '17' } });
     fireEvent.click(screen.getByRole('switch'));
     fireEvent.change(field, { target: { value: 'Next step' } });
   }
@@ -50,7 +63,14 @@ it.each([undefined, 'alpha'])('saves prompt suggestions for scope %s', async (pr
         : '/api/v1/web/settings/chat.suggestion',
       project
         ? { values: {}, reset: ['prompt'] }
-        : { values: { enabled: boolVal(true), prompt: stringVal('Next step') }, reset: [] },
+        : {
+            values: {
+              enabled: boolVal(true),
+              interval_seconds: stringVal('17'),
+              prompt: stringVal('Next step'),
+            },
+            reset: [],
+          },
     ),
   );
 });

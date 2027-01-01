@@ -25,18 +25,20 @@ type entry struct {
 	prefix  epoch                           // Filtered main chat prefix held between requests.
 	result  mo.Option[web.PromptSuggestion] // No result after a turn boundary until the next request.
 	cancel  context.CancelFunc              // Cancels the pending worker, nil once complete.
+	retryAt time.Time                       // Earliest poll allowed to resume deferred work.
 	expiry  *time.Timer                     // Evicts idle state, nil during generation.
 }
 
 // Service coordinates asynchronous demand and shadow-session ownership.
 type Service struct {
-	history  HistorySource
-	settings SettingsReader
-	runner   Runner
-	mu       sync.Mutex        // Guards admission, entries and session ownership transfers.
-	chats    map[string]*entry // Current generation per chat.
-	workers  sync.WaitGroup    // Joins admitted work and backend cleanup.
-	closed   bool              // Prevents new admissions during shutdown.
+	history   HistorySource
+	settings  SettingsReader
+	runner    Runner
+	mu        sync.Mutex        // Guards admission, entries and session ownership transfers.
+	chats     map[string]*entry // Current generation per chat.
+	workers   sync.WaitGroup    // Joins admitted work and backend cleanup.
+	lastStart time.Time         // Most recent generator invocation across all chats, including failures.
+	closed    bool              // Prevents new admissions during shutdown.
 }
 
 // The same coordinator serves the composer and committed turn notifications.
@@ -49,13 +51,14 @@ var (
 // New creates a lazy coordinator with no active sessions.
 func New(history HistorySource, settings SettingsReader, runner Runner) *Service {
 	return &Service{
-		history:  history,
-		settings: settings,
-		runner:   runner,
-		mu:       sync.Mutex{},
-		chats:    make(map[string]*entry),
-		workers:  sync.WaitGroup{},
-		closed:   false,
+		history:   history,
+		settings:  settings,
+		runner:    runner,
+		mu:        sync.Mutex{},
+		chats:     make(map[string]*entry),
+		workers:   sync.WaitGroup{},
+		lastStart: time.Time{},
+		closed:    false,
 	}
 }
 
@@ -69,7 +72,8 @@ func (s *Service) Request(ctx context.Context, id string) web.PromptSuggestion {
 	var prior epoch
 	var project string
 	if old := s.chats[id]; old != nil {
-		if result, ok := old.result.Get(); ok {
+		if result, ok := old.result.Get(); ok &&
+			(old.cancel != nil || old.retryAt.IsZero() || time.Now().Before(old.retryAt)) {
 			return result
 		}
 		old.expiry.Stop()
@@ -87,6 +91,7 @@ func (s *Service) Request(ctx context.Context, id string) web.PromptSuggestion {
 		prefix:  epoch{},
 		result:  mo.Some(pending),
 		cancel:  cancel,
+		retryAt: time.Time{},
 		expiry:  nil,
 	}
 	s.chats[id] = current

@@ -93,6 +93,7 @@ export function Composer({
   id,
   chat,
   current,
+  visible,
   focusRestored,
   focusRecovery,
   corrections,
@@ -109,6 +110,8 @@ export function Composer({
   /** Delivery capabilities are unavailable during the initial read. */
   chat?: Chat;
   current: boolean;
+  /** The root timeline is not covered by another workbench surface. */
+  visible: boolean;
   /** Present only for the selected restored chat until focus is handled. */
   focusRestored?: () => void;
   /** Focuses the explicit recovery action when available. */
@@ -145,7 +148,10 @@ export function Composer({
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !chat || !current || !work.enabled || !!work.pending(id);
-  const suggestion = usePromptSuggestion(id, disabled ? undefined : chat);
+  const suggestion = usePromptSuggestion(
+    id,
+    disabled || !visible || text || draft.images.length ? undefined : chat,
+  );
   // Restore is a one-time selection, not permission to follow future catalog changes.
   useLayoutEffect(() => {
     if (disabled || (!can_send && !working) || !command?.restoring || !promptBinding(draft)) return;
@@ -335,7 +341,7 @@ export function Composer({
               disabled={editorDisabled}
               text={text}
               commands={commands}
-              suggestion={!text && !draft.images.length ? suggestion : undefined}
+              suggestion={suggestion}
               change={(text, picked) =>
                 work.draft(id, {
                   ...editable,

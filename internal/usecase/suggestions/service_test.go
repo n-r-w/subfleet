@@ -51,6 +51,85 @@ func settled() History {
 	}
 }
 
+// TestCompetingStarts preserves the initial seed when another chat wins during setup.
+func TestCompetingStarts(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange: stall the first session until another chat has started.
+		svc, history, runner := newChat(t)
+		history.EXPECT().SuggestionHistory(gomock.Any(), gomock.Any(), int64(0)).Return(settled(), nil).AnyTimes()
+		release := make(chan struct{})
+		var inputs []string
+		session := Session{
+			Generate: func(_ context.Context, input string) (string, error) {
+				inputs = append(inputs, input)
+				return "next", nil
+			},
+			Close: func() {},
+		}
+		runner.EXPECT().
+			OpenSuggestion(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(context.Context, OpenRequest) (Session, error) {
+				<-release
+				return session, nil
+			})
+		runner.EXPECT().OpenSuggestion(gomock.Any(), gomock.Any()).Return(session, nil).AnyTimes()
+		// Act
+		svc.Request(t.Context(), "a")
+		synctest.Wait()
+		svc.Request(t.Context(), "b")
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		// Assert
+		require.Len(t, inputs, 1)
+		// Act
+		time.Sleep(10 * time.Second)
+		svc.Request(t.Context(), "a")
+		synctest.Wait()
+		// Assert
+		require.Len(t, inputs, 2)
+		require.Contains(t, inputs[1], settled().Title)
+	})
+}
+
+// TestGlobalSpacing checks that failure consumes a slot but abandoned demand never runs.
+func TestGlobalSpacing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		svc, history, runner := newChat(t)
+		history.EXPECT().SuggestionHistory(gomock.Any(), gomock.Any(), int64(0)).Return(settled(), nil).AnyTimes()
+		calls := 0
+		runner.EXPECT().OpenSuggestion(gomock.Any(), gomock.Any()).Return(Session{
+			Generate: func(context.Context, string) (string, error) {
+				calls++
+				if calls == 1 {
+					return "", errors.New("failed")
+				}
+				return "next", nil
+			},
+			Close: func() {},
+		}, nil).AnyTimes()
+		// Act: poll a different chat just before the default interval expires.
+		svc.Request(t.Context(), "a")
+		synctest.Wait()
+		time.Sleep(9 * time.Second)
+		svc.Request(t.Context(), "b")
+		synctest.Wait()
+		// Assert: no automatic retry without fresh demand.
+		require.True(t, svc.Request(t.Context(), "b").Pending)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.Equal(t, 1, calls)
+		// Act
+		svc.Request(t.Context(), "b")
+		synctest.Wait()
+		// Assert
+		require.Equal(t, "next", svc.Request(t.Context(), "b").Suggestion)
+	})
+}
+
 // TestSuggestionSession checks coalescing, lazy continuation and idle eviction.
 func TestSuggestionSession(t *testing.T) {
 	t.Parallel()
@@ -98,6 +177,7 @@ func TestSuggestionSession(t *testing.T) {
 		require.Equal(t, "1", got.TurnID)
 
 		// Act with a poll overlapping a new turn.
+		time.Sleep(10 * time.Second)
 		svc.Invalidate("chat")
 		require.True(t, svc.Request(t.Context(), "chat").Pending)
 		synctest.Wait()
@@ -149,6 +229,7 @@ func TestRollover(t *testing.T) {
 		// Act across the boundary.
 		svc.Request(t.Context(), "chat")
 		synctest.Wait()
+		time.Sleep(10 * time.Second)
 		svc.Invalidate("chat")
 		svc.Request(t.Context(), "chat")
 		synctest.Wait()
@@ -189,6 +270,7 @@ func TestSuggestionCancellation(t *testing.T) {
 			cancel()
 			synctest.Wait()
 			require.Equal(t, i+1, released)
+			time.Sleep(10 * time.Second)
 		}
 	})
 }

@@ -26,6 +26,7 @@ const FIELD_KEYS = {
   thinking: 'thinking',
   instructions: 'instructions',
   prompt: 'prompt',
+  interval: 'interval_seconds',
 } as const;
 /** Common effort levels offered as one-click chips beneath the Thinking field. */
 const THINKING_PRESETS = ['minimal', 'low', 'medium', 'high'] as const;
@@ -70,9 +71,9 @@ const suggestionCopy = {
   promptPlaceholder: 'System prompt required. Use Reset to restore it.',
   toggleHeading: 'Automatic prompt suggestions',
   toggleDescription:
-    'Suggest the next message after each turn. Press Tab to accept or Esc to dismiss. Uses tokens on the selected backend.',
+    'Suggest the next message after 3 seconds with an empty editor in a visible tab. Press Tab to accept or Esc to dismiss. The interval applies across all chats. Uses tokens on the selected backend.',
   globalOffProjectNote:
-    'Prompt suggestions are off in global Settings. Backend, model, and thinking level are inherited.',
+    'Prompt suggestions are off in global Settings. Backend, model, thinking level and interval are inherited.',
 } as const;
 
 /** Labels for editable text-generation preferences. */
@@ -82,6 +83,7 @@ const FIELD_LABELS: Record<string, string> = {
   [FIELD_KEYS.thinking]: 'Thinking',
   [FIELD_KEYS.instructions]: 'Instructions',
   [FIELD_KEYS.prompt]: 'System prompt',
+  [FIELD_KEYS.interval]: 'Min. interval (seconds)',
 };
 /** Provenance badge labels derived from resolved shared-settings metadata. */
 const BADGE_LABELS = {
@@ -365,7 +367,7 @@ function ChatTitlesNamespaceForm({
       const values: NonNullable<SettingsSchemas['WebSettingsPatchRequest']['values']> = {};
       const reset: string[] = [];
       for (const [field, value] of Object.entries(edits)) {
-        if (value === null) reset.push(field);
+        if (value === null || (field === FIELD_KEYS.interval && value === '')) reset.push(field);
         else if (typeof value === 'boolean') values[field] = boolSettingValue(value);
         else values[field] = stringSettingValue(value);
       }
@@ -394,9 +396,9 @@ function ChatTitlesNamespaceForm({
   const fieldByKey = new Map(namespace.fields.map((item) => [item.key, item]));
   const enabledField = fieldByKey.get(FIELD_KEYS.enabled);
   const instructionsField = fieldByKey.get(promptKey);
-  const execFields = EXEC_FIELD_KEYS.map((key) => fieldByKey.get(key)).filter(
-    (item): item is Field => !!item,
-  );
+  const execFields = (suggestions ? [...EXEC_FIELD_KEYS, FIELD_KEYS.interval] : EXEC_FIELD_KEYS)
+    .map((key) => fieldByKey.get(key))
+    .filter((item): item is Field => !!item);
   const backends = statusData?.backends ?? [];
   const renderedFieldKeys = new Set<string>([
     ...(!project && enabledField ? [enabledField.key] : []),
@@ -542,12 +544,21 @@ function ChatTitlesNamespaceForm({
             <Input
               size="small"
               aria-label={label}
-              placeholder={CLI_DEFAULT_PLACEHOLDER}
+              type={field.key === FIELD_KEYS.interval ? 'number' : 'text'}
+              min={field.key === FIELD_KEYS.interval ? 1 : undefined}
+              onBlur={() => {
+                if (field.key === FIELD_KEYS.interval && !value) resetField();
+              }}
+              placeholder={
+                field.key === FIELD_KEYS.interval
+                  ? field.default_value.string_value
+                  : CLI_DEFAULT_PLACEHOLDER
+              }
               value={value}
               disabled={disabled}
               onChange={(event) => {
                 const next = event.target.value;
-                if (next === '') resetField();
+                if (next === '' && field.key !== FIELD_KEYS.interval) resetField();
                 else change(next);
               }}
             />

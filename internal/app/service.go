@@ -29,6 +29,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/promptsuggestion"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
+	domainsettings "github.com/n-r-w/subfleet/internal/domain/settings"
 	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -211,14 +212,26 @@ func New(
 	})
 	var promptSuggestions *suggestions.Service
 	titleDiag := chattitleuc.NewDiagnostics()
+	validateSuggestionBackend := titleTextGen.ValidateBackend(promptsuggestion.FieldBackend)
 	validateWriting := gitTextGen.ValidateBackend(gitops.FieldBackend)
 	settings := settingsuc.New(settingsrepo.New(db), observations, []settingsuc.NamespaceRegistration{
 		{Spec: gitops.CommitNamespaceSpec(), Validate: validateWriting, OnChanged: nil},
 		{Spec: gitops.ReviewNamespaceSpec(), Validate: validateWriting, OnChanged: nil},
 		{Spec: quota.SettingsNamespaceSpec(), Validate: quota.ValidateSettings, OnChanged: nil},
 		{
-			Spec:      promptsuggestion.NamespaceSpec(),
-			Validate:  titleTextGen.ValidateBackend(promptsuggestion.FieldBackend),
+			Spec: promptsuggestion.NamespaceSpec(),
+			Validate: func(
+				ctx context.Context, scope domainsettings.Scope, effective, overrides map[string]domainsettings.Value,
+			) []domainsettings.FieldError {
+				issues := validateSuggestionBackend(ctx, scope, effective, overrides)
+				if _, ok := promptsuggestion.ParseInterval(effective[promptsuggestion.FieldInterval].String); !ok {
+					issues = append(issues, domainsettings.FieldError{
+						Field:   promptsuggestion.FieldInterval,
+						Message: "Enter a positive whole number of seconds.",
+					})
+				}
+				return issues
+			},
 			OnChanged: func(_ context.Context, key mo.Option[string]) { promptSuggestions.Reset(key) },
 		},
 		{

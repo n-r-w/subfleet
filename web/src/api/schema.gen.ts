@@ -4292,7 +4292,7 @@ export interface components {
             allow_project_override: boolean;
             allow_empty: boolean;
         };
-        /** @description Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override. */
+        /** @description Shared preferences. In chat.suggestion, enabled, backend, model, thinking and interval_seconds are global; only prompt allows a project override. */
         WebResolvedSettingsNamespace: {
             namespace: string;
             /** @enum {string} */

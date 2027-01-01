@@ -2593,7 +2593,7 @@ model WebResolvedSettingField {
   allow_empty: boolean;
 }
 
-/** Shared preferences. In chat.suggestion, enabled, backend, model and thinking are global; only prompt allows a project override. */
+/** Shared preferences. In chat.suggestion, enabled, backend, model, thinking and interval_seconds are global; only prompt allows a project override. */
 model WebResolvedSettingsNamespace {
   `namespace`: string;
   scope: "global" | "project";

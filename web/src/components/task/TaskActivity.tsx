@@ -280,6 +280,7 @@ export function Timeline({
         id={task.id}
         work={work}
         chat={activeChat}
+        visible={visible !== false}
         current={writable}
         corrections={rows}
         moreCorrections={steering.more}
