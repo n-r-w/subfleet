@@ -8,7 +8,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 )
 
@@ -47,12 +46,8 @@ func (s *Service) sourceKey(ctx context.Context, selection codenav.Selection) (g
 			_, err := s.grantCheckout(ctx, key)
 			return key, err
 		case grantScopeProject:
-			resolved, err := s.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
-			if err != nil {
+			if err := s.verifyProjectGrant(ctx, key); err != nil {
 				return grantKey{}, browserAdmissionError(err)
-			}
-			if resolved.Root != key.root || resolved.Path != key.path {
-				return grantKey{}, workspace.ErrStaleCheckout
 			}
 			return key, nil
 		case grantScopeReview:

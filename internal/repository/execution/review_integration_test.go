@@ -30,6 +30,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	"github.com/n-r-w/subfleet/internal/usecase/codenav"
 	gituc "github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
@@ -133,16 +134,11 @@ func TestReviewScope(t *testing.T) {
 	require.True(t, child.InitialGitError.IsNone())
 	require.Equal(t, mo.Some("second"), child.Branch)
 	// Act on a watch for the same delegated member outside the task base.
-	watched, err := checkouts.ResolveReviewWatch(ctx, web.MonitorInterest{
-		Key:        "member",
-		Kind:       web.MonitorGit,
+	watched, err := checkouts.ResolveReviewWatch(ctx, liveworkspace.ReviewOwner{
 		TaskID:     member.TaskID,
-		SessionID:  member.SessionID.MustGet(),
-		ProjectKey: "",
-		WorktreeID: "",
-		Scope:      "",
-		Path:       "",
-		Token:      "",
+		SessionID:  member.SessionID,
+		ProjectKey: mo.None[string](),
+		WorktreeID: mo.None[string](),
 	})
 	// Assert the watch observes the selected checkout, not the registered task directory.
 	require.NoError(t, err)
@@ -196,7 +192,7 @@ func TestReviewScope(t *testing.T) {
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 	}, "")
-	require.ErrorIs(t, err, web.ErrUnknownSession)
+	require.ErrorIs(t, err, review.ErrUnknownSession)
 	_, err = svc.Changes(ctx, web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "nested",
@@ -204,7 +200,7 @@ func TestReviewScope(t *testing.T) {
 		ProjectKey: "",
 		WorktreeID: mo.None[string](),
 	}, mo.None[string](), mo.None[string](), false)
-	require.ErrorIs(t, err, web.ErrUnknownTask)
+	require.ErrorIs(t, err, review.ErrUnknownTask)
 	_, err = svc.Mentions(ctx, web.ReviewTarget{
 		Kind:       web.TargetKindTask,
 		TaskID:     "orch-2",
@@ -228,7 +224,7 @@ func TestReviewScope(t *testing.T) {
 	_, err = db.ExecContext(ctx, "ALTER TABLE projects RENAME TO inaccessible_projects")
 	require.NoError(t, err)
 
-	// Act and assert Git operations still require enrichment.
+	// Act on a Git operation with an unavailable binding.
 	_, err = checkouts.AuthorizeCheckout(ctx, gituc.CheckoutAuthTarget{
 		TaskID:       mo.Some(member.TaskID),
 		SessionID:    member.SessionID,
@@ -236,8 +232,9 @@ func TestReviewScope(t *testing.T) {
 		WorktreeID:   mo.None[string](),
 		ExpectedRoot: linked,
 	})
+	// Assert Git enrichment propagates the lookup failure.
 	require.ErrorAs(t, err, new(*sqlite.Error))
-	// Act and assert project file access still requires a registry read.
+	// Act on a project file with the same unavailable registry.
 	_, registryErr := viewer.OpenNavigation(ctx, codenav.Selection{
 		Token:      "",
 		TaskID:     "",
@@ -247,6 +244,7 @@ func TestReviewScope(t *testing.T) {
 		Root:       linked,
 		Path:       "sub/file",
 	})
+	// Assert project selection requires the registry.
 	require.ErrorAs(t, registryErr, new(*sqlite.Error))
 	// Act through both file entry points.
 	saved, saveErr := svc.SaveDiffFile(ctx, web.SaveDiffFileCommand{
@@ -269,10 +267,12 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, saveErr)
 	require.NoError(t, openErr)
 	require.Equal(t, "updated", opened.Raw)
-	// Act and assert the resulting grant remains writable with the same live selection.
+	// Act by issuing a grant for the selected member.
 	localPath := filepath.Join(linked, "sub/file")
 	local, err := opened.Files.Grant(ctx, localPath, localPath)
+	// Assert the selected file is admitted.
 	require.NoError(t, err)
+	// Act through the grant with the same live selection.
 	ack, err := viewer.SaveFile(
 		ctx,
 		web.SaveFileCommand{
@@ -281,6 +281,7 @@ func TestReviewScope(t *testing.T) {
 			ExpectedHash: saved.ContentHash,
 		},
 	)
+	// Assert the grant remains writable.
 	require.NoError(t, err)
 	// Arrange loss of membership while the grant and content hash remain valid.
 	_, err = db.ExecContext(ctx, "UPDATE sessions SET orchestrator_id='orch-2' WHERE id='other'")
@@ -300,7 +301,7 @@ func TestReviewScope(t *testing.T) {
 	})
 	// Assert the viewer invalidates the grant and neither save alters the file.
 	require.ErrorIs(t, grantErr, web.ErrFileGrantInvalid)
-	require.ErrorIs(t, diffErr, web.ErrUnknownSession)
+	require.ErrorIs(t, diffErr, review.ErrUnknownSession)
 	data, err := os.ReadFile(filepath.Join(linked, "sub/file"))
 	require.NoError(t, err)
 	require.Equal(t, "viewer", string(data))

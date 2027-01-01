@@ -22,10 +22,8 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
 
 ## Solution Overview
 
-> **Superseded ownership note:** Live checkout selection and `gitops.CheckoutAuthorizer` are now owned by `internal/usecase/checkout.Service` rather than `usecase/workbench.Reviewer`. Git authorization enriches the verified selection with project/base-ref metadata; file operations use `webfile.RootVerifier` without that lookup. See [`docs/arch.md`](../../../arch.md) and [code navigation architecture](../web-workbench-code-navigation/architecture.md).
-
-1. **Unified Read Path & Live Worktree Association (`workbench.Reviewer` + `infra/gitops` + `infra/gitworktree` + `infra/projectdir`)**:
-   - `workbench.Reviewer` remains the single authorization owner for task/session checkouts: it verifies task/member origin, resolves live root and Git common directory, derives `projectKey` (`projectid.Key`), and resolves any recorded worktree `base_ref` by matching the **actual selected live checkout root** via `domain/workspace.CheckoutIndex.Associate`.
+1. **Unified Read Path & Live Worktree Association (`checkout.Service` + `workbench.Reviewer` + `infra/gitops` + `infra/gitworktree` + `infra/projectdir`)**:
+   - [`checkout.Service`](../../../arch.md) authorizes task/session checkouts: it verifies task/member origin, resolves live root and Git common directory, derives `projectKey` (`projectid.Key`), and resolves any recorded worktree `base_ref` by matching the **actual selected live checkout root** via `domain/workspace.CheckoutIndex.Associate`.
    - `GET /api/v1/web/tasks/{id}/changes` and `GET /api/v1/web/tasks/{id}/diff` remain backward-compatible for existing callers while additively carrying `project_key`, `git_state`, `committed`, `recent_commits`, `selected_commit`, and scoped historical diff selectors (`layer`, `base`, `commit`) end to end through URL, cache keys, and drawer paging. History/base lookup failures never hide local uncommitted changes.
 2. **Serialized Git Mutations, Hosted Review & AI Drafting (`usecase/gitops`)**:
    - Uses a lightweight per-physical-root mutex inside `usecase/gitops` to prevent concurrent Git writes on the same checkout while keeping unrelated checkouts concurrent.
@@ -38,9 +36,9 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
 ## Components
 
 - `internal/domain/gitops` (new): Pure models and rules for checkout Git state, committed/historical files, commit/push/review outcomes, RM50 writing preferences (`git.commit` / `git.review` specs, built-in default instructions, typed decoders), and domain error sentinels (`ErrStaleIndex`, `ErrLeaseRejected`, `ErrDiverged`, `ErrCheckoutConflict`, `ErrUnresolvedConflicts`, `ErrNotUntracked`, `ErrNoWritingBackend`, etc.).
-- `internal/usecase/gitops` (new): Application orchestrator for selected-checkout mutations, hosted review status/creation, writing-backend discovery/validation, and AI commit/review drafting. Consumes `CheckoutAuthorizer` (`usecase/workbench.Reviewer`), `GitExecutor` (`infra/gitops`), `HostedReviewer` (`infra/hostreview`), `SettingsReader` (`usecase/settings`), `CatalogReader` (`usecase/catalog`), `TextGenerator` map (`infra/driver/{pi,codex}`), and `LiveNotifier` (`usecase/live`). Implements `controller/web.GitOpsUsecase`.
-- `internal/usecase/workbench` (existing, extended): Extends `Reviewer` with live project/worktree association (`WorkspaceCheckouts`), base/committed/recent-commit inspection (`GitInspector`), historical single-file diffs, and implements `usecase/gitops.CheckoutAuthorizer`.
-- `internal/usecase/workspace` (existing, extended): Provides read-only live checkout binding lookup (`ResolveCheckoutBinding`) for `Reviewer` using `domain/workspace.CheckoutIndex.Associate`.
+- `internal/usecase/gitops` (new): Application orchestrator for selected-checkout mutations, hosted review status/creation, writing-backend discovery/validation, and AI commit/review drafting. Consumes `CheckoutAuthorizer` (`usecase/checkout.Service`), `GitExecutor` (`infra/gitops`), `HostedReviewer` (`infra/hostreview`), `SettingsReader` (`usecase/settings`), `CatalogReader` (`usecase/catalog`), `TextGenerator` map (`infra/driver/{pi,codex}`), and `LiveNotifier` (`usecase/live`). Implements `controller/web.GitOpsUsecase`.
+- `internal/usecase/workbench` (existing, extended): Extends `Reviewer` with live project/worktree association (`WorkspaceCheckouts`), base/committed/recent-commit inspection (`GitInspector`), and historical single-file diffs.
+- `internal/usecase/checkout`: Implements `gitops.CheckoutAuthorizer` and `workbench.WorkspaceCheckouts`. `ResolveCheckoutBinding` supplies live project and base-ref metadata for Git commands and requested history.
 - `internal/infra/gitops` (new): Safe, non-shell `git -C <root>` adapter injecting `infra/hostfile.Service` and reusing `infra/gitworktree.Service` for shared ref inspection, default-branch resolution, literal branch validation, and remote fetch. Owns `index_hash`, committed/recent-commit inspection, bounded full-prompt diff extraction, and selected-checkout write commands. Implements `usecase/workbench.GitInspector` and `usecase/gitops.GitExecutor`.
 - `internal/infra/hostreview` (new): Remote URL parser and non-shell `gh`/`glab` CLI adapter for CLI availability/auth classification, repository-scoped open PR/MR lookup, and explicit PR/MR creation via stdin body/description flags. Implements `usecase/gitops.HostedReviewer`.
 - `internal/infra/driver/{pi,codex}` (existing, extended): Implement `usecase/gitops.TextGenerator` using native isolated one-shot CLI invocations (`pi --print --no-session --no-tools --no-mcp --no-approve`, `codex exec --ephemeral --sandbox read-only --ignore-user-config --no-subagents -o <tmpFile>`).
@@ -50,19 +48,27 @@ See [terms.md](terms.md), [docs/terms.md](../../../terms.md), and [RM50 architec
 ## Component diagram
 
 ```mermaid
+---
+config:
+  layout: elk
+  flowchart:
+    wrappingWidth: 700
+    htmlLabels: true
+---
 flowchart LR
     WebUI["Web Workbench (lazy ChangesPanel, DiffView, lazy GitReviewDrawer, lazy Settings)"] -->|Operator HTTP API| WebCtrl["controller/web"]
     WebCtrl -->|ReviewUsecase| Reviewer["usecase/workbench.Reviewer"]
     WebCtrl -->|GitOpsUsecase| GitOpsUC["usecase/gitops"]
     WebCtrl -->|SettingsUsecase| SettingsUC["usecase/settings"]
-    GitOpsUC -->|CheckoutAuthorizer| Reviewer
-    Reviewer -->|WorkspaceCheckouts| WorkspaceUC["usecase/workspace"]
+    GitOpsUC -->|CheckoutAuthorizer| Checkout["usecase/checkout"]
+    Reviewer -->|WorkspaceCheckouts| Checkout
     GitOpsUC -->|SettingsReader| SettingsUC
     GitOpsUC -->|CatalogReader| CatalogUC["usecase/catalog"]
     GitOpsUC -->|LiveNotifier| LiveUC["usecase/live"]
     GitOpsUC -->|GitExecutor| GitOpsInfra["infra/gitops"]
     Reviewer -->|GitInspector| GitOpsInfra
-    Reviewer -->|Review| ProjectDir["infra/projectdir"]
+    Reviewer -->|ReviewFiles| ProjectDir["infra/projectdir"]
+    Checkout -->|RootReader| ProjectDir
     GitOpsInfra -->|Shared refs & fetch| GitWorktree["infra/gitworktree"]
     GitOpsInfra -->|ProtectedPath| HostFile["infra/hostfile"]
     GitOpsUC -->|HostedReviewer| HostReview["infra/hostreview (gh / glab)"]
@@ -83,8 +89,8 @@ flowchart LR
 - internal/infra/gitops (new) - policy-checked git CLI inspection, diffing, and write operations
 - internal/infra/hostreview (new) - remote parsing and gh/glab CLI adapter
 - internal/infra/driver/{pi,codex} (existing) - add lightweight one-shot TextGenerator capability
-- internal/usecase/workbench (existing) - extend Reviewer with live worktree association, Git state/history/base inspection, and CheckoutAuthorizer
-- internal/usecase/workspace (existing) - add read-only ResolveCheckoutBinding helper for Reviewer
+- internal/usecase/workbench (existing) - consume live checkout selection for Git state, history and base inspection
+- internal/usecase/checkout - verify the live selection and resolve Git bindings
 - internal/controller/web (existing) - extend review mapping and add gitops HTTP handlers
 - internal/app (existing) - wire settings, gitops, infra adapters, and TextGenerator map
 - api/operator/main.tsp (existing) - extend Changes/Diff and add Git/Review/Draft endpoints
@@ -101,7 +107,7 @@ flowchart LR
 ## Programming Interfaces
 
 - `controller/web.GitOpsUsecase`: in `internal/controller/web/interfaces.go`, consumed by `controller/web`, provided by `usecase/gitops`.
-- `usecase/gitops.CheckoutAuthorizer`: in `internal/usecase/gitops/interfaces.go`, consumed by `usecase/gitops`, provided by `usecase/workbench.Reviewer`.
+- `usecase/gitops.CheckoutAuthorizer`: in `internal/usecase/gitops/interfaces.go`, consumed by `usecase/gitops`, provided by `usecase/checkout.Service`.
 - `usecase/gitops.GitExecutor`: in `internal/usecase/gitops/interfaces.go`, consumed by `usecase/gitops`, provided by `infra/gitops` (narrowed strictly to operations `usecase/gitops` invokes).
 - `usecase/gitops.HostedReviewer`: in `internal/usecase/gitops/interfaces.go`, consumed by `usecase/gitops`, provided by `infra/hostreview`.
 - `usecase/gitops.TextGenerator`: in `internal/usecase/gitops/interfaces.go`, consumed by `usecase/gitops`, provided by `infra/driver/{pi,codex}`.

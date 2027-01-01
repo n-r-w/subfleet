@@ -202,7 +202,8 @@ func TestSaveDiffFileRoutesAndErrors(t *testing.T) {
 		{ErrBinaryFile, http.StatusBadRequest, "", ""},
 		{review.ErrProtected, http.StatusForbidden, "protected", ""},
 		{ErrFilePermissionDenied, http.StatusForbidden, "permission_denied", ""},
-		{ErrUnknownTask, http.StatusNotFound, "unknown_task", ""},
+		{review.ErrUnknownTask, http.StatusNotFound, "unknown_task", ""},
+		{review.ErrUnknownSession, http.StatusNotFound, "unknown_session", ""},
 		{ErrFileNotFound, http.StatusNotFound, "file_not_found", ""},
 		{review.ErrStale, http.StatusConflict, "stale", ""},
 		{

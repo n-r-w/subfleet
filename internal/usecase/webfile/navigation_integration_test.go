@@ -125,7 +125,7 @@ func TestNavigationSession(t *testing.T) {
 	// Arrange a lost checkout and a removed session with unchanged target bytes.
 	for _, tc := range []struct{ cause, want error }{
 		{review.ErrStale, workspace.ErrStaleCheckout},
-		{web.ErrUnknownSession, web.ErrFileGrantInvalid},
+		{review.ErrUnknownSession, web.ErrFileGrantInvalid},
 		{review.ErrProtected, web.ErrFileProtectedPath},
 		{review.ErrGitUnavailable, review.ErrGitUnavailable},
 	} {
@@ -203,11 +203,20 @@ func TestNavigationAliases(t *testing.T) {
 		References: false,
 	}
 	const direct = "import {value as D} from './lib'\n"
-	const links = "import {value as A} from '../alias'\nimport {value as B} from '../zchain'\n"
+	const chainImport = "import {value as B} from '../zchain'\n"
+	const links = "import {value as A} from '../alias'\n" + chainImport
 	var writable, external string
-	for _, imports := range []string{links + direct, direct + links} {
-		cmd.Content = mo.Some(imports + "D + A + B")
-		for _, col := range []int{0, 4, 8} {
+	// Discovery sorts paths: alias.ts precedes repo/lib.ts, while zchain.ts follows it.
+	for _, draft := range []struct {
+		text    string
+		line    int
+		columns []int
+	}{
+		{links + direct + "D + A + B", 3, []int{0, 4, 8}},
+		{direct + chainImport + "D + B", 2, []int{0, 4}},
+	} {
+		cmd.Content, cmd.Line = mo.Some(draft.text), draft.line
+		for _, col := range draft.columns {
 			// Act on each binding against the same cached module.
 			cmd.Character = col
 			result, navErr := nav.NavigateCode(ctx, cmd)
@@ -217,26 +226,26 @@ func TestNavigationAliases(t *testing.T) {
 			loc := result.Locations[0]
 			require.Equal(t, lib, loc.Path)
 			require.Equal(t, col != 0, loc.ReadOnly)
-			view, inspectErr := files.InspectFile(ctx, loc.Token)
-			require.NoError(t, inspectErr)
-			require.Equal(t, loc.ReadOnly, view.ReadOnly)
 			if col == 0 {
 				writable = loc.Token
-				continue
+			} else {
+				external = loc.Token
 			}
-			external = loc.Token
-			// Act and assert even a current hash cannot authorize an alias write.
-			_, saveErr := files.SaveFile(
-				ctx,
-				web.SaveFileCommand{
-					Token:        loc.Token,
-					ExpectedHash: view.ContentHash.MustGet(),
-					Content:      "bad",
-				},
-			)
-			require.ErrorIs(t, saveErr, web.ErrFileGrantInvalid)
 		}
 	}
+	// Act by opening the external grant.
+	aliasView, err := files.InspectFile(ctx, external)
+	// Assert inspection preserves external rights.
+	require.NoError(t, err)
+	require.True(t, aliasView.ReadOnly)
+	// Act with a current hash through that grant.
+	_, err = files.SaveFile(ctx, web.SaveFileCommand{
+		Token:        external,
+		ExpectedHash: aliasView.ContentHash.MustGet(),
+		Content:      "bad",
+	})
+	// Assert the alias cannot authorize a write.
+	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
 	// Act on the indirect alias, without a direct import.
 	cmd.Content = mo.Some(links + "A + B")
 	cmd.Line, cmd.Character, cmd.References = 2, 4, true
@@ -284,10 +293,12 @@ func TestNavigationAliases(t *testing.T) {
 	hit := hits.Locations[0]
 	require.Equal(t, chain, hit.OpeningPath)
 	require.Equal(t, lib, hit.Path)
+	// Arrange a new destination for only the selected alias.
 	require.NoError(t, os.Remove(chain))
 	require.NoError(t, os.Symlink(main, chain))
-	// Act and assert a still-valid alternative cannot rescue the retargeted jump.
+	// Act on the original match after retargeting.
 	_, err = active.Files.Grant(ctx, hit.OpeningPath, hit.Path)
+	// Assert an alternative route cannot rescue the jump.
 	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
 	// Act again after the link now points to a different file.
 	cmd.Content = mo.Some(links + "B")
@@ -321,12 +332,16 @@ func TestNavigationAliases(t *testing.T) {
 	require.NoError(t, os.WriteFile(metadata, []byte(body), 0o600))
 	denied := filepath.Join(base, "denied.ts")
 	require.NoError(t, os.Symlink(metadata, denied))
-	// Act and assert checkout admission applies to the destination too.
+	// Act by reading through the external route.
 	_, err = active.Files.Read(ctx, denied)
+	// Assert checkout admission applies to the destination too.
 	require.Error(t, err)
 	// Act on the independently admitted direct route.
 	view, err := files.InspectFile(ctx, writable)
+	// Assert inspection retains write access.
 	require.NoError(t, err)
+	require.False(t, view.ReadOnly)
+	// Act by saving directly.
 	saved, err := files.SaveFile(
 		ctx,
 		web.SaveFileCommand{

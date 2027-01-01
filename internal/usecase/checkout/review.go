@@ -7,10 +7,10 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/gitops"
+	"github.com/n-r-w/subfleet/internal/usecase/liveworkspace"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
@@ -38,11 +38,11 @@ func (s *Service) selectOrigin(
 		return nil, 0, err
 	}
 	if len(origins) == 0 {
-		return nil, 0, web.ErrUnknownTask
+		return nil, 0, review.ErrUnknownTask
 	}
 	index := slices.IndexFunc(origins, func(o ReviewOrigin) bool { return o.SessionID == session })
 	if index < 0 {
-		return nil, 0, web.ErrUnknownSession
+		return nil, 0, review.ErrUnknownSession
 	}
 	return origins, index, nil
 }
@@ -230,12 +230,12 @@ func (s *Service) AuthorizeCheckout(
 }
 
 // ResolveReviewWatch additionally requires the watched task origin to remain inside its Git root.
-func (s *Service) ResolveReviewWatch(ctx context.Context, interest web.MonitorInterest) (string, error) {
+func (s *Service) ResolveReviewWatch(ctx context.Context, owner liveworkspace.ReviewOwner) (string, error) {
 	root, err := s.discoverRoot(ctx, selection{
-		task:    interest.TaskID,
-		session: mo.EmptyableToOption(interest.SessionID),
-		project: mo.EmptyableToOption(interest.ProjectKey),
-		tree:    mo.EmptyableToOption(interest.WorktreeID),
+		task:    owner.TaskID,
+		session: owner.SessionID,
+		project: owner.ProjectKey,
+		tree:    owner.WorktreeID,
 	})
 	if err != nil || root.project.IsSome() {
 		return root.path, err

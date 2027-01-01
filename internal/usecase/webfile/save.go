@@ -121,8 +121,8 @@ func (s *Service) saveReviewGrant(
 		errors.Is(err, review.ErrNotRepository),
 		errors.Is(err, review.ErrMissingDirectory):
 		return WriteOutcome{}, errors.Join(workspace.ErrStaleCheckout, err)
-	case errors.Is(err, web.ErrUnknownSession),
-		errors.Is(err, web.ErrUnknownTask),
+	case errors.Is(err, review.ErrUnknownSession),
+		errors.Is(err, review.ErrUnknownTask),
 		errors.Is(err, review.ErrUnknownDirectory):
 		return WriteOutcome{}, errors.Join(web.ErrFileGrantInvalid, err)
 	case errors.Is(err, review.ErrProtected):
@@ -139,12 +139,8 @@ func (s *Service) saveProjectGrant(
 	content []byte,
 	expectedHash string,
 ) (WriteOutcome, error) {
-	resolved, err := s.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
-	if err != nil {
+	if err := s.verifyProjectGrant(ctx, key); err != nil {
 		return WriteOutcome{}, projectSaveAdmissionError(key, err)
-	}
-	if resolved.Root != key.root || resolved.Path != key.path {
-		return WriteOutcome{}, workspace.ErrStaleCheckout
 	}
 	return s.writeRootedGrant(ctx, key, content, expectedHash)
 }

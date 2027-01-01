@@ -33,10 +33,22 @@ type GrantLease struct {
 	Owner mo.Option[GrantOwner]
 }
 
+// ReviewOwner selects a task origin or a registered project checkout for observation.
+type ReviewOwner struct {
+	// TaskID identifies the visible task for a task watch.
+	TaskID string
+	// SessionID selects a member instead of the task origin.
+	SessionID mo.Option[string]
+	// ProjectKey identifies a project instead of a task.
+	ProjectKey mo.Option[string]
+	// WorktreeID selects a linked checkout instead of the main project.
+	WorktreeID mo.Option[string]
+}
+
 // ReviewOwnerResolver authorizes the selected review workspace.
 type ReviewOwnerResolver interface {
 	// ResolveReviewWatch returns the verified Git worktree root.
-	ResolveReviewWatch(context.Context, web.MonitorInterest) (string, error)
+	ResolveReviewWatch(context.Context, ReviewOwner) (string, error)
 }
 
 // CheckoutRowResolver authorizes a registered checkout independently of sibling rows.

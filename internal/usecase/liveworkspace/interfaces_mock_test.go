@@ -137,7 +137,7 @@ func (m *MockReviewOwnerResolver) EXPECT() *MockReviewOwnerResolverMockRecorder 
 }
 
 // ResolveReviewWatch mocks base method.
-func (m *MockReviewOwnerResolver) ResolveReviewWatch(arg0 context.Context, arg1 web.MonitorInterest) (string, error) {
+func (m *MockReviewOwnerResolver) ResolveReviewWatch(arg0 context.Context, arg1 ReviewOwner) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveReviewWatch", arg0, arg1)
 	ret0, _ := ret[0].(string)

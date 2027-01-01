@@ -259,7 +259,7 @@ func (s *Service) resolve(ctx context.Context, v web.MonitorInterest) ([]WatchBi
 	case v.Token != "" && s.grants != nil:
 		binding, err = s.grants.ResolveGrantWatch(ctx, v.Token)
 	case v.Kind == web.MonitorGit && s.review != nil:
-		root, err = s.authorizeWatch(ctx, v, s.review.ResolveReviewWatch)
+		root, err = s.authorizeWatch(ctx, v, s.resolveReviewWatch)
 	case v.Kind == web.MonitorRow && s.rows != nil:
 		root, err = s.authorizeWatch(ctx, v, s.rows.ResolveCheckoutWatch)
 	case v.Token == "" && v.Kind != web.MonitorGit && v.Kind != web.MonitorRow && s.browser != nil:

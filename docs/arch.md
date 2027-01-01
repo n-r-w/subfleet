@@ -120,7 +120,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Consumes: `Workspaces` (`usecase/checkout`) and `BrowserFS` (`infra/projectdir`).
   - Provides: `controller/web.FileBrowserUsecase`, `usecase/webfile.BrowserPathResolver`, and `liveworkspace.BrowserOwnerResolver`.
 - `internal/usecase/webfile`:
-  - Purpose: owns file grants (transcript-linked, browser-initiated via `BrowserPathResolver`, and code navigation via `codenav.Access`), revalidation before writes, byte limits, hash checks, atomic replacement, bounded classification, and safe content/HTML preview streaming subject to `infra/hostfile` path policy and `usecase/checkout` root verification.
+  - Purpose: owns file grants (transcript-linked, browser-initiated via `BrowserPathResolver`, and code navigation via `codenav.Access`), write eligibility, grant revalidation, byte limits, bounded classification, and safe content/HTML preview streaming subject to `infra/hostfile` path policy and `usecase/checkout` root verification. It delegates expected-revision checks and atomic replacement to the filesystem adapters (`infra/projectdir` and `infra/hostfile`).
 - `internal/usecase/workspace`:
   - Purpose: owns project creation and registration, checkout inventory, worktree provisioning and guarded removal.
   - Consumes: `Repository` (`repository/workspace`), `DirResolver` (`infra/projectdir`), `GitAdapter` (`infra/gitworktree`), `OperationOutputs` (`infra/operationoutput`), `CatalogConfig` (`usecase/catalog`), `ExecutionReleaser` (`usecase/execution`), and `LiveNotifier` (`usecase/live`).

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
@@ -47,6 +49,16 @@ func (s *Service) ReadAutomaticGit(ctx context.Context, target web.MonitorIntere
 // gitOwnerKey groups discovery for the same unverified checkout selector.
 func gitOwnerKey(target web.MonitorInterest) string {
 	return "owner:" + target.ProjectKey + ":" + target.WorktreeID + ":" + target.TaskID + ":" + target.SessionID
+}
+
+// resolveReviewWatch projects only checkout ownership for scheduled and automatic reads.
+func (s *Service) resolveReviewWatch(ctx context.Context, target web.MonitorInterest) (string, error) {
+	return s.review.ResolveReviewWatch(ctx, ReviewOwner{
+		TaskID:     target.TaskID,
+		SessionID:  mo.EmptyableToOption(target.SessionID),
+		ProjectKey: mo.EmptyableToOption(target.ProjectKey),
+		WorktreeID: mo.EmptyableToOption(target.WorktreeID),
+	})
 }
 
 // authorizeWatch schedules each owner's authorization separately from shared physical metadata.
@@ -90,7 +102,7 @@ func (s *Service) discoverAutomaticRoot(ctx context.Context, target web.MonitorI
 	case target.Kind == web.MonitorRow && s.rows != nil:
 		root, err = s.rows.ResolveCheckoutWatch(ctx, target)
 	case s.review != nil:
-		root, err = s.review.ResolveReviewWatch(ctx, target)
+		root, err = s.resolveReviewWatch(ctx, target)
 	}
 	if err != nil || root == "" {
 		// The authoritative read still decides whether to return a folder, degraded state, or an access error.

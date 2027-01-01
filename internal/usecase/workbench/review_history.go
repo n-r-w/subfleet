@@ -2,8 +2,6 @@ package workbench
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 
 	"github.com/samber/mo"
@@ -12,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/filerevision"
 )
 
 // recentCommitLimit bounds the inline commit list in the Changes response.
@@ -128,11 +127,10 @@ func (s *Reviewer) SaveDiffFile(ctx context.Context, cmd web.SaveDiffFileCommand
 func projectDiffSection(section review.ComparisonSection) web.ReviewDiffSection {
 	if section.Layer == string(gitops.DiffLayerUnstaged) && section.Kind == review.SectionText {
 		if content, ok := section.NewContent.Get(); ok {
-			sum := sha256.Sum256([]byte(content))
 			return web.ReviewDiffSection{
 				Section:     section,
 				Editable:    true,
-				ContentHash: mo.Some(hex.EncodeToString(sum[:])),
+				ContentHash: mo.Some(filerevision.Hash([]byte(content))),
 			}
 		}
 	}

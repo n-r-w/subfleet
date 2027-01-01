@@ -51,6 +51,18 @@ func (s *Service) OpenBrowserFile(ctx context.Context, req web.OpenBrowserFileRe
 	return s.InspectFile(ctx, token)
 }
 
+// verifyProjectGrant requires fresh browser admission at the original root and path.
+func (s *Service) verifyProjectGrant(ctx context.Context, key grantKey) error {
+	resolved, err := s.resolver.ResolveProjectFile(ctx, key.browserOwner(), key.relativePath)
+	if err != nil {
+		return err
+	}
+	if resolved.Root != key.root || resolved.Path != key.path {
+		return workspace.ErrStaleCheckout
+	}
+	return nil
+}
+
 // browserAdmissionError maps path errors before granting access to the selected file.
 func browserAdmissionError(err error) error {
 	switch {

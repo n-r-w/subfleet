@@ -287,9 +287,9 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 		return webapi.WebReviewErrorCodeUnknownProject, http.StatusNotFound
 	case errors.Is(err, ErrUnknownWorktree), errors.Is(err, workspace.ErrWorktreeNotFound):
 		return webapi.WebReviewErrorCodeUnknownWorktree, http.StatusNotFound
-	case errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
+	case errors.Is(err, review.ErrUnknownTask), errors.Is(err, ErrUnknownTask), errors.Is(err, chat.ErrUnknown):
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
-	case errors.Is(err, ErrUnknownSession):
+	case errors.Is(err, review.ErrUnknownSession), errors.Is(err, ErrUnknownSession):
 		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
 	case errors.Is(err, review.ErrProtected):
 		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden

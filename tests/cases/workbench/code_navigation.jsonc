@@ -26,6 +26,15 @@
     // Act by saving through the grant. Assert the updated source is returned.
     {"id":"save","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/files/{token}","headers":{"Content-Type":"application/json"},"body":{"content":"export const local = 4;\n","expected_hash":"{{steps.inspect.response.body.content_hash}}"},"path_params":{"token":"{{steps.local.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const local = 4;\n"}}},
 
+    // Act on a dirty import through the sibling symlink. Assert the same physical file has external rights.
+    {"id":"alias","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"token":"{{steps.open.response.body.token}}","line":1,"character":1,"content":"import { local } from '../edit-repo-alias/local.ts';\nlocal;\n"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":"{{steps.local.response.body.locations.0.path}}","read_only":true}]}}},
+    // Act by opening its token. Assert the saved bytes are read-only.
+    {"id":"inspect-alias","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.alias.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const local = 4;\n","read_only":true}}},
+    // Act with the current hash. Assert the alias grant refuses replacement.
+    {"id":"reject-alias","kind":"action","handler":"CallHTTP","request":{"method":"PUT","path":"/api/v1/web/files/{token}","headers":{"Content-Type":"application/json"},"body":{"content":"overwrite\n","expected_hash":"{{steps.inspect-alias.response.body.content_hash}}"},"path_params":{"token":"{{steps.alias.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid"}}},
+    // Assert the writable project file is unchanged on disk.
+    {"id":"alias-preserved","kind":"verify","handler":"WorktreeFile","request":{"path":"{{steps.repo.response.cwd}}","name":"local.ts"},"expect_mode":"partial","expect":{"content":"export const local = 4;\n"}},
+
     // Act on an unsaved replacement. Assert only the draft use is returned, with its own snippet and UTF-16 column.
     {"id":"references","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/references","headers":{"Content-Type":"application/json"},"body":{"token":"{{steps.open.response.body.token}}","content":"const draft = 1;\n'🧭' + draft;\n","line":0,"character":6}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"same_file":true,"line":1,"character":7,"end_character":12,"preview":"'🧭' + draft;","preview_start":0}]}}},
 

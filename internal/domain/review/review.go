@@ -9,6 +9,10 @@ import (
 
 // Review failures are distinct from a successful clean checkout.
 var (
+	// ErrUnknownTask denotes a task outside the visible review roots.
+	ErrUnknownTask = errors.New("unknown task")
+	// ErrUnknownSession denotes a session outside the selected task.
+	ErrUnknownSession   = errors.New("unknown session")
 	ErrUnknownDirectory = errors.New("no recorded physical directory")
 	ErrMissingDirectory = errors.New("workspace directory is missing")
 	ErrGitUnavailable   = errors.New("cannot run Git")

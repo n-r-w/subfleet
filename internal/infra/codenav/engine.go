@@ -80,12 +80,7 @@ func (e *Engine) Navigate(ctx context.Context, q nav.Query) (nav.Result, error) 
 	if !q.References && !current.partial && selected.qualifier == "" {
 		localCost = len(current.defs[selected.name])
 		if decl, ok := current.local(selected.name, selected.offset); ok {
-			target := symbol{
-				doc:     current,
-				opening: q.Path,
-				decl:    decl,
-			}
-			result.Locations = []nav.Location{target.location()}
+			result.Locations = []nav.Location{current.words[decl.word].loc}
 			return result, ctx.Err()
 		}
 	}

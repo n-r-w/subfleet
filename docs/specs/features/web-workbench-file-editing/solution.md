@@ -39,7 +39,7 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
   - infra/projectdir/                       (existing) Add rooted WriteProjectFile (os.OpenRoot + symlink rejection + shared serialized atomic replacement) and single-snapshot bounded local diff sides
   - infra/gitops/                           (existing) Return bounded old/new blobs alongside metadata patch for historical diffs
   - usecase/webfile/                        (existing) Add grant provenance keying, SaveFile (grant-scoped), and SaveCheckoutFile (checkout-scoped port consumed by workbench)
-  - usecase/workbench/                      (existing) Add SaveDiffFile (AuthorizeCheckout -> checkout-save port); layer-exact bounded Diff projection; remove review_version.go / DiffContents
+  - usecase/workbench/                      (existing) Add SaveDiffFile (WorkspaceCheckouts.VerifyDiffRoot -> checkout-save port); layer-exact bounded Diff projection; remove review_version.go / DiffContents
   - controller/web/                         (existing) Add SaveWebFile, SaveTaskDiffFile, SaveProjectDiffFile handlers and WebDiff section DTO mapping; remove review_contents.go
   - app/service.go                          (existing) Wire checkout-save port and scoped filesystem writers cleanly with zero import cycles
 - web/
@@ -165,8 +165,8 @@ Implement Stage 1 across three cohesive layers without touching SQLite schemas, 
     - `413`: `payload_too_large` (`> 2 MiB` text cap).
     - `422`: `non_regular_file`.
   - `PUT /api/v1/web/tasks/{id}/diff/file` and `PUT /api/v1/web/projects/{projectKey}/diff/file`:
-    - Reuses `AuthorizeCheckout` (`403 protected`, `404 unknown_*`, `409 stale`, `422 not_repository/missing_directory`), `404 file_not_found`, `409 conflict` (`WebFileConflictError`), `413 payload_too_large` (1 MiB working-tree diff edit cap matching diff side cap, with clear hint to edit > 1 MiB files in `FileViewer` up to 2 MiB), `403 permission_denied`, `200 WebDiffFileSaveResponse`.
-    - *Superseded note:* `SaveDiffFile` remains in `usecase/workbench`, but now verifies the checkout root through `usecase/checkout.Service` (`webfile.RootVerifier`) without requesting optional Git comparison metadata lookup. See [`docs/arch.md`](../../../arch.md) and [code navigation architecture](../web-workbench-code-navigation/architecture.md).
+    - Verifies the selected root through `workbench.WorkspaceCheckouts.VerifyDiffRoot` (`403 protected`, `404 unknown_*`, `409 stale`, `422 not_repository/missing_directory`), `404 file_not_found`, `409 conflict` (`WebFileConflictError`), `413 payload_too_large` (1 MiB working-tree diff edit cap matching diff side cap, with clear hint to edit > 1 MiB files in `FileViewer` up to 2 MiB), `403 permission_denied`, `200 WebDiffFileSaveResponse`.
+    - `usecase/checkout.Service` verifies diff saves through this port and viewer access through `webfile.RootVerifier.VerifyFileRoot`. Neither requires optional Git comparison metadata. See [checkout ownership](../../../arch.md).
 - **Serialized Temp-First Atomic Write Semantics (Go backend):**
   1. Re-validate grant provenance (project root + relPath vs. host policy) or checkout binding, reject symlinks in project scope (`os.OpenRoot` + component `Lstat`), resolve admitted symlink target in host scope, confirm target is an existing regular file, validate UTF-8/no-NUL and byte limit.
   2. Prepare and write exact bytes into a same-directory temp file (`os.CreateTemp(admittedDir, ".subfleet-save-*")`) preserving `stat.Mode().Perm()`, then `Close()` (cleaning up on any failure).
@@ -244,7 +244,7 @@ No database schema migrations, configuration migrations, or rollout ordering ste
 
 ## Security Considerations
 
-- All writes preserve opening authorization provenance (grant + linked checkout + host deny policy, or `AuthorizeCheckout` `root` binding + `os.OpenRoot` symlink rejection), reject implicit file creation, and serialize final SHA-256 verification + same-directory atomic replacement.
+- All writes preserve opening authorization provenance (grant + linked checkout + host deny policy, or `VerifyDiffRoot` binding + `os.OpenRoot` symlink rejection), reject implicit file creation, and serialize final SHA-256 verification + same-directory atomic replacement.
 - Sandboxed `HtmlPreviewFrame` (`sandbox="allow-scripts"`) remains isolated.
 
 ## Overengineering and Overspecification Considerations

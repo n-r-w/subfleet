@@ -104,7 +104,7 @@ func TestGitCommandFailures(t *testing.T) {
 		},
 		{
 			name:     "unknown task",
-			cause:    ErrUnknownTask,
+			cause:    review.ErrUnknownTask,
 			upstream: false,
 			status:   404,
 			code:     webapi.WebGitErrorCodeUnknownTask,

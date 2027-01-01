@@ -123,7 +123,12 @@ func TestNotRepositoryDoesNotRetry(t *testing.T) {
 			Path:       "",
 			Token:      "",
 		}
-		reviews.EXPECT().ResolveReviewWatch(gomock.Any(), selector).Return("", review.ErrNotRepository).Times(1)
+		reviews.EXPECT().ResolveReviewWatch(gomock.Any(), ReviewOwner{
+			TaskID:     selector.TaskID,
+			SessionID:  mo.None[string](),
+			ProjectKey: mo.None[string](),
+			WorktreeID: mo.None[string](),
+		}).Return("", review.ErrNotRepository).Times(1)
 		s := New(watcher, WallClock(), nil, nil, reviews, nil, nil, nil, nil, nil)
 		t.Cleanup(func() { require.NoError(t, s.Close()) })
 		f, err := s.OpenFeed(t.Context())
