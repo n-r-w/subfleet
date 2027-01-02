@@ -93,12 +93,18 @@ func (s *Service) callerToolAccess(ctx context.Context, req mcp.Request) (ToolAc
 // projectAutomaticDescriptions adds result guidance without mutating registered tools.
 func projectAutomaticDescriptions(tools []*mcp.Tool) {
 	const (
-		delivery = " Results arrive automatically. Do not retry work stopped by the user unless asked."
-		send     = "Send a follow-up message to an idle, suspended, or running session in the background. " +
+		delivery = " Results arrive automatically. " +
+			"When only running subagent results are needed to proceed, end your turn with no tool calls " +
+			"to resume automatically without user input; do not poll subagent_status, output files, or sleep loops. " +
+			"Do not retry work stopped by the user unless asked."
+		send = "Send a follow-up message to an idle, suspended, or running session in the background. " +
+			"Results arrive automatically; when only running subagent results are needed to proceed, " +
+			"end your turn with no tool calls instead of polling. " +
 			"If a prior result is unread, it will arrive automatically before you can send another task. " +
 			"If delivery is uncertain, check subagent_status before retrying to avoid duplicate messages."
 		status = "Show summary status and outcome for one session or all your sessions. " +
-			"Answers arrive automatically, not in this response."
+			"Answers arrive automatically, not in this response; " +
+			"do not poll subagent_status while waiting (end your turn with no tool calls instead)."
 		stop = "Stop work in a subagent session and return its outcome without response text. " +
 			"A successful stop consumes stopped or failed outcomes. An unread completed answer arrives automatically. " +
 			"If the result is uncertain, check subagent_status. Do not retry user-stopped work unless asked."
