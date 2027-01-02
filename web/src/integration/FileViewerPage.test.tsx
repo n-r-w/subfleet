@@ -103,7 +103,7 @@ describe('standalone viewer', () => {
     // Act by opening the standalone route and re-rendering its parent.
     const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
-    const copyPath = screen.getByRole('button', { name: 'Copy file path' });
+    const copyPath = screen.getByRole('button', { name: 'Copy absolute path' });
     expect(screen.getByTitle(file.path)).toHaveTextContent(file.name);
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
@@ -116,12 +116,9 @@ describe('standalone viewer', () => {
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
+    expect(copyPath).not.toHaveAttribute('aria-haspopup');
     fireEvent.click(copyPath);
-    const absolute = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
-    expect(absolute).toHaveTextContent(file.path);
-    expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
-    fireEvent.click(absolute);
-    expect(writeText).toHaveBeenCalledWith(file.path);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(file.path);
     // Copy stays rendered in Preview mode too so toggling Preview/Raw never shifts header buttons.
     const copyButton = screen.getByRole('button', { name: 'Copy file contents' });
     fireEvent.click(copyButton);
@@ -143,8 +140,7 @@ describe('standalone viewer', () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     open(Response.json(file));
     // Act by copying the file path.
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy file path' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy absolute path' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy absolute path' }));
 
     // Assert the visible confirmation uses the shared top offset.
     const copied = await screen.findByText('Copied absolute path');
@@ -641,6 +637,8 @@ describe('standalone viewer', () => {
     ['non_regular_file', 422],
   ])('preserves %s diagnostics and keeps path copy for valid grants', async (code, status) => {
     // Arrange host failures for valid grants and an invalid grant without file context.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const valid = code !== 'grant_invalid';
     const origin = code === 'file_not_found' ? { kind: 'task', id: 'chat' } : file.origin;
     // Act by opening the standalone route with the error response.
@@ -659,10 +657,8 @@ describe('standalone viewer', () => {
     expect(error).toHaveTextContent('original detail');
     expect(error).toHaveAttribute('data-code', code);
     if (valid) {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy file path' }));
-      expect(await screen.findByRole('menuitem', { name: 'Copy absolute path' })).toHaveTextContent(
-        file.path,
-      );
+      fireEvent.click(screen.getByRole('button', { name: 'Copy absolute path' }));
+      expect(writeText).toHaveBeenCalledWith(file.path);
     } else
       expect(error).toHaveTextContent(
         'Return to the original conversation and reopen the file link.',

@@ -42,7 +42,7 @@ const lineLabels = {
   absolute: ['Copy absolute line reference', 'Copied absolute line reference'],
 } as const;
 
-/** Builds copy-only menu choices from the shared reference formatter. */
+/** Shares copy commands and feedback between menus and single-action buttons. */
 export function useCopyReferenceItems(
   options: ReferenceActionsProps,
   noticeKey?: string,
@@ -58,6 +58,7 @@ export function useCopyReferenceItems(
   }
 
   const items: NonNullable<MenuProps['items']> = [];
+  let singleAction: { label: string; onClick: () => void } | undefined;
   function appendReferences(target: ReferenceActionsProps) {
     const references = copyableReferences(target);
     const labels = target.lineRange ? lineLabels : pathLabels;
@@ -65,13 +66,15 @@ export function useCopyReferenceItems(
       const reference = references[mode];
       if (!reference) continue;
       const [label, notice] = labels[mode];
+      const onClick = () => void copyValue(reference.text, notice);
+      singleAction = items.length === 0 ? { label, onClick } : undefined;
       items.push({
         key: `copy-${mode}-${target.lineRange ? 'lines' : 'path'}`,
         icon: mode === 'relative' ? <LinkOutlined aria-hidden /> : <CopyOutlined aria-hidden />,
         label: renderLabel ? renderLabel(label, reference.text) : label,
         onClick: ({ domEvent }) => {
           domEvent.stopPropagation();
-          void copyValue(reference.text, notice);
+          onClick();
         },
       });
     }
@@ -81,7 +84,7 @@ export function useCopyReferenceItems(
     items.push({ type: 'divider' });
     appendReferences({ ...options, lineRange: undefined });
   }
-  return { items, copy, manualDialog };
+  return { items, singleAction, copy, manualDialog };
 }
 
 /** Adds an editor command to actionable rows without altering the copy-only path dropdown. */

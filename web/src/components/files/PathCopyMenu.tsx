@@ -1,5 +1,6 @@
 import { CopyOutlined, DownOutlined } from '@ant-design/icons';
 import { Dropdown, Tooltip } from 'antd';
+import { IconButton } from '../ui/ViewHeader';
 import { type ReferenceActionsProps, useCopyReferenceItems } from './ReferenceActions';
 import './PathCopyMenu.css';
 
@@ -33,8 +34,21 @@ export function PathCopyMenu({
   /** Group clipboard feedback with other actions in this viewer. */
   noticeKey?: string;
 }) {
-  const { items, manualDialog } = useCopyReferenceItems(reference, noticeKey, renderLabel, true);
+  const { items, singleAction, manualDialog } = useCopyReferenceItems(
+    reference,
+    noticeKey,
+    renderLabel,
+    true,
+  );
   if (!items.length) return null;
+  if (singleAction) {
+    return (
+      <>
+        <IconButton {...singleAction} icon={<CopyOutlined aria-hidden />} />
+        {manualDialog}
+      </>
+    );
+  }
   const label = reference.lineRange ? lineLabel : pathLabel;
   return (
     <>

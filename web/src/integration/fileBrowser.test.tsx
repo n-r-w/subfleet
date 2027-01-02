@@ -692,10 +692,7 @@ describe('Workbench Files', () => {
     fireEvent.change(file, { target: { value: '~/notes/draft.txt' } });
     fireEvent.keyDown(file, { key: 'Enter' });
     const hostStage = within(await screen.findByRole('region', { name: 'Inspection' }));
-    fireEvent.click(await hostStage.findByRole('button', { name: 'Copy file path' }));
-    const absItem = await screen.findByRole('menuitem', { name: 'Copy absolute path' });
-    expect(screen.queryByRole('menuitem', { name: 'Copy relative path' })).toBeNull();
-    fireEvent.click(absItem);
+    fireEvent.click(await hostStage.findByRole('button', { name: 'Copy absolute path' }));
     expect(write).toHaveBeenLastCalledWith(`${notes}/draft.txt`);
     expect(inspector().getByRole('button', { name: 'notes' })).toHaveAttribute(
       'aria-current',
@@ -719,7 +716,7 @@ describe('Workbench Files', () => {
     expect(await row('other.go')).toBeVisible();
     await switchMode('File system');
     expect(inspector().getByRole('textbox', { name: 'Filter this folder' })).toHaveValue('draft');
-    expect(stage().getByRole('button', { name: 'Copy file path' })).toBeVisible();
+    expect(stage().getByRole('button', { name: 'Copy absolute path' })).toBeVisible();
     // Act and assert: traverse history, Up, a breadcrumb, and persisted Recent folders.
     fireEvent.click(await row('Back'));
     const hostList = within(inspector().getByRole('region', { name: 'Host files' }));

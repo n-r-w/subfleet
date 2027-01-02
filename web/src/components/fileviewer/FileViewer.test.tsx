@@ -336,10 +336,13 @@ it('pushes standalone symbols, aborts on POP and closes to the origin', async ()
   await act(() => router.navigate(1));
   expect(view.state.selection.main).toMatchObject({ anchor: 9, head: 9 });
   jump();
-  const close = await screen.findByRole('button', { name: 'Close' });
-  // Assert
-  expect(router.state.location.pathname).toBe('/files/other');
-  fireEvent.click(close);
+  // Assert the destination header is ready to close the nested file.
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe('/files/other');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  });
+  // Act and assert: Close returns directly to the original visit.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(router.state.location.state.nav.visitId).toBe('first'));
 });
 
