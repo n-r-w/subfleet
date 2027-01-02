@@ -234,7 +234,7 @@ function StandaloneDiff({
     <ViewHeader
       className="sf-viewer-header"
       heading={<strong>{navigationFileTitle}</strong>}
-      leading={historyButtons}
+      historyButtons={historyButtons}
       onClose={onClose}
       lifecycle={changesToggle || undefined}
     />

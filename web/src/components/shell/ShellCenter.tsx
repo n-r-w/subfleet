@@ -49,6 +49,7 @@ const chooseChatPrompt = 'Choose a chat to inspect its activity';
 const sessionDetailLabel = 'Session detail';
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
+  historyButtons,
   sessionId,
   task,
   chat,
@@ -61,6 +62,8 @@ function BranchHeader({
   onClose,
   findControl,
 }: {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Delegated session selected by the route. */
   sessionId: string;
   /** Root chat for stop operations. */
@@ -85,13 +88,14 @@ function BranchHeader({
   const stop = useStop(work, task, onSelect, chat, sessionId, current);
   const session = detail?.session;
   const parent = snapshot?.sessions.find((s) => s.id === session?.parent_session_id);
+  const navigation = (
+    <ViewHeader className="sf-detail-head" historyButtons={historyButtons} onClose={onClose} />
+  );
   return (
-    <ChunkErrorBoundary
-      errorTitle={SESSION_HEADER_LOAD_ERROR}
-      navigation={<ViewHeader className="sf-detail-head" onClose={onClose} />}
-    >
-      <Suspense fallback={<ViewHeader onClose={onClose} />}>
+    <ChunkErrorBoundary errorTitle={SESSION_HEADER_LOAD_ERROR} navigation={navigation}>
+      <Suspense fallback={navigation}>
         <SessionHeader
+          historyButtons={historyButtons}
           homePath={detail?.home_path ?? homePath}
           session={session}
           parentAgent={parent?.agent}
@@ -110,6 +114,7 @@ function BranchHeader({
 }
 /** Keep the main timeline mounted beneath delegated sessions and file previews. */
 export function ShellCenter({
+  historyButtons,
   conversation,
   layout,
   workspace,
@@ -117,6 +122,8 @@ export function ShellCenter({
   changes,
   navigation,
 }: {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   conversation: ReturnType<typeof useShellConversation>;
   layout: ReturnType<typeof useShellLayout>;
   workspace: ReturnType<typeof useShellWorkspace>;
@@ -172,7 +179,15 @@ export function ShellCenter({
       />
     </FindBarBoundary>
   );
-  const stageNavigation = <ViewHeader onClose={route.closeToRoot} />;
+  // Covered views stay mounted for scroll and draft continuity, but only the top view owns history.
+  const baseHistory = !sessionId && !layout.centerStageActive && historyButtons;
+  const stageNavigation = (
+    <ViewHeader
+      className="sf-viewer-header"
+      historyButtons={historyButtons}
+      onClose={layout.centerStageActive ? route.closeToRoot : undefined}
+    />
+  );
   const inspection =
     layout.centerStageActive &&
     (workspace.unresolved && inspectionKind !== 'grant' && inspectionKind !== 'link' ? (
@@ -184,6 +199,7 @@ export function ShellCenter({
       <ChunkErrorBoundary navigation={stageNavigation}>
         <Suspense fallback={<ChunkLoading navigation={stageNavigation} />}>
           <CenterInspectionStage
+            historyButtons={historyButtons}
             review={route}
             taskId={id}
             sessionId={sessionId}
@@ -323,14 +339,11 @@ export function ShellCenter({
           <ChunkErrorBoundary
             key={projectKey}
             errorTitle={PROJECT_LOAD_ERROR}
-            navigation={layout.centerStageActive ? stageNavigation : undefined}
+            navigation={stageNavigation}
           >
-            <Suspense
-              fallback={
-                <ChunkLoading navigation={layout.centerStageActive ? stageNavigation : undefined} />
-              }
-            >
+            <Suspense fallback={<ChunkLoading navigation={stageNavigation} />}>
               <ProjectWorkspace
+                historyButtons={baseHistory}
                 workspace={projectWorkspace}
                 observation={changes.observation}
                 review={route}
@@ -345,12 +358,9 @@ export function ShellCenter({
               />
             </Suspense>
           </ChunkErrorBoundary>
-        ) : !id ? (
-          <div className="sf-center-pad">
-            <Empty description={chooseChatPrompt} />
-          </div>
-        ) : selectedTask && (snapshot || task.isLoading) ? (
+        ) : selectedTask && id && (snapshot || task.isLoading) ? (
           <Timeline
+            historyButtons={baseHistory}
             task={selectedTask}
             visible={layout.timelineVisible && !conversation.viewingSession}
             homePath={homePath}
@@ -380,9 +390,18 @@ export function ShellCenter({
             setVisibleEnd={timeline.setVisibleEnd}
             registerFollowing={timeline.registerFollowing}
           />
-        ) : task.isLoading ? (
-          <Spin />
-        ) : null}
+        ) : (
+          <>
+            {baseHistory && stageNavigation}
+            {!id ? (
+              <div className="sf-center-pad">
+                <Empty description={chooseChatPrompt} />
+              </div>
+            ) : (
+              task.isLoading && <Spin />
+            )}
+          </>
+        )}
       </section>
       {!!sessionId && (
         <section
@@ -393,6 +412,7 @@ export function ShellCenter({
           inert={layout.centerStageActive}
         >
           <BranchHeader
+            historyButtons={!layout.centerStageActive && historyButtons}
             key={sessionId}
             sessionId={sessionId}
             task={id ?? ''}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import { useLocation } from 'react-router';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
@@ -87,6 +87,7 @@ function readOrigin(
 
 /** Hosts one inspection inline while its parent workspace remains mounted. */
 export function CenterInspectionStage({
+  historyButtons,
   review,
   taskId,
   sessionId,
@@ -103,6 +104,8 @@ export function CenterInspectionStage({
   canToggleFocus,
   onToggleFocus,
 }: {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Query-backed inspection location and navigation. */
   review: Review;
   /** Managed task containing the source row. */
@@ -180,7 +183,8 @@ export function CenterInspectionStage({
     inspection.kind === 'diff' || inspection.kind === 'hosted' ? inspection.kind : 'file';
   const navigation = (
     <ViewHeader
-      className={kind === 'file' ? 'sf-viewer-header' : undefined}
+      historyButtons={historyButtons}
+      className={kind === 'diff' ? 'sf-diff-head' : 'sf-viewer-header'}
       heading={<strong>{titles[kind]}</strong>}
       onClose={review.closeToRoot}
     />
@@ -224,6 +228,7 @@ export function CenterInspectionStage({
         );
       return (
         <HostedReviewView
+          historyButtons={historyButtons}
           key={`${workspaceTargetKey(target)}:${history.visitId}`}
           {...hosted}
           context={context}
@@ -241,6 +246,7 @@ export function CenterInspectionStage({
       };
       return (
         <DiffView
+          historyButtons={historyButtons}
           {...diff}
           {...focus}
           onClose={review.closeToRoot}
@@ -259,6 +265,7 @@ export function CenterInspectionStage({
       );
     }
     const common = {
+      historyButtons,
       ...focus,
       onClose: review.closeToRoot,
       presentation: 'embedded' as const,

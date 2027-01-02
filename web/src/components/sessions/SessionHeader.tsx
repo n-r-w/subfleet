@@ -36,12 +36,15 @@ interface SessionInfoProps {
 
 // Keeps navigation mounted even when the session information cannot be displayed.
 export function SessionHeader({
+  historyButtons,
   session,
   actions,
   findControl,
   onClose,
   ...info
 }: Omit<SessionInfoProps, 'session'> & {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Currently resolved session, absent during initial loading. */
   session?: WebSessionDetail;
   /** Stop control supplied by the session's stop owner. */
@@ -54,6 +57,7 @@ export function SessionHeader({
   const reference = session?.memory_ref;
   return (
     <ViewHeader
+      historyButtons={historyButtons}
       className="sf-detail-head"
       icon={
         session && (

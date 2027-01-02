@@ -4,7 +4,7 @@ import './TerminalPane.css';
 import { CompressOutlined, ExpandOutlined, PlusOutlined } from '@ant-design/icons';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from 'antd';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   closeWebTerminal,
   createWebTerminal,
@@ -21,11 +21,13 @@ import type { ThemeMode } from '../../state/theme';
 import { abbreviateHomePath } from '../../utils/format';
 import { CheckoutDiagnostic, checkoutMessage } from '../ui/CheckoutDiagnostic';
 import { ChunkLoading } from '../ui/ChunkErrorBoundary';
-import { focusWidthLabels, IconButton } from '../ui/ViewHeader';
+import { focusWidthLabels, HeaderNavigation, IconButton } from '../ui/ViewHeader';
 import { defaultGrid, type TerminalGrid, TerminalViewport } from './TerminalViewport';
 
 /** Workbench context for the selected terminal scope. */
 interface TerminalPaneProps {
+  /** History while the terminal occupies the workspace. */
+  historyButtons?: ReactNode;
   /** Target for resolving the canonical working directory. */
   target: WorkspaceTarget;
   /** Home directory used for display only. */
@@ -93,6 +95,7 @@ export default function TerminalPane(props: TerminalPaneProps) {
 
 /** Lists and mutates daemon sessions, treating targets with the same cwd as one scope. */
 function ScopedTerminalPane({
+  historyButtons,
   target,
   themeMode,
   homePath,
@@ -246,6 +249,7 @@ function ScopedTerminalPane({
               onClick={onToggleFocus}
             />
           )}
+          {historyButtons && <HeaderNavigation historyButtons={historyButtons} />}
         </div>
       )}
       {scope && (

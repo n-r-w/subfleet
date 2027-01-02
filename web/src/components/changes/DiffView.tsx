@@ -78,7 +78,7 @@ import {
 import {
   ActionOverflowMenu,
   focusWidthLabels,
-  HISTORY_BUTTONS_WIDTH,
+  HEADER_NAVIGATION_WIDTH,
   IconButton,
   menuItemWithReason,
   ViewHeader,
@@ -118,7 +118,6 @@ const findDiffLabel = 'Find in diff';
 const splitMinWidth = 760;
 /** Fixed layout metrics used to budget inline diff controls and hide narrow directory prefixes. */
 const diffHeaderBaseWidth = 24;
-const diffHeaderHistoryWidth = HISTORY_BUTTONS_WIDTH + 6;
 const diffHeaderIconWidth = 22;
 const diffHeaderTitleMinWidth = 110;
 const diffHeaderPathCopyWidth = 42;
@@ -199,7 +198,7 @@ interface DiffViewProps extends DiffHostNavigation {
   /** Indicates that the inspection is already at full width. */ focusExpanded?: boolean;
   /** Whether the host supports changing the inspection width. */ canToggleFocus?: boolean;
   /** Changes the inspection width. */ onToggleFocus?: () => void;
-  /** History controls when this comparison owns the tab. */ historyButtons?: ReactNode;
+  /** History controls supplied by the active host. */ historyButtons?: ReactNode;
   /** Optional standalone control to show or hide its Changes sidebar. */ changesToggle?: ReactNode;
 }
 
@@ -305,7 +304,7 @@ export function DiffView(props: DiffViewProps) {
       <ViewHeader
         className="sf-diff-head"
         heading={<strong>{diffTitle}</strong>}
-        leading={props.historyButtons}
+        historyButtons={props.historyButtons}
         onClose={props.onClose}
         lifecycle={props.changesToggle || undefined}
       />
@@ -1188,7 +1187,7 @@ function SelectedDiff({
     : 0;
   const reservedHeaderWidth =
     diffHeaderBaseWidth +
-    (historyButtons ? diffHeaderHistoryWidth : 0) +
+    (historyButtons ? HEADER_NAVIGATION_WIDTH : onClose ? diffHeaderCloseWidth : 0) +
     diffHeaderIconWidth +
     (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     diffHeaderTitleMinWidth +
@@ -1199,7 +1198,6 @@ function SelectedDiff({
     (showLayoutToggle ? diffHeaderLayoutToggleWidth : 0) +
     (hasDisplayControls ? diffHeaderDisplayDividerWidth + diffHeaderChangeNavWidth : 0) +
     (live && index >= 0 ? diffHeaderSteppersCountedWidth : diffHeaderSteppersBareWidth) +
-    (onClose ? diffHeaderCloseWidth : 0) +
     (changesToggle ? diffHeaderChangesToggleWidth : 0);
   let overflowKeys = selectOverflowActions(paneWidth, reservedHeaderWidth, priorityActions);
   const effectiveCompactSave = compactSave || (dirty && overflowKeys.size > 0);
@@ -1332,7 +1330,7 @@ function SelectedDiff({
     >
       <ViewHeader
         className="sf-diff-head"
-        leading={historyButtons}
+        historyButtons={historyButtons}
         onClose={onClose}
         lifecycle={changesToggle || undefined}
         heading={

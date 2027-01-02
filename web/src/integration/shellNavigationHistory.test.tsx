@@ -46,37 +46,40 @@ it('shares chat history with the browser and drops Forward on a new branch', asy
   fleet();
   const { router } = browse(`/tasks/${alpha.id}`, { browser: true });
   const neighbor = await screen.findByRole('button', { name: /^(?!Actions for).*Neighbor/ });
-  const bar = within(screen.getByRole('navigation', { name: 'Navigation history' }));
-  const back = bar.getByRole('button', { name: 'Back' });
-  const forward = bar.getByRole('button', { name: 'Forward' });
-  expect(back).toBeDisabled();
-  expect(forward).toBeDisabled();
+  // Chat switches replace the active header, so locate each control in the current view.
+  const button = (name: string) =>
+    within(
+      within(screen.getByRole('main')).getByRole('navigation', { name: 'Navigation history' }),
+    ).getByRole('button', { name });
+  expect(button('Back')).toBeDisabled();
+  expect(button('Forward')).toBeDisabled();
 
   // Act and assert: go back with the toolbar and forward with the browser.
   fireEvent.click(neighbor);
-  await waitFor(() => expect(back).toBeEnabled());
+  await waitFor(() => expect(button('Back')).toBeEnabled());
   const second = router.state.location.key;
-  fireEvent.click(back);
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${alpha.id}`));
-  expect(back).toBeDisabled();
-  expect(forward).toBeEnabled();
+  fireEvent.click(button('Back'));
+  await waitFor(() => expect(button('Back')).toBeDisabled());
+  expect(router.state.location.pathname).toBe(`/tasks/${alpha.id}`);
+  expect(button('Forward')).toBeEnabled();
   window.history.forward();
-  await waitFor(() => expect(router.state.location.key).toBe(second));
-  expect(forward).toBeDisabled();
+  await waitFor(() => expect(button('Forward')).toBeDisabled());
+  expect(router.state.location.key).toBe(second);
 
   // Act and assert: a preference replacement keeps Forward; selecting a chat branches.
   window.history.back();
-  await waitFor(() => expect(forward).toBeEnabled());
+  await waitFor(() => expect(button('Forward')).toBeEnabled());
   fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
   await waitFor(() => expect(router.state.location.search).toBe('?panel=files'));
-  fireEvent.click(forward);
-  await waitFor(() => expect(router.state.location.key).toBe(second));
-  fireEvent.click(back);
-  await waitFor(() => expect(forward).toBeEnabled());
+  fireEvent.click(button('Forward'));
+  await waitFor(() => expect(button('Forward')).toBeDisabled());
+  expect(router.state.location.key).toBe(second);
+  fireEvent.click(button('Back'));
+  await waitFor(() => expect(button('Forward')).toBeEnabled());
   fireEvent.click(neighbor);
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${beta.id}`));
+  await waitFor(() => expect(button('Forward')).toBeDisabled());
+  expect(router.state.location.pathname).toBe(`/tasks/${beta.id}`);
   expect(router.state.location.key).not.toBe(second);
-  expect(forward).toBeDisabled();
 });
 
 // Implicit Detail waits for the roster and pins the first successful result.
@@ -192,8 +195,12 @@ it('walks an inspection and closes to the task from either depth', async () => {
   fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
   // Act
   const header = async () => within(await screen.findByLabelText('Inspection'));
-  await header();
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  const inspection = await header();
+  const back = inspection.getByRole('button', { name: 'Back' });
+  const forward = inspection.getByRole('button', { name: 'Forward' });
+  expect(back).toAppearBefore(forward);
+  expect(forward).toAppearBefore(inspection.getByRole('button', { name: 'Close' }));
+  fireEvent.click(back);
   // Assert
   await waitFor(() => expect(router.state.location.search).toBe('?panel=files'));
   expect(router.state.location.pathname).toBe(session);
@@ -214,7 +221,7 @@ it.each(['?grant=a', '?browse=host&path=x', '?review=1', '?root=/repo&diff=a'])(
     const { router } = browse(taskPath + search);
     const stage = within(await screen.findByLabelText('Inspection'));
     // Act
-    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    expect(stage.getByRole('button', { name: 'Back' })).toBeEnabled();
     fireEvent.click(stage.getByRole('button', { name: 'Close' }));
     // Assert
     await waitFor(() => expect(router.state.location.search).toBe(''));

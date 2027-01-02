@@ -22,7 +22,12 @@ import {
   useElementWidth,
   WIDE_EDITOR_WIDTH,
 } from '../ui/useElementWidth';
-import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
+import {
+  ActionOverflowMenu,
+  HEADER_NAVIGATION_WIDTH,
+  IconButton,
+  ViewHeader,
+} from '../ui/ViewHeader';
 import { ProjectCheckoutSwitcher } from './ProjectCheckoutSwitcher';
 import ProjectSettings from './ProjectSettings';
 import { checkoutBranchLabel, newChatIn } from './worktreeLabels';
@@ -48,6 +53,8 @@ const labels = {
 
 /** UI context provided by the shell, whose Inspector uses the same checkout. */
 interface ProjectWorkspaceProps {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Current branch from a fresh unpinned comparison. */
   observation?: { /** Omitted for detached HEAD. */ branch?: string };
   /** Live project and checkout data. */
@@ -73,6 +80,7 @@ interface ProjectWorkspaceProps {
 
 /** Hosts the project overview or an inline preview without covering the Inspector. */
 export default function ProjectWorkspace({
+  historyButtons,
   workspace,
   review,
   preview,
@@ -122,8 +130,9 @@ export default function ProjectWorkspace({
       ? WIDE_EDITOR_WIDTH
       : COMPACT_EDITOR_WIDTH;
   // Compact the checkout switcher (Tier 2) before overflowing secondary actions (Tier 3).
+  const baseWidth = PROJECT_HEADER_BASE_RESERVED + (historyButtons ? HEADER_NAVIGATION_WIDTH : 0);
   const fullExpandedWidth =
-    PROJECT_HEADER_BASE_RESERVED +
+    baseWidth +
     (hasSwitcher ? PROJECT_SWITCHER_WIDE_WIDTH : 0) +
     (editorMenu.item ? editorWidth + HEADER_ACTION_GAP : 0) +
     ICON_ACTION_WIDTH;
@@ -132,7 +141,7 @@ export default function ProjectWorkspace({
   if (editorMenu.item) priorityActions.push({ key: 'editor', width: editorWidth });
 
   const reservedHeaderWidth =
-    PROJECT_HEADER_BASE_RESERVED +
+    baseWidth +
     (hasSwitcher
       ? compactSwitcher
         ? PROJECT_SWITCHER_COMPACT_WIDTH
@@ -166,6 +175,7 @@ export default function ProjectWorkspace({
     <section className="sf-project-workspace" aria-label={project?.name}>
       {project ? (
         <ViewHeader
+          historyButtons={historyButtons}
           headerRef={headerRef}
           className="sf-project-workspace-header sf-editor-header"
           inert={headerCovered}
@@ -217,7 +227,11 @@ export default function ProjectWorkspace({
             </div>
           }
         />
-      ) : null}
+      ) : (
+        historyButtons && (
+          <ViewHeader className="sf-project-workspace-header" historyButtons={historyButtons} />
+        )
+      )}
       {preview}
       {project ? (
         <div className="sf-project-overview" hidden={activePreview} inert={activePreview}>

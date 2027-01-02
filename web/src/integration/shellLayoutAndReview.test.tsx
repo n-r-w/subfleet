@@ -616,9 +616,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act and assert: the narrower overlay has a named toggle but no docked separator.
     resize(960);
     expect(screen.queryByRole('separator', { name: 'Resize Inspector panel' })).toBeNull();
-    const bar = within(screen.getByRole('banner'));
-    expect(bar.getByRole('button', { name: 'Chats' })).toBeVisible();
-    fireEvent.click(bar.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
+    expect(screen.getByRole('button', { name: 'Chats' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Activity, Changes, Files, and Terminal' }));
     resize(920);
     const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
     expect(width('Chats') + width('Inspector')).toBeLessThanOrEqual(560);

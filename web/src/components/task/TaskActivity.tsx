@@ -20,7 +20,7 @@ import type { MemoryLanding } from '../stream/useMemoryLanding';
 import { History, type HistoryPositions } from '../transcript/History';
 import { AcceptanceTime, exceptionLabel, OutgoingRecovery } from '../transcript/OutgoingException';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
-import { IconButton } from '../ui/ViewHeader';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
 
@@ -164,6 +164,7 @@ function chatProgress(snapshot: TaskState): string | undefined {
 
 // Shows the task history independently of whether the current selection may be edited.
 export function Timeline({
+  historyButtons,
   visible,
   homePath,
   snapshot: rawSnapshot,
@@ -223,6 +224,8 @@ export function Timeline({
     find?: ReactNode;
     /** Non-blocking search jump feedback. */
     notice?: string;
+    /** History when this view owns the central header. */
+    historyButtons?: ReactNode;
     /** Context header trigger. */
     findControl?: ReactNode;
   }) {
@@ -297,6 +300,7 @@ export function Timeline({
   if (!snapshot)
     return (
       <OutgoingRecovery value={{}}>
+        {historyButtons && <ViewHeader className="sf-task-head" historyButtons={historyButtons} />}
         <div className="sf-center-pad">
           <Spin />
         </div>
@@ -337,6 +341,7 @@ export function Timeline({
   return (
     <OutgoingRecovery value={recoveryActions}>
       <TaskHeader
+        historyButtons={historyButtons}
         checkout={checkout}
         homePath={homePath}
         snapshot={snapshot}

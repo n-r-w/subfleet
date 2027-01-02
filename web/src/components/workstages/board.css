@@ -13,6 +13,11 @@
   --sf-board-column-count: 5;
 }
 
+/* Let search shrink before the board title disappears beside the pinned history group. */
+.sf-board .sf-board-header > h1 {
+  min-width: 124px;
+}
+
 .sf-board-search {
   flex: 0 1 232px;
   min-width: 100px;
@@ -463,7 +468,14 @@
   }
 
   .sf-board .sf-board-header > h1 {
-    flex-basis: calc(100% - 32px);
+    flex-basis: calc(100% - 132px);
+  }
+
+  .sf-board-header > .sf-header-navigation {
+    order: -1;
+  }
+  .sf-board-header > :is(svg, h1) {
+    order: -2;
   }
 
   .sf-board-search {

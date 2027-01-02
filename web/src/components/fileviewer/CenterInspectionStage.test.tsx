@@ -48,8 +48,11 @@ function Harness() {
       >
         Open file
       </button>
-      <HistoryButtons {...review.historyActions} />
-      <CenterInspectionStage review={review} sessionId="s1" />
+      <CenterInspectionStage
+        historyButtons={<HistoryButtons {...review.historyActions} />}
+        review={review}
+        sessionId="s1"
+      />
     </>
   );
 }
@@ -113,8 +116,12 @@ function ColdStage({ session }: { session: boolean }) {
       <button type="button" onClick={() => review.tab('files')}>
         Files
       </button>
-      <HistoryButtons {...review.historyActions} />
-      <CenterInspectionStage review={review} taskId="t1" sessionId={session ? 's1' : undefined} />
+      <CenterInspectionStage
+        historyButtons={<HistoryButtons {...review.historyActions} />}
+        review={review}
+        taskId="t1"
+        sessionId={session ? 's1' : undefined}
+      />
     </>
   );
 }
@@ -492,8 +499,8 @@ function Host({ mode }: { mode: 'project' | 'task' }) {
       <button type="button" onClick={() => review.openBrowserFile('project', 'parent.md')}>
         Open parent file
       </button>
-      <HistoryButtons {...review.historyActions} />
       <CenterInspectionStage
+        historyButtons={<HistoryButtons {...review.historyActions} />}
         review={review}
         filesTarget={
           mode === 'project'

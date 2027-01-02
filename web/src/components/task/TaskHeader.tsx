@@ -40,7 +40,12 @@ import {
   useElementWidth,
   WIDE_EDITOR_WIDTH,
 } from '../ui/useElementWidth';
-import { ActionOverflowMenu, IconButton, ViewHeader } from '../ui/ViewHeader';
+import {
+  ActionOverflowMenu,
+  HEADER_NAVIGATION_WIDTH,
+  IconButton,
+  ViewHeader,
+} from '../ui/ViewHeader';
 import { WorkflowLabel } from '../ui/WorkflowBadge';
 import { WorkStageBadge } from '../workstages/WorkStageBadge';
 
@@ -138,6 +143,7 @@ function title({ task, sessions }: TaskState) {
 
 // Displays task identity and actions available for an inspected snapshot.
 export function TaskHeader({
+  historyButtons,
   homePath,
   snapshot,
   work,
@@ -159,6 +165,8 @@ export function TaskHeader({
   recovery: RefObject<HTMLButtonElement | null>;
   /** Checkout availability and Git facts shared with the timeline. */
   checkout: TaskState['task']['worktree'];
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Optional full-history find trigger in the context group. */
   findControl?: ReactNode;
 }) {
@@ -250,6 +258,7 @@ export function TaskHeader({
   if (confirmed) priorityActions.push({ key: 'delete', width: ICON_ACTION_WIDTH });
   const reservedHeaderWidth =
     TASK_HEADER_BASE_WIDTH +
+    (historyButtons ? HEADER_NAVIGATION_WIDTH : 0) +
     TASK_HEADER_ICON_WIDTH +
     TASK_HEADER_TITLE_MIN_WIDTH +
     (canRecover ? TASK_HEADER_RECOVER_WIDTH : 0) +
@@ -416,8 +425,9 @@ export function TaskHeader({
   return (
     <>
       <ViewHeader
+        historyButtons={historyButtons}
         headerRef={headerRef}
-        className={`sf-task-head sf-editor-header${canRecover ? ' sf-task-head-recovery' : ''}`}
+        className="sf-task-head sf-editor-header"
         icon={
           chat ? (
             <EntityIcon

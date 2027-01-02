@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 
 import type { ThemeMode } from '../../state/theme';
 import { Inspector } from '../task/TaskActivity';
@@ -42,6 +42,7 @@ const inspectorTabs = {
 };
 /** Render the activity and checkout-scoped inspector tabs. */
 export function ShellInspector({
+  historyButtons,
   conversation,
   layout,
   workspace,
@@ -49,6 +50,8 @@ export function ShellInspector({
   navigation,
   themeMode,
 }: {
+  /** History while the expanded terminal covers the center. */
+  historyButtons?: ReactNode;
   conversation: ReturnType<typeof useShellConversation>;
   layout: ReturnType<typeof useShellLayout>;
   workspace: ReturnType<typeof useShellWorkspace>;
@@ -154,6 +157,7 @@ export function ShellInspector({
           <ChunkErrorBoundary key="terminal" errorTitle={TERMINAL_LOAD_ERROR}>
             <Suspense fallback={<ChunkLoading />}>
               <TerminalPane
+                historyButtons={historyButtons}
                 target={loadedTarget}
                 homePath={homePath}
                 themeMode={themeMode}

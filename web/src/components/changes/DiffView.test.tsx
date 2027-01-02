@@ -201,34 +201,47 @@ function openDiff({
 }
 
 // Save yields its text before secondary tools move to overflow.
-it.each([700, 900])('budgets compact Save at %i pixels', async (width) => {
-  // Arrange
-  stubElementWidth('sf-diff', width);
-  StubEventSource.instances = [];
-  vi.stubGlobal('EventSource', StubEventSource);
-  daemon(repo);
-  browse(route);
-  await connect();
-  fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
-  const diff = await screen.findByLabelText('Diff');
-  const view = await waitFor(() => {
-    const node = diff.querySelector<HTMLElement>('[contenteditable=true]');
-    const editor = node && EditorView.findFromDOM(node);
-    if (!editor?.state.doc.length) throw Error('Missing editor');
-    return editor;
-  });
-  // Act
-  act(() => view.dispatch({ changes: { from: 0, insert: 'draft' } }));
-  // Assert
-  const header = within(diff);
-  expect(await header.findByRole('button', { name: 'Save' })).not.toHaveTextContent('Save');
-  expect(header.getByRole('button', { name: 'Word wrap' })).toBeVisible();
-  if (width === 900) {
-    expect(header.getByRole('button', { name: 'Open in Files' })).toBeVisible();
-    expect(header.getByRole('button', { name: 'Refresh diff' })).toBeVisible();
-    expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
-  } else expect(header.getByRole('button', { name: 'More actions' })).toBeVisible();
-});
+it.each([700, 900, 970])(
+  'budgets compact Save beside pinned history at %i pixels',
+  async (width) => {
+    // Arrange
+    stubElementWidth('sf-diff', width);
+    StubEventSource.instances = [];
+    vi.stubGlobal('EventSource', StubEventSource);
+    daemon(repo);
+    browse(route);
+    await connect();
+    fireEvent.click(await inspector().findByRole('button', { name: /guide\.md/ }));
+    const diff = await screen.findByLabelText('Diff');
+    const view = await waitFor(() => {
+      const node = diff.querySelector<HTMLElement>('[contenteditable=true]');
+      const editor = node && EditorView.findFromDOM(node);
+      if (!editor?.state.doc.length) throw Error('Missing editor');
+      return editor;
+    });
+    // Act
+    act(() => view.dispatch({ changes: { from: 0, insert: 'draft' } }));
+    // Assert
+    const header = within(diff);
+    expect(await header.findByRole('button', { name: 'Save' })).not.toHaveTextContent('Save');
+    expect(header.getByRole('navigation', { name: 'Navigation history' })).toBeVisible();
+    if (width >= 900) {
+      expect(header.getByRole('button', { name: 'Word wrap' })).toBeVisible();
+      expect(header.getByRole('button', { name: 'Refresh diff' })).toBeVisible();
+    }
+    if (width === 970) {
+      expect(header.getByRole('button', { name: 'Open in Files' })).toBeVisible();
+      expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
+    } else {
+      // Act and assert: displaced tools remain reachable next to the arrows.
+      fireEvent.click(header.getByRole('button', { name: 'More actions' }));
+      await waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: /Open in Files/ })).toBeVisible(),
+      );
+      if (width === 700) expect(screen.getByRole('menuitem', { name: /word wrap/i })).toBeVisible();
+    }
+  },
+);
 
 afterEach(() => {
   vi.restoreAllMocks();

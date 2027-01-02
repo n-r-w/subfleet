@@ -1,6 +1,6 @@
 import { CopyOutlined, ExportOutlined, StopOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, Select, Spin } from 'antd';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { type GitSchemas, git } from '../../api/git';
 import { copyText } from '../../utils/clipboard';
 import { pickerAlign, useSearchListHeight } from '../ui/popupAlign';
@@ -26,12 +26,15 @@ type HostedReview = GitSchemas['WebGitHostedReview'];
 
 /** Hosted review form for committed source-to-target changes. */
 export default function HostedReviewView({
+  historyButtons,
   context,
   drafts,
   updateDraft,
   onClose,
   onPairChange,
 }: {
+  /** History when this view owns the central header. */
+  historyButtons?: ReactNode;
   /** Returns directly to the owning workspace. */ onClose: () => void;
   /** Persists the requested branch locator on the current visit. */ onPairChange: (
     pair: ReviewContext['pair'],
@@ -182,6 +185,7 @@ export default function HostedReviewView({
   return (
     <section className="sf-hosted-review" aria-label="Hosted review">
       <ViewHeader
+        historyButtons={historyButtons}
         className="sf-viewer-header"
         heading={
           <>

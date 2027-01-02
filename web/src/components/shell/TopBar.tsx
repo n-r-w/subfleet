@@ -10,7 +10,6 @@ import { App as AntApp, type MenuProps } from 'antd';
 import { lazy, memo, type RefObject, Suspense, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { FleetActivity, ReloadResult } from '../../api/types';
-import type { HistoryActions } from '../../state/NavigationHistoryContext';
 import type { ThemeMode } from '../../state/theme';
 import type { NotificationPreferences } from '../../state/useNotifications';
 import type { usePanels } from '../../state/usePanels';
@@ -23,7 +22,7 @@ import type { SettingsTab } from '../settings/SettingsModal';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { SearchIcon } from '../ui/SearchIcons';
 import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
-import { ActionOverflowMenu, HistoryButtons, IconButton } from '../ui/ViewHeader';
+import { ActionOverflowMenu, IconButton } from '../ui/ViewHeader';
 import { BoardIcon, CLOSE_WORKSPACE_BOARD, WORKSPACE_BOARD } from './BoardHeader';
 import { TopBarStatus } from './TopBarStatus';
 
@@ -38,7 +37,7 @@ const searchLabel = 'Search';
 const searchTitle = 'Search history (Ctrl+K)';
 const settingsLoadError = 'Settings could not be loaded.';
 const quotaLoadError = 'Subscription quota could not be loaded.';
-/** Reclaim decorative space before the pinned history and status slots could overlap. */
+/** Reclaim decorative space before the pinned utilities and status slots could overlap. */
 const TOPBAR_BRAND_MIN_WIDTH = 368;
 const TOPBAR_WORDMARK_MIN_WIDTH = 601;
 /** Width threshold below which TopBar collapses daemon utilities into the overflow menu. */
@@ -210,8 +209,6 @@ export interface TopBarProps {
   selectedTaskId?: string;
   /** Navigates to an active task chosen from the global activity popover. */
   onSelectActivityTask?: (taskId: string, projectKey: string) => void;
-  /** Chronological navigation shared by all Workbench screens. */
-  historyActions: HistoryActions;
   /** Workspace side panes, absent on routes without docked navigation. */
   navigation: {
     /** Chat list visibility and toggle state. */
@@ -263,7 +260,6 @@ export const TopBar = memo(function TopBar({
   projectGroups,
   selectedTaskId,
   onSelectActivityTask,
-  historyActions,
   navigation,
   boardOpen,
   boardButtonRef,
@@ -388,7 +384,6 @@ export const TopBar = memo(function TopBar({
               {!narrow && <span aria-hidden="true">Subfleet</span>}
             </span>
           )}
-          <HistoryButtons {...historyActions} />
           <TopBarStatus
             connectionState={connectionState}
             activity={activity}

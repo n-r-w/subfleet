@@ -162,7 +162,12 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
   await jump();
   const close = await screen.findByRole('button', { name: 'Close' });
   // Assert
-  for (const name of ['Back', 'Hide Changes', 'Next file', 'Previous file']) {
+  const back = screen.getByRole('button', { name: 'Back' });
+  const forward = screen.getByRole('button', { name: 'Forward' });
+  expect(screen.getByRole('button', { name: 'Hide Changes' })).toAppearBefore(back);
+  expect(back).toAppearBefore(forward);
+  expect(forward).toAppearBefore(close);
+  for (const name of ['Hide Changes', 'Next file', 'Previous file']) {
     expect(screen.getByRole('button', { name })).toBeVisible();
   }
   expect(working.dom.isConnected).toBe(true);

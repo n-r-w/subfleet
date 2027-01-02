@@ -18,7 +18,7 @@ import {
   useState,
 } from 'react';
 import type { HistoryActions } from '../../state/NavigationHistoryContext';
-import { ICON_ACTION_WIDTH } from './useElementWidth';
+import { HEADER_ACTION_GAP, ICON_ACTION_WIDTH } from './useElementWidth';
 import './ViewHeader.css';
 
 // Default accessible names for shared header navigation and overflow triggers.
@@ -57,8 +57,8 @@ export function IconButton({
   );
 }
 
-/** Two fixed icon slots with a 2px internal gap, excluding the host header gap. */
-export const HISTORY_BUTTONS_WIDTH = ICON_ACTION_WIDTH * 2 + 2;
+/** Two arrows with a 2px gap, a reserved Close slot and the dividers between groups. */
+export const HEADER_NAVIGATION_WIDTH = ICON_ACTION_WIDTH * 3 + 2 + 2 * (2 * HEADER_ACTION_GAP + 1);
 
 /** Adjacent browser visits stay in the same slots at both ends of the trail. */
 export function HistoryButtons({ back, forward }: HistoryActions) {
@@ -226,6 +226,28 @@ export function ActionOverflowMenu({
   return wrapTrigger ? wrapTrigger(trigger) : trigger;
 }
 
+/** Keep chronological navigation and the distinct dismissal action together when tools wrap. */
+export function HeaderNavigation({
+  historyButtons,
+  onClose,
+  label = closeLabel,
+}: {
+  /** Browser history for the active view. */
+  historyButtons?: ReactNode;
+  /** Return directly to the owning surface. */
+  onClose?: () => void;
+  /** Accessible name of a surface-specific dismissal. */
+  label?: string;
+}) {
+  return (
+    <div className="sf-header-navigation">
+      {historyButtons}
+      {historyButtons && onClose && <span className="sf-view-header-divider" aria-hidden="true" />}
+      {onClose && <IconButton label={label} icon={<CloseOutlined />} onClick={onClose} />}
+    </div>
+  );
+}
+
 // Presentation slots for one title row and optional supporting information.
 interface ViewHeaderProps {
   /** Title node, including an inline rename form when needed. */
@@ -236,8 +258,10 @@ interface ViewHeaderProps {
   headerRef?: Ref<HTMLElement>;
   /** Leading entity icon. */
   icon?: ReactNode;
-  /** Navigation owned by the host, before the entity icon. */
+  /** Local return control, for example inside a workflow picker. */
   leading?: ReactNode;
+  /** Chronological controls pinned at the trailing edge. */
+  historyButtons?: ReactNode;
   /** Dismiss the whole view independently of Back. */
   onClose?: () => void;
   /** Contextual actions to the left of the divider. */
@@ -257,20 +281,13 @@ export function ViewHeader({
   headerRef,
   icon,
   leading,
+  historyButtons,
   onClose,
   tools,
   lifecycle,
   metadata,
   inert,
 }: ViewHeaderProps) {
-  const end = onClose ? (
-    <>
-      {lifecycle}
-      <IconButton label={closeLabel} icon={<CloseOutlined />} onClick={onClose} />
-    </>
-  ) : (
-    lifecycle
-  );
   return (
     <header
       ref={headerRef}
@@ -281,12 +298,15 @@ export function ViewHeader({
         {leading}
         {icon}
         <div className="sf-view-header-title">{heading}</div>
-        {(tools || end) && (
+        {(tools || lifecycle) && (
           <div className="sf-view-header-actions">
             {tools && <div className="sf-view-header-group">{tools}</div>}
-            {tools && end && <span className="sf-view-header-divider" aria-hidden="true" />}
-            {end && <div className="sf-view-header-group">{end}</div>}
+            {tools && lifecycle && <span className="sf-view-header-divider" aria-hidden="true" />}
+            {lifecycle && <div className="sf-view-header-group">{lifecycle}</div>}
           </div>
+        )}
+        {(historyButtons || onClose) && (
+          <HeaderNavigation historyButtons={historyButtons} onClose={onClose} />
         )}
       </div>
       {metadata}

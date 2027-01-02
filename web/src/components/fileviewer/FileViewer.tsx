@@ -89,7 +89,7 @@ type ViewerProps = ViewerSource & {
   onLoadedPath?: (path?: string) => void;
   /** Dismisses a nested inspection stack. */
   onClose?: () => void;
-  /** History controls when this viewer owns the tab. */
+  /** History controls supplied by the active host. */
   historyButtons?: ReactNode;
   /** Whether the center stage occupies the full workspace. */
   focusExpanded?: boolean;

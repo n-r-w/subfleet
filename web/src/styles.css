@@ -412,15 +412,6 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 600px) {
-  .sf-task-head-recovery .sf-view-header-row,
-  .sf-task-head-recovery .sf-view-header-actions {
-    flex-wrap: wrap;
-  }
-  .sf-task-head-recovery .sf-view-header-actions {
-    flex: 0 0 100%;
-  }
-}
 .sf-task-meta {
   color: var(--sf-text-muted);
   font-size: 11.5px;
@@ -1251,9 +1242,10 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-review > .sf-detail-head {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  padding: 8px 12px;
+  padding: 6px 12px 8px;
   max-height: clamp(30%, 220px, 50%);
 }
 

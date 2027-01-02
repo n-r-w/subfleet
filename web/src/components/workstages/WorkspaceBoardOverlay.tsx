@@ -1,6 +1,6 @@
 import { SearchOutlined, SlidersOutlined } from '@ant-design/icons';
 import { Alert, Button, Input, Modal, Spin } from 'antd';
-import { type DragEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { type DragEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import type { BoardCell, BoardLane, ProjectSort, TaskCard, WorkStage } from '../../api/types';
 import { useManualContinuation } from '../../state/readFeedback';
 import {
@@ -59,6 +59,8 @@ const NO_STAGES: readonly WorkStage[] = [];
 
 /** Props supplied by the workspace shell. */
 interface BoardProps {
+  /** History while the board covers the workspace. */
+  historyButtons?: ReactNode;
   /** Restores the underlying workspace. */
   onClose: () => void;
   /** Dismisses the board and any temporary drawer on card navigation. */
@@ -165,6 +167,7 @@ function StageManager({
 
 /** Renders the project-by-category board over the mounted workspace. */
 export default function WorkspaceBoardOverlay({
+  historyButtons,
   onClose,
   onSelect,
   unseen,
@@ -384,7 +387,7 @@ export default function WorkspaceBoardOverlay({
 
   return (
     <div ref={root} className="sf-board" data-unstaged={showUnstaged}>
-      <BoardHeader title={focusedProject?.name} onClose={onClose}>
+      <BoardHeader historyButtons={historyButtons} title={focusedProject?.name} onClose={onClose}>
         <Input
           size="small"
           allowClear

@@ -71,5 +71,7 @@ export function useStandaloneEscape(onEscape?: () => void, dismissOverlay?: () =
 /** Keep the standalone navigation usable while the route chunk loads or fails. */
 export function StandaloneHeader() {
   const { historyButtons, onClose } = useStandaloneNavigation();
-  return <ViewHeader className="sf-viewer-header" leading={historyButtons} onClose={onClose} />;
+  return (
+    <ViewHeader className="sf-viewer-header" historyButtons={historyButtons} onClose={onClose} />
+  );
 }

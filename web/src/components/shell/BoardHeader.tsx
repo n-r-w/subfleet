@@ -1,6 +1,5 @@
-import { CloseOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
-import { IconButton } from '../ui/ViewHeader';
+import { HeaderNavigation } from '../ui/ViewHeader';
 
 /** Shared board chrome, available before loading the board implementation. */
 export const WORKSPACE_BOARD = 'Workspace board';
@@ -28,9 +27,12 @@ export function BoardIcon() {
 /** Keeps dismissal in the same position during loading, failure, and normal use. */
 export function BoardHeader({
   title = WORKSPACE_BOARD,
+  historyButtons,
   children,
   onClose,
 }: {
+  /** History while the board covers the workspace. */
+  historyButtons?: ReactNode;
   /** Focused project name, when applicable. */
   title?: string;
   /** Context controls loaded with the board. */
@@ -45,8 +47,11 @@ export function BoardHeader({
         {title}
       </h1>
       {children}
-      <span className="sf-view-header-divider" aria-hidden="true" />
-      <IconButton icon={<CloseOutlined />} label={CLOSE_WORKSPACE_BOARD} onClick={onClose} />
+      <HeaderNavigation
+        historyButtons={historyButtons}
+        label={CLOSE_WORKSPACE_BOARD}
+        onClose={onClose}
+      />
     </header>
   );
 }

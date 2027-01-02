@@ -7,6 +7,7 @@ import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWork
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { ProjectDialogs } from '../projects/ProjectDialogs';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
+import { HistoryButtons } from '../ui/ViewHeader';
 import { BoardHeader, WORKSPACE_BOARD } from './BoardHeader';
 import { ShellCenter } from './ShellCenter';
 import { ShellInspector } from './ShellInspector';
@@ -62,6 +63,8 @@ function WorkbenchShell({
   const changes = useShellChanges(conversation, layout, workspace, live, themeMode);
   const navigation = useShellNavigation(conversation, layout, workspace, live);
   const { projectGroups, chatList } = conversation;
+  const historyButtons = <HistoryButtons {...workspace.route.historyActions} />;
+  const boardHeader = <BoardHeader historyButtons={historyButtons} onClose={layout.closeBoard} />;
   const shell = (
     <div className="sf-app-shell">
       <LifecycleModal lifecycle={live.lifecycle} homePath={conversation.homePath} />
@@ -89,7 +92,6 @@ function WorkbenchShell({
         onSearch={navigation.openGlobalSearch}
         settings={live.memory.settings}
         onReconnect={live.reconnectNow}
-        historyActions={workspace.route.historyActions}
         navigation={navigation.topBarNavigation}
         sending={live.work.sending}
         notifications={live.notifications}
@@ -115,6 +117,7 @@ function WorkbenchShell({
           navigation={navigation}
         />
         <ShellCenter
+          historyButtons={!layout.boardOpen && !layout.terminalExpanded && historyButtons}
           conversation={conversation}
           layout={layout}
           workspace={workspace}
@@ -123,6 +126,7 @@ function WorkbenchShell({
           navigation={navigation}
         />
         <ShellInspector
+          historyButtons={!layout.boardOpen && layout.terminalExpanded && historyButtons}
           conversation={conversation}
           layout={layout}
           workspace={workspace}
@@ -137,14 +141,10 @@ function WorkbenchShell({
             tabIndex={-1}
             ref={layout.focusBoardFrame}
           >
-            <ChunkErrorBoundary
-              navigation={<BoardHeader onClose={layout.closeBoard} />}
-              errorTitle={BOARD_LOAD_ERROR}
-            >
-              <Suspense
-                fallback={<ChunkLoading navigation={<BoardHeader onClose={layout.closeBoard} />} />}
-              >
+            <ChunkErrorBoundary navigation={boardHeader} errorTitle={BOARD_LOAD_ERROR}>
+              <Suspense fallback={<ChunkLoading navigation={boardHeader} />}>
                 <WorkspaceBoardOverlay
+                  historyButtons={historyButtons}
                   onClose={layout.closeBoard}
                   onSelect={layout.uncoverSelection}
                   unseen={live.unseen}

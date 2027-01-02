@@ -212,7 +212,7 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   // Act
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert
-  expect(await screen.findByRole('heading', { name: 'Draft Title' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Draft Title' })).toBeVisible());
   expect(body.scrollTop).toBe(42);
   // Act
   view.scrollDOM.scrollTop = 0;

@@ -2,10 +2,49 @@
   min-width: 0;
   flex: none;
 }
+/* Align the arrow targets across views, including their loading and error headers. */
+.sf-view-header:has(.sf-history-buttons) {
+  padding-block-start: 6px;
+  padding-inline-end: 12px;
+}
+.sf-header-navigation {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+:is(.sf-view-header-actions, .sf-icon-btn) + .sf-header-navigation::before {
+  content: "";
+  height: 16px;
+  border-inline-start: 1px solid var(--sf-border);
+}
+
+/* Keep navigation on the title row and move the tool strip as a unit. */
+@container (max-width: 480px) {
+  .sf-view-header-row:has(.sf-history-buttons) {
+    flex-wrap: wrap;
+    & > .sf-view-header-title {
+      flex-basis: 0;
+    }
+    & > .sf-view-header-actions {
+      order: 1;
+      flex-basis: 100%;
+      justify-content: flex-end;
+    }
+    & > .sf-header-navigation::before {
+      display: none;
+    }
+  }
+}
 .sf-history-buttons {
   display: inline-flex;
   flex: none;
   gap: 2px;
+}
+/* Keep the arrow targets stable when returning to a view without Close. */
+.sf-header-navigation > .sf-history-buttons:only-child {
+  margin-inline-end: 39px;
 }
 .sf-history-buttons .sf-icon-btn.ant-btn:disabled {
   opacity: 0.4;

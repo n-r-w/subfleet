@@ -20,6 +20,10 @@
   background: var(--sf-surface);
 }
 
+.sf-terminal-header:has(.sf-header-navigation) {
+  padding-inline-end: 12px;
+}
+
 .sf-terminal-tabs {
   display: flex;
   flex: 1;

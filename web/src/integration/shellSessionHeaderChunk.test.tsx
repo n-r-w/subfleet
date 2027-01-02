@@ -42,7 +42,9 @@ describe('SessionHeader chunk fallback', () => {
     expect(screen.getByRole('main')).toBeVisible();
 
     // Act by clicking Back to return to the parent chat.
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(
+      within(screen.getByLabelText('Session detail')).getByRole('button', { name: 'Back' }),
+    );
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
   });
 });
