@@ -1,6 +1,6 @@
 import { RightOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Input, Select, Spin, Switch } from 'antd';
+import { AutoComplete, Button, Input, Select, Spin, Switch } from 'antd';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { type ChatTitleSchemas, fetchChatTitleStatus } from '../../api/chatTitles';
 import { suggestionNamespace } from '../../api/promptSuggestions';
@@ -30,7 +30,7 @@ const FIELD_KEYS = {
   prompt: 'prompt',
   interval: 'interval_seconds',
 } as const;
-/** Common effort levels offered as one-click chips beneath the Thinking field. */
+/** Common effort levels suggested alongside free-form input. */
 const THINKING_PRESETS = ['minimal', 'low', 'medium', 'high'] as const;
 /** Ordered execution fields rendered across the global 3-column grid. */
 const EXEC_FIELD_KEYS = [FIELD_KEYS.backend, FIELD_KEYS.model, FIELD_KEYS.thinking] as const;
@@ -61,6 +61,8 @@ const COPY = {
     'Automatic chat titles are currently off in global Settings. Backend, model, and toggle are inherited globally.',
   globalBackendErrorPrefix: 'Inherited backend in global Settings: ',
   viewFullPrompt: 'View full prompt',
+  fullPrompt: 'Full prompt',
+  hidePreview: 'Hide preview',
   reset: 'Reset',
   resetToInherited: 'Reset to inherited',
   clear: 'Clear',
@@ -264,15 +266,12 @@ function LastFailureBanner({
   );
 }
 
-/** Renders the collapsible live full-prompt preview directly from the daemon prompt template. */
+/** Frames live instructions with the daemon template in either settings scope. */
 function PromptPreview({
-  expanded,
   template,
   instructions,
   projectName,
 }: {
-  /** Project previews start open without moving the editor out of view. */
-  expanded: boolean;
   /** Single-source prompt template framing returned by GET /api/v1/web/chat-titles/status. */
   template: ChatTitleSchemas['WebChatTitlePromptTemplate'];
   /** Current instructions value including unsaved edits. */
@@ -292,35 +291,17 @@ function PromptPreview({
     projectName,
   );
   return (
-    <details
-      open={expanded}
-      className="sf-chat-title-prompt-preview"
-      onToggle={(event) => {
-        if (
-          !expanded &&
-          event.currentTarget.open &&
-          typeof event.currentTarget.scrollIntoView === 'function'
-        ) {
-          event.currentTarget.scrollIntoView({ block: 'nearest' });
-        }
-      }}
-    >
-      <summary>
-        <RightOutlined className="sf-chat-title-prompt-chevron" aria-hidden />
-        <span>{COPY.viewFullPrompt}</span>
-      </summary>
-      <pre className="sf-chat-title-prompt-pre">
-        {trimmed ? (
-          <>
-            <span className="sf-chat-title-prompt-fixed">{before}</span>
-            {trimmed}
-            <span className="sf-chat-title-prompt-fixed">{template.after_instructions}</span>
-          </>
-        ) : (
-          <span className="sf-chat-title-prompt-fixed">{emptyPrompt}</span>
-        )}
-      </pre>
-    </details>
+    <pre className="sf-chat-title-prompt-pre">
+      {trimmed ? (
+        <>
+          <span className="sf-chat-title-prompt-fixed">{before}</span>
+          <span className="sf-title-instructions">{trimmed}</span>
+          <span className="sf-chat-title-prompt-fixed">{template.after_instructions}</span>
+        </>
+      ) : (
+        <span className="sf-chat-title-prompt-fixed">{emptyPrompt}</span>
+      )}
+    </pre>
   );
 }
 
@@ -345,6 +326,8 @@ function ChatTitlesNamespaceForm({
 }) {
   const suggestions = namespace.namespace === suggestionNamespace;
   const copy = suggestions ? suggestionCopy : COPY;
+  const globalTitles = !project && !suggestions;
+  const [previewOpen, setPreviewOpen] = useState(false);
   const promptKey = suggestions ? FIELD_KEYS.prompt : FIELD_KEYS.instructions;
   const [edits, setEdits] = useState<Edits>({});
   const [busy, setBusy] = useState(false);
@@ -378,6 +361,13 @@ function ChatTitlesNamespaceForm({
       // Invalidating ['settings'] refreshes both resolved settings scopes and ['settings', 'chatTitleStatus'].
       void client.invalidateQueries({ queryKey: ['settings'] });
     } catch (reason) {
+      // On narrow screens the preview replaces the editor and its inline errors.
+      if (
+        reason instanceof SettingsValidationError &&
+        reason.field_errors.some((item) => item.field === promptKey)
+      ) {
+        setPreviewOpen(false);
+      }
       setError(reason instanceof Error ? reason : Error(String(reason)));
       throw reason;
     } finally {
@@ -473,17 +463,12 @@ function ChatTitlesNamespaceForm({
     };
     const resetField = () => change(null);
     return (
-      <div
-        key={field.key}
-        className={
-          field.key === FIELD_KEYS.interval
-            ? 'sf-chat-title-field sf-chat-title-field-interval'
-            : 'sf-chat-title-field'
-        }
-      >
+      <div key={field.key} data-field={field.key} className="sf-chat-title-field">
         <div className="sf-chat-title-label">
           <span>{label}</span>
-          {badge && <small data-override={badge.override ? 'true' : undefined}>{badge.text}</small>}
+          {!globalTitles && badge && (
+            <small data-override={badge.override ? 'true' : undefined}>{badge.text}</small>
+          )}
           {explicit ? (
             <Button
               className="sf-inline-action"
@@ -510,6 +495,19 @@ function ChatTitlesNamespaceForm({
               </Button>
             )
           )}
+          {globalTitles &&
+            field.key === promptKey &&
+            statusData?.prompt_template &&
+            !previewOpen && (
+              <Button
+                className="sf-inline-action"
+                size="small"
+                type="text"
+                onClick={() => setPreviewOpen(true)}
+              >
+                {COPY.viewFullPrompt}
+              </Button>
+            )}
         </div>
         {field.key === FIELD_KEYS.backend ? (
           <Select<string, BackendSelectOption>
@@ -558,8 +556,20 @@ function ChatTitlesNamespaceForm({
             }
             value={value}
             disabled={disabled}
-            autoSize={project ? false : { minRows: 3, maxRows: 5 }}
+            autoSize={suggestions && !project ? { minRows: 3, maxRows: 5 } : false}
             onChange={(event) => change(event.target.value)}
+          />
+        ) : globalTitles && field.key === FIELD_KEYS.thinking ? (
+          <AutoComplete
+            size="small"
+            aria-label={label}
+            aria-invalid={hasError || undefined}
+            status={hasError ? 'error' : undefined}
+            placeholder={CLI_DEFAULT_PLACEHOLDER}
+            options={THINKING_PRESETS.map((value) => ({ value, title: value }))}
+            value={value}
+            disabled={disabled}
+            onChange={(next: string) => change(next || null)}
           />
         ) : (
           <>
@@ -619,6 +629,13 @@ function ChatTitlesNamespaceForm({
   };
 
   const instructionsValue = instructionsField ? stringFieldState(instructionsField).value : '';
+  const preview = !suggestions && statusData?.prompt_template && (
+    <PromptPreview
+      template={statusData.prompt_template}
+      instructions={instructionsValue}
+      projectName={project ? projectName : undefined}
+    />
+  );
   const globalDisabledInProject = Boolean(
     project && enabledField && !enabledField.value.bool_value,
   );
@@ -672,14 +689,36 @@ function ChatTitlesNamespaceForm({
         )}
         <div className="sf-prompt-workspace">
           {instructionsField && renderStringField(instructionsField)}
-          {!suggestions && statusData?.prompt_template && (
-            <PromptPreview
-              expanded={Boolean(project)}
-              template={statusData.prompt_template}
-              instructions={instructionsValue}
-              projectName={project ? projectName : undefined}
-            />
-          )}
+          {preview &&
+            (project ? (
+              <details open className="sf-chat-title-prompt-preview">
+                <summary>
+                  <RightOutlined className="sf-chat-title-prompt-chevron" aria-hidden />
+                  <span>{COPY.viewFullPrompt}</span>
+                </summary>
+                {preview}
+              </details>
+            ) : (
+              previewOpen && (
+                <section className="sf-title-preview" aria-label={COPY.fullPrompt}>
+                  <div className="sf-chat-title-label">
+                    <span>{COPY.fullPrompt}</span>
+                    <Button
+                      className="sf-inline-action"
+                      size="small"
+                      type="text"
+                      onClick={() => setPreviewOpen(false)}
+                    >
+                      <span className="sf-title-hide">{COPY.hidePreview}</span>
+                      <span className="sf-title-return">
+                        {FIELD_LABELS[FIELD_KEYS.instructions]}
+                      </span>
+                    </Button>
+                  </div>
+                  {preview}
+                </section>
+              )
+            ))}
         </div>
         {unrenderedValidationErrors.map((item) => (
           <div role="alert" key={`${item.field}:${item.message}`}>

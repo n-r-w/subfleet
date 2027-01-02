@@ -13,7 +13,7 @@
   display: none;
 }
 .sf-settings-dialog .sf-settings-slot {
-  height: clamp(320px, calc(100dvh - 210px), 475px);
+  height: clamp(320px, calc(100dvh - 210px), 560px);
   min-height: 0;
   overflow-y: auto;
   padding: 6px 4px 12px 0;

@@ -47,8 +47,8 @@ const COPY = {
   discard: 'Discard',
 } as const;
 
-/** Width of the global Settings modal providing room for all six tabs without horizontal scrolling on desktop. */
-const SETTINGS_MODAL_WIDTH = 720;
+/** Keep the dialog stable across tabs with room for side-by-side title editing. */
+const SETTINGS_MODAL_WIDTH = 1080;
 
 /** Width of the nested unsaved-changes confirmation modal. */
 const GUARD_MODAL_WIDTH = 400;

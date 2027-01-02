@@ -253,7 +253,7 @@ it('renders global default-off state with editable fields, no failure banner, an
   expect(screen.queryByText('Custom')).toBeNull();
   expect(screen.getByRole('combobox', { name: 'Backend' })).toBeEnabled();
   expect(screen.getByRole('textbox', { name: 'Model' })).toBeEnabled();
-  expect(screen.getByRole('textbox', { name: 'Thinking' })).toBeEnabled();
+  expect(screen.getByRole('combobox', { name: 'Thinking' })).toBeEnabled();
   expect(screen.getByRole('textbox', { name: 'Instructions' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
@@ -341,14 +341,15 @@ it('saves sparse bool and string edits and invalidates status diagnostics after 
     screen.getByText('Chat title generation failed: model "gpt-5-mini-typo" was not found'),
   ).toBeVisible();
 
-  // Act by enabling the switch, picking a backend, typing a model, clicking a thinking chip, and saving.
+  // Act by enabling the switch, picking a backend, typing a model, selecting a thinking preset, and saving.
   fireEvent.click(screen.getByRole('switch', { name: 'Automatic chat titles' }));
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Backend' }));
   fireEvent.click(await screen.findByTitle('pi'));
   fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), {
     target: { value: 'claude-haiku' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'low' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Thinking' }));
+  fireEvent.click(await screen.findByTitle('low'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
   // Assert sparse PATCH payload and status refetch clearing the stale failure banner.
@@ -449,10 +450,12 @@ it('distinguishes Clear from Reset, retains edits on validation errors, and repo
   fireEvent.click(resetBtn);
   expect(textarea).toHaveValue(defaultInstructions);
   expect(textarea).toHaveAttribute('placeholder', 'Optional title instructions');
+  fireEvent.click(screen.getByRole('button', { name: 'View full prompt' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
   // Assert inline alert appears, control reflects error state, edits remain dirty, and reset list carried instructions.
   expect(await screen.findByRole('alert')).toHaveTextContent('Instructions too long');
+  expect(screen.getByRole('button', { name: 'View full prompt' })).toBeVisible();
   expect(textarea).toHaveAttribute('aria-invalid', 'true');
   expect(textarea).toHaveClass('ant-input-status-error');
   expect(patch).toHaveBeenLastCalledWith('/api/v1/web/settings/chat.title', {
@@ -555,10 +558,16 @@ it('renders live single-source prompt previews in global and project modes', asy
     }),
   );
   renderForm(globalPreferences('titles'));
-  const globalSummary = await screen.findByText('View full prompt');
-  fireEvent.click(globalSummary);
-  const globalPre = globalSummary.closest('details')?.querySelector('pre') as HTMLElement;
-  expect(globalPre.textContent).toContain('<project name>');
+  const editor = await screen.findByRole('textbox', { name: 'Instructions' });
+  fireEvent.change(editor, { target: { value: 'Keep titles short' } });
+  fireEvent.click(screen.getByRole('button', { name: 'View full prompt' }));
+
+  // Assert the preview retains the placeholder and reads the unsaved draft.
+  const preview = screen.getByRole('region', { name: 'Full prompt' });
+  expect(preview.textContent).toContain('<project name>');
+  expect(preview.textContent).toContain('Keep titles short');
+  fireEvent.click(screen.getByRole('button', { name: /Hide preview/ }));
+  expect(editor).toHaveValue('Keep titles short');
 });
 
 // Project mode surfaces only instructions with resolved provenance badges, inline Reset, and global-off notice.
