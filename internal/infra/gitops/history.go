@@ -64,7 +64,7 @@ func historyLog(ctx context.Context, root, ref string, limit int) ([]gitops.Comm
 	return commits, nil
 }
 
-// CommittedChanges lists admitted file changes relative to the selected base's merge base with HEAD.
+// CommittedChanges lists file changes relative to the selected base's merge base with HEAD.
 func (s *Service) CommittedChanges(ctx context.Context, root, baseRef string) (gitops.CommittedChanges, error) {
 	base, tip, err := s.resolvePair(ctx, root, baseRef, head)
 	if err != nil {
@@ -74,7 +74,7 @@ func (s *Service) CommittedChanges(ctx context.Context, root, baseRef string) (g
 		revision: base + threeDots + tip,
 		kind:     compareTrees,
 	}
-	files, err := s.comparisonFiles(ctx, root, span)
+	files, err := comparisonFiles(ctx, root, span)
 	if err != nil {
 		return gitops.CommittedChanges{}, err
 	}
@@ -89,7 +89,7 @@ func (s *Service) CommittedChanges(ctx context.Context, root, baseRef string) (g
 	}, nil
 }
 
-// CommitDetail returns the selected commit and admitted files changed by that commit.
+// CommitDetail returns the selected commit and files changed by that commit.
 func (s *Service) CommitDetail(ctx context.Context, root, oid string) (gitops.CommitDetail, error) {
 	oid, err := s.ResolveRefOID(ctx, root, oid)
 	if err != nil {
@@ -103,7 +103,7 @@ func (s *Service) CommitDetail(ctx context.Context, root, oid string) (gitops.Co
 		revision: oid,
 		kind:     compareCommit,
 	}
-	files, err := s.comparisonFiles(ctx, root, span)
+	files, err := comparisonFiles(ctx, root, span)
 	if err != nil {
 		return gitops.CommitDetail{}, err
 	}
@@ -153,42 +153,30 @@ func (c comparison) args(options ...string) []string {
 	return append(args, endOptions)
 }
 
-// changedPaths reads name/status records, then separates admitted pairs from excluded endpoints.
-func (s *Service) changedPaths(
+// changedPaths validates both endpoints of every name/status record.
+func changedPaths(
 	ctx context.Context, root string, c comparison,
-) (files []gitops.CommittedFile, excluded []string, err error) {
+) ([]gitops.CommittedFile, error) {
 	const nameStatus = "--name-status"
 	raw, err := output(ctx, root, read, c.args(nameStatus, zero)...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	files = make([]gitops.CommittedFile, 0)
+	files := make([]gitops.CommittedFile, 0)
 	for raw != "" {
 		var file gitops.CommittedFile
 		file, raw, err = parseNameStatus(raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		paths := diffPaths(file)
-		if s.deniedPair(root, paths) {
-			for _, path := range paths {
-				excluded = append(excluded, literalExclude+path)
+		for _, path := range diffPaths(file) {
+			if pathErr := pathError(path); pathErr != nil {
+				return nil, pathErr
 			}
-			continue
 		}
 		files = append(files, file)
 	}
-	return files, excluded, nil
-}
-
-// deniedPair rejects a rename or copy in its entirety if either endpoint is denied.
-func (s *Service) deniedPair(root string, paths []string) bool {
-	for _, path := range paths {
-		if s.pathError(root, path) != nil {
-			return true
-		}
-	}
-	return false
+	return files, nil
 }
 
 // parseNameStatus decodes one record including both endpoints of renames and copies.
@@ -233,15 +221,15 @@ func diffPaths(file gitops.CommittedFile) []string {
 	return []string{file.Path}
 }
 
-// comparisonFiles computes stats only after protected pairs are excluded.
-func (s *Service) comparisonFiles(
+// comparisonFiles joins statistics to the validated changes.
+func comparisonFiles(
 	ctx context.Context, root string, c comparison,
 ) ([]gitops.CommittedFile, error) {
-	files, excluded, err := s.changedPaths(ctx, root, c)
+	files, err := changedPaths(ctx, root, c)
 	if err != nil || len(files) == 0 {
 		return files, err
 	}
-	raw, err := output(ctx, root, read, append(c.args(numstat, zero), excluded...)...)
+	raw, err := output(ctx, root, read, c.args(numstat, zero)...)
 	if err != nil {
 		return nil, err
 	}

@@ -62,12 +62,6 @@ func TestWorktreeStatus(t *testing.T) {
 	require.False(t, status.CanDeleteBranch)
 	require.Equal(t, fixtureGit(t, path, "rev-parse", "HEAD"), status.HeadOID.OrEmpty())
 
-	// Act with a policy denying a tracked path.
-	restricted := New(hostfile.New(func(p string) bool { return p == filepath.Join(path, "tracked") }), 0)
-	_, err = restricted.InspectWorktreeStatus(ctx, params)
-	// Assert the result fails closed instead of claiming cleanliness.
-	require.ErrorIs(t, err, workspace.ErrWorktreeStatusRestricted)
-
 	// Act on a private configuration redirect and assert status refuses the alternate tree.
 	fixtureGit(t, root, "config", "extensions.worktreeConfig", "true")
 	fixtureGit(t, path, "config", "--worktree", "core.worktree", t.TempDir())

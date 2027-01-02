@@ -26,8 +26,6 @@ func (s *Service) ListWebTerminals(
 	if err != nil {
 		detail, status := terminalFailure(err)
 		switch status {
-		case http.StatusForbidden:
-			return webapi.ListWebTerminals403JSONResponse(detail), nil
 		case http.StatusNotFound:
 			return webapi.ListWebTerminals404JSONResponse(detail), nil
 		case http.StatusConflict:
@@ -89,8 +87,6 @@ func (s *Service) CreateWebTerminal(
 	}
 	detail, status := terminalFailure(err)
 	switch status {
-	case http.StatusForbidden:
-		return webapi.CreateWebTerminal403JSONResponse(detail), nil
 	case http.StatusNotFound:
 		return webapi.CreateWebTerminal404JSONResponse(detail), nil
 	case http.StatusConflict:
@@ -156,8 +152,6 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 		code, status = webapi.WebTerminalErrorCodeMissingDirectory, http.StatusUnprocessableEntity
 	case errors.Is(err, workspace.ErrStaleCheckout):
 		code, status = webapi.WebTerminalErrorCodeStaleCheckout, http.StatusConflict
-	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		code, status = webapi.WebTerminalErrorCodeProtectedPath, http.StatusForbidden
 	case errors.Is(err, ErrTerminalLaunchGuarded):
 		code, status = webapi.WebTerminalErrorCodeLaunchUnavailable, http.StatusConflict
 	case errors.Is(err, ErrTerminalLimit):
@@ -169,6 +163,6 @@ func terminalFailure(err error) (detail webapi.WebTerminalError, status int) {
 	}
 	return webapi.WebTerminalError{
 		Code:  code,
-		Error: browserPathDiagnostic(err),
+		Error: checkoutDiagnostic(err),
 	}, status
 }

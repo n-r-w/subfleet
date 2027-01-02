@@ -38,7 +38,6 @@ func TestLinkedNavigation(t *testing.T) {
 		Path: "/repo/index.ts",
 	}
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, "index.ts").Return(root, nil).Times(4)
-	reader.EXPECT().IsDenied(gomock.Any()).Return(false).AnyTimes()
 	for _, path := range []string{root.Path, root.Path, "/shared.ts", "/shared.ts"} {
 		reader.EXPECT().Open(ctx, path).Return(HostFile{
 			Path:    path,
@@ -125,7 +124,7 @@ func TestLinkedNavigation(t *testing.T) {
 // TestOpenBrowserFile checks authorization before granting and normal task attribution after admission.
 func TestOpenBrowserFile(t *testing.T) {
 	t.Parallel()
-	// Arrange a denied path, a protected checkout, and a readable host file.
+	// Arrange an unreadable project file and a readable host file.
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	resolver := NewMockBrowserPathResolver(ctrl)
@@ -146,17 +145,13 @@ func TestOpenBrowserFile(t *testing.T) {
 		ProjectKey:   "",
 		WorktreeID:   mo.None[string](),
 	}
-	resolver.EXPECT().ResolveProjectFile(ctx, owner, "blocked.txt").Return(ResolvedProjectFile{}, ErrDenied)
-	resolver.EXPECT().
-		ResolveProjectFile(ctx, owner, "file.txt").
-		Return(ResolvedProjectFile{}, workspace.ErrWorkingDirectoryProtected)
+	resolver.EXPECT().ResolveProjectFile(ctx, owner, "file.txt").Return(ResolvedProjectFile{}, fs.ErrPermission)
 	origin := web.FileOrigin{
 		Kind: web.FileOriginTask,
 		ID:   "task",
 	}
 	gomock.InOrder(
 		resolver.EXPECT().ResolveHostFile(ctx, owner, "/notes.txt").Return("/notes.txt", nil),
-		reader.EXPECT().IsDenied("/notes.txt").Return(false),
 		reader.EXPECT().Open(ctx, "/notes.txt").Return(HostFile{
 			Path:    "/notes.txt",
 			Size:    5,
@@ -165,12 +160,7 @@ func TestOpenBrowserFile(t *testing.T) {
 	)
 
 	// Act on project and host selections.
-	_, denied := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
-		Target: target,
-		Scope:  web.OpenFileProject,
-		Path:   "blocked.txt",
-	})
-	_, protected := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
+	_, unreadable := svc.OpenBrowserFile(ctx, web.OpenBrowserFileRequest{
 		Target: target,
 		Scope:  web.OpenFileProject,
 		Path:   "file.txt",
@@ -180,10 +170,9 @@ func TestOpenBrowserFile(t *testing.T) {
 		Scope:  web.OpenFileHost,
 		Path:   "/notes.txt",
 	})
-	// Assert neither denial reaches the reader, and the admitted file uses a revocable task grant.
-	require.ErrorIs(t, denied, web.ErrFileProtectedPath)
-	require.ErrorIs(t, protected, web.ErrFileProtectedPath)
-	require.ErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
+	// Assert the permission failure retains its cause and the host file gets a revocable task grant.
+	require.ErrorIs(t, unreadable, web.ErrFilePermissionDenied)
+	require.ErrorIs(t, unreadable, fs.ErrPermission)
 	require.NoError(t, err)
 	require.NotEmpty(t, view.Token)
 	require.True(t, view.HostUser.IsNone())
@@ -219,7 +208,6 @@ func TestMemberNavigation(t *testing.T) {
 		Path: "/repo/sub/index.ts",
 	}
 	resolver.EXPECT().ResolveProjectFile(ctx, owner, "index.ts").Return(root, nil).Times(3)
-	reader.EXPECT().IsDenied(gomock.Any()).Return(false).AnyTimes()
 	for _, path := range []string{root.Path, root.Path, "/repo/shared.ts"} {
 		reader.EXPECT().Open(ctx, path).Return(HostFile{
 			Path:    path,

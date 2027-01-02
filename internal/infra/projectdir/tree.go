@@ -21,11 +21,11 @@ func (s *Browser) ListProjectTree(
 	root, relPath string,
 	includeIgnored, membershipOnly bool,
 ) (filebrowser.TreeListing, error) {
-	return s.projectTree(ctx, root, relPath, includeIgnored, membershipOnly, "", folderLimit)
+	return projectTree(ctx, root, relPath, includeIgnored, membershipOnly, "", folderLimit)
 }
 
 // projectTree applies an optional name fragment before truncating a directory listing.
-func (s *Browser) projectTree(
+func projectTree(
 	ctx context.Context,
 	root, relPath string,
 	includeIgnored, membershipOnly bool,
@@ -35,7 +35,7 @@ func (s *Browser) projectTree(
 	if relPath != "" && !validProjectPath(relPath) {
 		return filebrowser.TreeListing{}, filebrowser.ErrInvalidPath
 	}
-	dir, err := s.openProject(root)
+	dir, err := openProject(root)
 	if err != nil {
 		return filebrowser.TreeListing{}, err
 	}
@@ -111,7 +111,7 @@ func (p projectRoot) children(ctx context.Context, relPath, filter string) ([]fi
 	return entries, nil
 }
 
-// entryNames lists names without implicit child stat calls before policy checks.
+// entryNames lists names without implicit child stat calls.
 func (p projectRoot) entryNames(relPath string) (_ []string, err error) {
 	dir, err := p.root.Open(relPath)
 	if err != nil {
@@ -173,9 +173,6 @@ func (p projectRoot) markCheckoutIgnored(
 	dir string,
 	indexes []int,
 ) error {
-	if p.denied(dir) {
-		return filebrowser.ErrProtected
-	}
 	prefix := ""
 	if dir != "." {
 		prefix = dir + "/"

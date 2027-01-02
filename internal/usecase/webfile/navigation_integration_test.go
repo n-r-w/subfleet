@@ -28,7 +28,7 @@ import (
 // TestNavigationSession verifies that jumps retain the selected checkout and external files cannot be saved.
 func TestNavigationSession(t *testing.T) {
 	t.Parallel()
-	// Arrange a session checkout with a sibling module, an external import and a denied dependency.
+	// Arrange a session checkout with a sibling module and an external import.
 	ctx := t.Context()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -37,12 +37,11 @@ func TestNavigationSession(t *testing.T) {
 	source := filepath.Join(root, "main.ts")
 	sibling := filepath.Join(root, "local.ts")
 	external := filepath.Join(base, "shared.ts")
-	blocked := filepath.Join(base, "blocked.ts")
 	const raw = "\ufeffexport const answer = 42\r\n"
-	for _, path := range []string{source, sibling, external, blocked} {
+	for _, path := range []string{source, sibling, external} {
 		require.NoError(t, os.WriteFile(path, []byte(raw), 0o600))
 	}
-	host := hostfile.New(func(path string) bool { return path == blocked })
+	host := hostfile.New()
 	browser := projectdir.NewBrowser(host, base)
 	authorizer := NewMockRootVerifier(gomock.NewController(t))
 	selection := codenav.Selection{
@@ -75,15 +74,14 @@ func TestNavigationSession(t *testing.T) {
 	text, err := opened.Files.Read(ctx, external)
 	require.NoError(t, err)
 	require.Equal(t, "export const answer = 42\n", text.Text)
-	// Act on denied imports and checkout escapes through links.
-	require.NoError(t, os.Symlink(external, filepath.Join(root, "link.ts")))
-	for _, path := range []string{blocked, filepath.Join(root, "link.ts")} {
-		_, readErr := opened.Files.Read(ctx, path)
-		_, grantErr := opened.Files.Grant(ctx, path, path)
-		// Assert neither snippets nor tokens can escape admission.
-		require.Error(t, readErr)
-		require.Error(t, grantErr)
-	}
+	// Act on a checkout escape through a link.
+	link := filepath.Join(root, "link.ts")
+	require.NoError(t, os.Symlink(external, link))
+	_, readErr := opened.Files.Read(ctx, link)
+	_, grantErr := opened.Files.Grant(ctx, link, link)
+	// Assert neither snippets nor tokens can escape admission.
+	require.Error(t, readErr)
+	require.Error(t, grantErr)
 	// Act on a symlink supplied as a working-diff source.
 	invalid := selection
 	invalid.Path = "link.ts"
@@ -128,7 +126,6 @@ func TestNavigationSession(t *testing.T) {
 	for _, tc := range []struct{ cause, want error }{
 		{review.ErrStale, workspace.ErrStaleCheckout},
 		{review.ErrUnknownSession, web.ErrFileGrantInvalid},
-		{review.ErrProtected, web.ErrFileProtectedPath},
 		{review.ErrGitUnavailable, review.ErrGitUnavailable},
 	} {
 		authorizer.EXPECT().VerifyFileRoot(ctx, authTarget).Return(tc.cause)
@@ -185,7 +182,7 @@ func TestNavigationAliases(t *testing.T) {
 	require.NoError(t, os.Symlink(lib, alias))
 	require.NoError(t, os.Symlink(alias, chain))
 	require.NoError(t, os.Symlink(main, filepath.Join(base, "self.ts")))
-	host := hostfile.New(func(string) bool { return false })
+	host := hostfile.New()
 	browser := projectdir.NewBrowser(host, base)
 	verifier := NewMockRootVerifier(gomock.NewController(t))
 	verifier.EXPECT().VerifyFileRoot(ctx, gomock.Any()).Return(nil).AnyTimes()
@@ -393,7 +390,7 @@ func TestNavigationReplacement(t *testing.T) {
 	// Arrange a host grant for a source path.
 	base := t.TempDir()
 	path := filepath.Join(base, "main.ts")
-	host := hostfile.New(func(string) bool { return false })
+	host := hostfile.New()
 	files := webfile.New(host, host, nil, time.Now, base, mo.None[string](), nil, nil, nil, nil, nil)
 	token := files.IssueGrant(web.FileOrigin{
 		Kind: web.FileOriginTask,

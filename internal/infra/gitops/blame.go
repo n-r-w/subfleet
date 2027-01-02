@@ -58,14 +58,14 @@ func (s *Service) BlameFile(ctx context.Context, physicalPath string, content []
 	if len(content) == 0 {
 		return webfile.BlameResult{}, nil
 	}
-	return runBlame(ctx, target, content, func(path string) bool { return s.pathError(target.root, path) == nil })
+	return runBlame(ctx, target, content)
 }
 
 // resolveBlameTarget uses the same eligibility checks for a probe and a full blame request.
 func (s *Service) resolveBlameTarget(ctx context.Context, physicalPath string) (blameTarget, error) {
 	info, err := s.worktrees.InspectVerifiedCheckout(ctx, filepath.Dir(physicalPath))
 	if err != nil {
-		if errors.Is(err, workspace.ErrWorkingDirectoryProtected) || errors.Is(err, workspace.ErrWorktreeNotFound) {
+		if errors.Is(err, workspace.ErrWorktreeNotFound) {
 			return unavailableBlame(webfile.BlameNotInRepository), nil
 		}
 		return blameTargetFailure(err)
@@ -75,7 +75,7 @@ func (s *Service) resolveBlameTarget(ctx context.Context, physicalPath string) (
 	}
 	path, err := filepath.Rel(info.Root, physicalPath)
 	path = filepath.ToSlash(path)
-	if err != nil || s.pathError(info.Root, path) != nil {
+	if err != nil || !validPath(path) {
 		return unavailableBlame(webfile.BlameNotInRepository), nil
 	}
 
@@ -124,7 +124,7 @@ func blameTargetFailure(err error) (blameTarget, error) {
 
 // runBlame streams verified porcelain rows while retaining complete stderr and reaping the Git process.
 func runBlame(
-	ctx context.Context, target blameTarget, content []byte, allowPreviousPath func(string) bool,
+	ctx context.Context, target blameTarget, content []byte,
 ) (webfile.BlameResult, error) {
 	const config, noQuote, blame, porcelain, contents = "-c", "core.quotePath=false", "blame", "--porcelain", "--contents"
 	const stdin = "-"
@@ -145,7 +145,7 @@ func runBlame(
 	}
 	stop := context.AfterFunc(ctx, func() { _ = stdout.Close() })
 	defer stop()
-	result, parseErr := parseBlamePorcelain(stdout, target.path, content, allowPreviousPath)
+	result, parseErr := parseBlamePorcelain(stdout, target.path, content)
 
 	// Abort promptly on a parser failure, but let Git's natural exit explain a short stream at EOF.
 	interrupted := ctx.Err()

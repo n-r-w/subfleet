@@ -32,6 +32,10 @@ func TestParseStatus(t *testing.T) {
 	require.Equal(t, byte('M'), status.entries[0].x)
 	require.Equal(t, byte('M'), status.entries[0].y)
 	require.Equal(t, untracked, status.entries[1].kind)
+	// Act with an unrepresentable directory alongside valid changes.
+	_, err = parseStatus(raw + "? bad\xff/\x00")
+	// Assert bulk selection cannot proceed from a partial snapshot.
+	require.ErrorIs(t, err, gitops.ErrInvalidPath)
 }
 
 // TestNameStatusAndNumstatPairs verifies rename metadata with whitespace and binary markers.

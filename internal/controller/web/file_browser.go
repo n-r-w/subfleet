@@ -150,7 +150,7 @@ func browserError(err error) (int, webapi.WebFileBrowserError) {
 	status, code := browserErrorCode(err)
 	return status, webapi.WebFileBrowserError{
 		Code:  code,
-		Error: browserPathDiagnostic(err),
+		Error: checkoutDiagnostic(err),
 	}
 }
 
@@ -178,8 +178,6 @@ func browserErrorCode(err error) (int, webapi.WebFileBrowserErrorCode) {
 		return http.StatusUnprocessableEntity, webapi.WebFileBrowserErrorNotDirectory
 	case errors.Is(err, workspace.ErrStaleCheckout):
 		return http.StatusConflict, webapi.WebFileBrowserErrorStaleCheckout
-	case errors.Is(err, ErrBrowserProtectedPath), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return http.StatusForbidden, webapi.WebFileBrowserErrorProtectedPath
 	case errors.Is(err, ErrBrowserPermissionDenied):
 		return http.StatusForbidden, webapi.WebFileBrowserErrorPermissionDenied
 	default:
@@ -194,8 +192,6 @@ func checkoutFailure(err error) error {
 		return errors.Join(ErrUnknownSession, err)
 	case errors.Is(err, review.ErrUnknownTask):
 		return errors.Join(ErrUnknownTask, err)
-	case errors.Is(err, review.ErrProtected):
-		return errors.Join(workspace.ErrWorkingDirectoryProtected, err)
 	case errors.Is(err, review.ErrStale),
 		errors.Is(err, review.ErrNotRepository),
 		errors.Is(err, workspace.ErrNotGitProject):

@@ -167,13 +167,14 @@ func commitCommand() web.GitCommitCommand {
 	}
 }
 
-// TestCommitGuards prevents commits on a different branch or index, with conflicts, or without required inputs.
+// TestCommitGuards requires complete inspection and a matching, conflict-free staged snapshot.
 func TestCommitGuards(t *testing.T) {
 	t.Parallel()
 
 	cases := []string{
 		"message",
 		"conflict",
+		"invalid-path",
 		"branch",
 		"index",
 		"missing-index-hash",
@@ -212,7 +213,13 @@ func TestCommitGuards(t *testing.T) {
 				cmd.Remote, cmd.DestinationBranch = mo.Some(remote), mo.Some(sourceBranch)
 				want = gitops.ErrDetachedHead
 			}
-			if name != "message" {
+			if name == "invalid-path" {
+				want = gitops.ErrInvalidPath
+				f.git.EXPECT().
+					InspectState(t.Context(), canonicalRoot, mo.None[string](), checkoutBinding().WorktreeBaseRef).
+					After(auth).
+					Return(state, want)
+			} else if name != "message" {
 				expectState(t, f, state).After(auth)
 			}
 

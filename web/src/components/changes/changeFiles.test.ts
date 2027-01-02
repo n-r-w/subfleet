@@ -59,7 +59,6 @@ describe('Conflict grouping and layer counts', () => {
       root: '/repo',
       branch: 'master',
       unborn: false,
-      restricted: false,
 
       git_state: {
         ...checkoutState,
@@ -107,7 +106,10 @@ describe('Conflict grouping and layer counts', () => {
 
     // Act by projecting tree groups, local layer counts, deleted paths, and diff navigation order.
     const groups = fileGroups(data);
-    const counts = countLocalLayers(data.files);
+    const counts = countLocalLayers([
+      ...data.files,
+      { path: 'nested', preview: 'directory', index: { status: '' }, worktree: { status: '?' } },
+    ]);
     const deleted = knownDeletedPaths(data);
     const stepping = diffFiles(data, false, 'unstaged');
 

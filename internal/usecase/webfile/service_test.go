@@ -33,7 +33,6 @@ func TestAvailableFiles(t *testing.T) {
 	t.Parallel()
 	// Arrange two sessions referencing the same existing and missing targets.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	reader.EXPECT().IsDenied(gomock.Any()).Return(false).Times(4)
 	reader.EXPECT().IsRegular("/file").Return(true)
 	reader.EXPECT().IsRegular("/missing").Return(false)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
@@ -58,9 +57,6 @@ func TestGrantLifetime(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	reader := NewMockHostFileReader(ctrl)
 	invalidations := NewMockGrantInvalidationPublisher(ctrl)
-	reader.EXPECT().IsDenied("/deny").Return(true)
-	reader.EXPECT().IsDenied("/a").Return(false).AnyTimes()
-	reader.EXPECT().IsDenied("/b").Return(false)
 	now := time.Unix(1, 0)
 	svc := New(
 		reader,
@@ -82,13 +78,12 @@ func TestGrantLifetime(t *testing.T) {
 		Kind: web.FileOriginTask,
 		ID:   "s",
 	}, "/a")
-	// Assert token format, isolated origins and skipped denials.
+	// Assert token format, isolated origins and empty path rejection.
 	raw, err := base64.RawURLEncoding.DecodeString(a)
 	require.NoError(t, err)
 	require.Len(t, raw, 16)
 	require.NotEqual(t, a, other)
 	require.Empty(t, svc.IssueGrant(sessionOrigin("s"), ""))
-	require.Empty(t, svc.IssueGrant(sessionOrigin("s"), "/deny"))
 	// Act by refreshing one key, then overflowing the store.
 	now = now.Add(12 * time.Hour)
 	again := svc.IssueGrant(sessionOrigin("s"), "/a")
@@ -129,12 +124,11 @@ func TestHostFailures(t *testing.T) {
 	t.Parallel()
 	// Arrange one initially permitted grant.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	reader.EXPECT().IsDenied("/p").Return(false)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
 	token := svc.IssueGrant(sessionOrigin("s"), "/p")
 	fault := errors.New("host error")
 	for cause, want := range map[error]error{
-		ErrDenied: web.ErrFileGrantInvalid, ErrNotFound: web.ErrFileNotFound, ErrPermission: web.ErrFilePermissionDenied,
+		ErrNotFound: web.ErrFileNotFound, ErrPermission: web.ErrFilePermissionDenied,
 		ErrNonRegular: web.ErrFileNonRegular, fault: fault,
 	} {
 		reader.EXPECT().Open(gomock.Any(), "/p").Return(HostFile{}, cause).Times(3)
@@ -142,14 +136,10 @@ func TestHostFailures(t *testing.T) {
 		_, inspectErr := svc.InspectFile(t.Context(), token)
 		_, openErr := svc.OpenFile(t.Context(), token)
 		_, previewErr := svc.OpenHTMLPreview(t.Context(), token)
-		// Assert late denials cannot expose grant context.
+		// Assert failures preserve grant context and causes.
 		for _, err := range []error{inspectErr, openErr, previewErr} {
 			require.ErrorIs(t, err, want)
 			granted, ok := errors.AsType[*web.FileGrantError](err)
-			if errors.Is(cause, ErrDenied) {
-				require.False(t, ok)
-				continue
-			}
 			require.True(t, ok)
 			require.Equal(t, "/p", granted.Path)
 			require.Equal(t, sessionOrigin("s"), granted.Origin)
@@ -161,27 +151,22 @@ func TestHostFailures(t *testing.T) {
 // TestMarkdownGrants resolves direct links beside the real document, not its symlink.
 func TestMarkdownGrants(t *testing.T) {
 	t.Parallel()
-	// Arrange a document with repeated, remote, protected and image references.
+	// Arrange a document with repeated, remote and image references.
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	svc := New(reader, nil, nil, time.Now, "/injected", mo.Some("daemon-user"), nil, nil, nil, nil, nil)
-	reader.EXPECT().IsDenied("/alias.md").Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), "/alias.md")
 	source := "[up](../README.md#section) `src.go:2-4` bare.txt bare.txt ![pic](assets/a.png) " +
 		"![blob](blob:foo.png) <img src='blob:bad.png'> <img src='assets/b.svg'> " +
-		"![remote](https://example.com/x.png) [private](private.txt) [home](~/notes.md)\n\n" +
+		"![remote](https://example.com/x.png) [home](~/notes.md)\n\n" +
 		`<div><img alt="foo" src="assets/c.webp" width="900" /><img src="data:image/png;base64,abc"><img src="not.txt"></div>`
 	reader.EXPECT().Open(gomock.Any(), "/alias.md").Return(HostFile{
 		Path:    "/real/docs/doc.md",
 		Size:    int64(len(source)),
 		Content: seekable(source),
 	}, nil)
-	reader.EXPECT().IsDenied("/real/docs/private.txt").Return(true)
 	paths := []string{
 		"/real/README.md", "/real/docs/src.go", "/real/docs/bare.txt",
 		"/real/docs/assets/a.png", "/real/docs/assets/b.svg", "/injected/notes.md", "/real/docs/assets/c.webp",
-	}
-	for _, path := range paths {
-		reader.EXPECT().IsDenied(path).Return(false).Times(2)
 	}
 	// Act by inspecting the symlink without opening any of its targets.
 	view, err := svc.InspectFile(t.Context(), token)
@@ -229,8 +214,6 @@ func TestMarkdownSelfLinks(t *testing.T) {
 		Path: path,
 	}, nil).Times(2)
 	resolver.EXPECT().ResolveHostFile(t.Context(), gomock.Any(), path).Return(path, nil)
-	reader.EXPECT().IsDenied(path).Return(false).AnyTimes()
-	reader.EXPECT().IsDenied("/repo/other.md").Return(false).Times(2)
 	for _, req := range []web.OpenBrowserFileRequest{
 		{Target: target, Scope: web.OpenFileProject, Path: rel},
 		{Target: target, Scope: web.OpenFileHost, Path: path},
@@ -260,7 +243,6 @@ func TestMarkdownGrantLimit(t *testing.T) {
 	// Arrange more distinct references than one preview can grant.
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
-	reader.EXPECT().IsDenied("/doc.md").Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), "/doc.md")
 	var source strings.Builder
 	for i := range 510 {
@@ -271,7 +253,6 @@ func TestMarkdownGrantLimit(t *testing.T) {
 		Size:    int64(source.Len()),
 		Content: seekable(source.String()),
 	}, nil)
-	reader.EXPECT().IsDenied(gomock.Any()).Return(false).Times(500)
 	// Act on the complete Markdown preview.
 	view, err := svc.InspectFile(t.Context(), token)
 	// Assert processing stops after the first 500 links.
@@ -342,7 +323,6 @@ func TestPreviewAndDownload(t *testing.T) {
 		{"/a.log", "", strings.Repeat("x", limit+1), web.PreviewOversized, web.FileInlineNone, ""},
 		{"/a.unknown", "", strings.Repeat("x", limit+1), web.PreviewOversized, web.FileInlineNone, ""},
 	} {
-		reader.EXPECT().IsDenied(tc.path).Return(false)
 		token := svc.IssueGrant(sessionOrigin("s"), tc.path)
 		statSize := int64(len(tc.data))
 		if tc.kind == web.PreviewHTML {
@@ -421,7 +401,6 @@ func TestOpenHTMLPreview(t *testing.T) {
 			// Arrange an authorized stream and independent stat size.
 			reader := NewMockHostFileReader(gomock.NewController(t))
 			svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
-			reader.EXPECT().IsDenied(tc.path).Return(false)
 			token := svc.IssueGrant(sessionOrigin("s"), tc.path)
 			reader.EXPECT().Open(gomock.Any(), tc.path).Return(HostFile{
 				Path:    tc.target,
@@ -452,7 +431,6 @@ func TestOpenHTMLPreviewIOErrors(t *testing.T) {
 	for _, path := range []string{"/page.html", "/page.xml", "/page.unknown"} {
 		reader := NewMockHostFileReader(gomock.NewController(t))
 		svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
-		reader.EXPECT().IsDenied(path).Return(false)
 		token := svc.IssueGrant(sessionOrigin("s"), path)
 		reader.EXPECT().Open(gomock.Any(), path).Return(HostFile{
 			Path: path,
@@ -498,7 +476,6 @@ func TestGrowingPreview(t *testing.T) {
 	t.Parallel()
 	// Arrange a stream larger than its reported size.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	reader.EXPECT().IsDenied("/report.md").Return(false)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
 	token := svc.IssueGrant(sessionOrigin("s"), "/report.md")
 	reader.EXPECT().Open(gomock.Any(), "/report.md").Return(HostFile{
@@ -519,9 +496,6 @@ func TestMarkdownQueryStringTargets(t *testing.T) {
 	t.Parallel()
 	// Arrange a Markdown file with query-bearing Markdown image, HTML image, and link with line fragment.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	for _, p := range []string{"/docs/index.md", "/docs/assets/a.png", "/docs/assets/b.png", "/docs/next.md"} {
-		reader.EXPECT().IsDenied(p).Return(false).AnyTimes()
-	}
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
 	token := svc.IssueGrant(sessionOrigin("s"), "/docs/index.md")
 	md := "![a](assets/a.png?raw=true)\n<img src=\"assets/b.png?raw=true\" />\n[next](next.md?plain=1#L5) " +

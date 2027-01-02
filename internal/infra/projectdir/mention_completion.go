@@ -10,7 +10,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/usecase/filebrowser"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
@@ -31,37 +30,34 @@ func (s *Review) Search(ctx context.Context, cwd, query string, limit int) (work
 	limit = max(0, min(limit, completionLimit))
 	switch {
 	case query == "~":
-		return s.mentionShortcut(s.browser.homePath, query, homePrefix, limit)
+		return mentionShortcut(s.browser.homePath, query, homePrefix, limit), nil
 	case query == "..":
-		return s.mentionShortcut(filepath.Dir(cwd), query, parentPrefix, limit)
+		return mentionShortcut(filepath.Dir(cwd), query, parentPrefix, limit), nil
 	case strings.HasPrefix(query, homePrefix), strings.HasPrefix(query, parentPrefix), strings.HasPrefix(query, "/"):
 		return s.hostMentions(ctx, cwd, query, limit)
 	case strings.Contains(query, "/"):
-		result, direct, err := s.projectMentions(ctx, cwd, query, limit)
+		result, direct, err := projectMentions(ctx, cwd, query, limit)
 		if direct || err != nil {
 			return result, err
 		}
 	}
 	result, err := s.browser.SearchProjectFiles(ctx, cwd, query, false, false, limit)
 	if err != nil {
-		return workbench.MentionResult{}, mentionPathError(err)
+		return workbench.MentionResult{}, err
 	}
 	return mentionEntries(result.Entries, "", "", result.Truncated), nil
 }
 
 // mentionShortcut suggests a host navigation prefix without requiring a directory listing.
-func (s *Review) mentionShortcut(absPath, name, nav string, limit int) (workbench.MentionResult, error) {
+func mentionShortcut(absPath, name, nav string, limit int) workbench.MentionResult {
 	if absPath == "" {
-		return emptyMentions(), nil
-	}
-	if s.browser.files.IsDenied(absPath) {
-		return workbench.MentionResult{}, review.ErrProtected
+		return emptyMentions()
 	}
 	if limit == 0 {
 		return workbench.MentionResult{
 			Entries:   []workbench.MentionEntry{},
 			Truncated: true,
-		}, nil
+		}
 	}
 	entry := workbench.MentionEntry{
 		AbsPath: absPath,
@@ -73,7 +69,7 @@ func (s *Review) mentionShortcut(absPath, name, nav string, limit int) (workbenc
 	return workbench.MentionResult{
 		Entries:   []workbench.MentionEntry{entry},
 		Truncated: false,
-	}, nil
+	}
 }
 
 // hostMentions completes an explicitly host-scoped path, retaining the user's navigation prefix.
@@ -89,7 +85,7 @@ func (s *Review) hostMentions(ctx context.Context, cwd, query string, limit int)
 		return emptyMentions(), nil
 	}
 	if err != nil {
-		return workbench.MentionResult{}, mentionPathError(err)
+		return workbench.MentionResult{}, err
 	}
 	return mentionEntries(
 		listing.Entries[:min(len(listing.Entries), limit)], dir, dir, listing.Truncated || len(listing.Entries) > limit,
@@ -97,7 +93,7 @@ func (s *Review) hostMentions(ctx context.Context, cwd, query string, limit int)
 }
 
 // projectMentions distinguishes an explicit empty folder from a query requiring ranked fallback.
-func (s *Review) projectMentions(
+func projectMentions(
 	ctx context.Context,
 	cwd, query string,
 	limit int,
@@ -108,12 +104,12 @@ func (s *Review) projectMentions(
 	if slices.Contains(strings.Split(rel, "/"), "..") {
 		return emptyMentions(), true, nil
 	}
-	listing, err := s.browser.projectTree(ctx, cwd, rel, false, false, fragment, limit)
+	listing, err := projectTree(ctx, cwd, rel, false, false, fragment, limit)
 	if unavailableMentionPath(err) {
 		return emptyMentions(), explicit, nil
 	}
 	if err != nil {
-		return workbench.MentionResult{}, false, mentionPathError(err)
+		return workbench.MentionResult{}, false, err
 	}
 	if fragment != "" && len(listing.Entries) == 0 && !listing.Truncated {
 		return emptyMentions(), false, nil
@@ -131,14 +127,6 @@ func splitMentionPath(query string) (directory, fragment string) {
 func unavailableMentionPath(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, filebrowser.ErrNotDirectory) ||
 		errors.Is(err, filebrowser.ErrInvalidPath) || errors.Is(err, filebrowser.ErrNotRegular)
-}
-
-// mentionPathError preserves errors while translating path policy to the review contract.
-func mentionPathError(err error) error {
-	if errors.Is(err, filebrowser.ErrProtected) {
-		return errors.Join(review.ErrProtected, err)
-	}
-	return err
 }
 
 // emptyMentions represents a successful completion with no candidates.

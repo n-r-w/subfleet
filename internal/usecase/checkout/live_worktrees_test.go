@@ -69,7 +69,7 @@ func TestLiveWorktrees(t *testing.T) {
 		AllowMain:    false,
 	}
 	var entries []workspace.LinkedWorktreeEntry
-	for _, path := range []string{"/scratch/x", "/guard", "/private", "/detached", "/other", "/z"} {
+	for _, path := range []string{"/scratch/x", "/guard", "/detached", "/other", "/z"} {
 		entries = append(entries, workspace.LinkedWorktreeEntry{
 			Path:     path,
 			Branch:   mo.Some("topic"),
@@ -83,7 +83,6 @@ func TestLiveWorktrees(t *testing.T) {
 	}
 	m.git.EXPECT().ListLinkedWorktrees(ctx, p.RootPath).Return(entries, nil).AnyTimes()
 	m.dirs.EXPECT().ResolveWorkingDirectory("/guard").Return("/guard", nil).AnyTimes()
-	m.dirs.EXPECT().ResolveWorkingDirectory("/private").Return("", workspace.ErrWorkingDirectoryProtected).AnyTimes()
 	m.dirs.EXPECT().ResolveWorkingDirectory("/other").Return("/other", nil).AnyTimes()
 	m.repo.EXPECT().CheckoutGuarded(ctx, "/guard").Return(true, nil).AnyTimes()
 	m.repo.EXPECT().CheckoutGuarded(ctx, "/other").Return(false, nil).AnyTimes()
@@ -123,7 +122,7 @@ func TestLiveWorktrees(t *testing.T) {
 	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
 	// Arrange an alias and a changed import branch.
 	m.dirs.EXPECT().ResolveWorkingDirectory("/alias").Return("/other", nil)
-	entries[4].Branch = mo.Some("changed")
+	entries[3].Branch = mo.Some("changed")
 	// Act and assert a canonical path is required and stale branch observations cannot authorize import.
 	_, err = m.svc.VerifyProjectWorktreePath(ctx, p.Key, "/alias")
 	require.ErrorIs(t, err, workspace.ErrStaleCheckout)
@@ -316,10 +315,8 @@ func TestReviewPathBinding(t *testing.T) {
 		require.NoError(t, watchErr)
 		require.Equal(t, tree.Path, watched)
 	}
-	// Arrange a host denial and then a missing directory on subsequent requests.
-	m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return("", workspace.ErrWorkingDirectoryProtected)
+	// Arrange a missing directory on the next request.
 	m.dirs.EXPECT().ResolveWorkingDirectory(tree.Path).Return("", fs.ErrNotExist)
-	// Act and assert neither failure is reduced to stale inventory.
-	require.ErrorIs(t, m.svc.VerifyDiffRoot(ctx, target, tree.Path), review.ErrProtected)
+	// Act and assert the failure is not reduced to stale inventory.
 	require.ErrorIs(t, m.svc.VerifyDiffRoot(ctx, target, tree.Path), review.ErrMissingDirectory)
 }

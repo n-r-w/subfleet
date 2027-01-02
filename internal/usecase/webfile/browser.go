@@ -75,8 +75,6 @@ func (s *Service) verifyProjectGrant(ctx context.Context, key grantKey) error {
 // browserAdmissionError maps path errors before granting access to the selected file.
 func browserAdmissionError(err error) error {
 	switch {
-	case errors.Is(err, ErrDenied), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return errors.Join(web.ErrFileProtectedPath, err)
 	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		return err
 	case errors.Is(err, ErrNotFound), errors.Is(err, fs.ErrNotExist):

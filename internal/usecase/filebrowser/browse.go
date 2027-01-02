@@ -79,8 +79,7 @@ func (s *Service) FileDecorations(
 		Entries: lo.MapValues(result.Entries, func(item Decoration, _ string) web.FileDecoration {
 			return web.FileDecoration(item)
 		}),
-		Restricted: result.Restricted,
-		Error:      result.Error,
+		Error: result.Error,
 	}, listingError(err)
 }
 
@@ -122,12 +121,10 @@ func mapEntries(entries []Entry) []web.FileBrowserEntry {
 // listingError translates only classification, preserving the original cause for diagnostics.
 func listingError(err error) error {
 	switch {
-	case errors.Is(err, workspace.ErrMissingWorkingDirectory), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
+	case errors.Is(err, workspace.ErrMissingWorkingDirectory):
 		return err
 	case errors.Is(err, ErrInvalidPath):
 		return errors.Join(web.ErrBrowserInvalidInput, err)
-	case errors.Is(err, ErrProtected):
-		return errors.Join(web.ErrBrowserProtectedPath, err)
 	case errors.Is(err, ErrNotDirectory), errors.Is(err, ErrNotRegular):
 		return errors.Join(web.ErrBrowserNotDirectory, err)
 	case errors.Is(err, fs.ErrNotExist):

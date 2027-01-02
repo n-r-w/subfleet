@@ -14,29 +14,29 @@ import (
 func (s *Browser) ResolveProjectDirectory(
 	ctx context.Context,
 	root, rel string,
-) (_ string, _ func(string) bool, err error) {
+) (_ string, err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return "", nil, ctxErr
+		return "", ctxErr
 	}
 	if rel != "" && !validProjectPath(rel) {
-		return "", nil, filebrowser.ErrInvalidPath
+		return "", filebrowser.ErrInvalidPath
 	}
-	dir, err := s.openProject(root)
+	dir, err := openProject(root)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, dir.root.Close()) }()
 	if rel != "" {
 		info, statErr := dir.stat(rel)
 		if statErr != nil {
-			return "", nil, statErr
+			return "", statErr
 		}
 		if !info.IsDir() {
-			return "", nil, filebrowser.ErrNotDirectory
+			return "", filebrowser.ErrNotDirectory
 		}
 	}
 	physical := filepath.Join(root, filepath.FromSlash(rel))
-	return physical, func(child string) bool { return s.files.IsDenied(filepath.Join(physical, child)) }, nil
+	return physical, nil
 }
 
 // ResolveHostDirectory verifies a narrow host directory without opening its descendants.
@@ -48,6 +48,6 @@ func (s *Browser) ResolveHostDirectory(rawPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	physical, _, _, err := s.hostDirectory(expanded)
+	physical, _, err := s.hostDirectory(expanded)
 	return physical, err
 }

@@ -50,7 +50,7 @@ func (s *Service) ListTaskLiveWorktrees(
 	return result, nil
 }
 
-// inventoryPath filters raw Git metadata before applying host policy to a sibling.
+// inventoryPath filters raw Git metadata before resolving a sibling.
 func (s *Service) inventoryPath(
 	ctx context.Context,
 	anchor workbench.TaskRepoAnchor,
@@ -235,14 +235,12 @@ func (s *Service) verifyInventoryEntry(
 	return workspaceuc.LiveWorktree{}, workspace.ErrStaleCheckout
 }
 
-// checkTopLevel rejects core.worktree redirects while retaining host policy diagnostics.
+// checkTopLevel rejects core.worktree redirects while retaining directory diagnostics.
 func (s *Service) checkTopLevel(ctx context.Context, path string) error {
 	top, err := s.roots.Worktree(ctx, path)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, review.ErrProtected):
-		return errors.Join(workspace.ErrWorkingDirectoryProtected, err)
 	case errors.Is(err, review.ErrMissingDirectory):
 		return errors.Join(workspace.ErrMissingWorkingDirectory, err)
 	case err != nil || top != path:

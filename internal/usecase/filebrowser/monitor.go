@@ -2,7 +2,6 @@ package filebrowser
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/samber/mo"
@@ -32,7 +31,6 @@ func (s *Service) ResolveBrowserWatch(
 		WorktreeID:   mo.EmptyableToOption(interest.WorktreeID),
 	})
 	var path string
-	var skip func(string) bool
 	var err error
 	mode := liveworkspace.WatchModeNarrowDir
 	switch {
@@ -55,17 +53,14 @@ func (s *Service) ResolveBrowserWatch(
 		}
 		var root string
 		if root, err = s.checkoutDirectory(ctx, owner); err == nil {
-			path, skip, err = s.files.ResolveProjectDirectory(ctx, root, interest.Path)
+			path, err = s.files.ResolveProjectDirectory(ctx, root, interest.Path)
 		}
-	}
-	if errors.Is(err, webfile.ErrDenied) {
-		err = errors.Join(web.ErrBrowserProtectedPath, err)
 	}
 	return liveworkspace.WatchBinding{
 		InventoryRole: liveworkspace.WatchInventoryNone,
 		Path:          path,
 		Mode:          mode,
-		SkipDir:       skip,
+		SkipDir:       nil,
 		Hint:          nil,
 		Expires:       mo.None[time.Time](),
 		GrantOwner:    mo.None[liveworkspace.GrantOwner](),

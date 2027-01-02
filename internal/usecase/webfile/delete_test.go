@@ -18,7 +18,6 @@ func TestRevokeOrigins(t *testing.T) {
 	t.Parallel()
 	// Arrange origin-scoped grants to the same file.
 	reader := NewMockHostFileReader(gomock.NewController(t))
-	reader.EXPECT().IsDenied("/example").Return(false).Times(3)
 	reader.EXPECT().IsRegular("/example").Return(true)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, nil, nil, nil)
 	task := svc.IssueGrant(web.FileOrigin{

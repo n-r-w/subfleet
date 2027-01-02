@@ -89,7 +89,6 @@ var (
 	_ acp.Profile                    = (*profile)(nil)
 	_ acp.StartupRetrier             = (*profile)(nil)
 	_ acp.WaitLimitedProfile         = (*profile)(nil)
-	_ acp.ProtectedPathsProfile      = (*profile)(nil)
 	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
 	_ acp.OptionFallbackProfile      = (*profile)(nil)
 	_ acp.ModelThinkingProfile       = (*profile)(nil)
@@ -105,11 +104,6 @@ var (
 func (*profile) ManagedWaitLimit() mo.Option[time.Duration] {
 	const safeWait = 150 * time.Second
 	return mo.Some(safeWait)
-}
-
-// ProtectedRoots reports environment and flag overrides; ACP has no separate data directory setting.
-func (*profile) ProtectedRoots(_ []byte, env map[string]string, args []string) []string {
-	return infraag.ProtectedEnvAndFlagRoots(env, args)
 }
 
 // CheckAvailability probes agy --version against the Antigravity ACP compatibility table.

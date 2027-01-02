@@ -17,7 +17,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/usecase/checkout"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -56,7 +55,7 @@ var (
 // New constructs the local project-directory adapter.
 func New(files *hostfile.Service) *Service { return &Service{files: files} }
 
-// ResolveGitCommonDir returns the policy-checked Git common directory, or no value outside a repository.
+// ResolveGitCommonDir returns the physical Git common directory, or no value outside a repository.
 func (s *Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -91,9 +90,6 @@ func (s *Service) ResolveWorkingDirectory(path string) (_ string, err error) {
 		return "", errors.New("cwd must be an absolute directory")
 	}
 	resolved, info, err := s.files.ResolvePath(path)
-	if hostfile.IsProtected(err) {
-		return "", errors.Join(workspace.ErrWorkingDirectoryProtected, err)
-	}
 	if err != nil {
 		return "", fmt.Errorf("resolve working directory: %w", err)
 	}

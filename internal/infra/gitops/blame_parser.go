@@ -77,25 +77,23 @@ func blameFilename(value string) (string, error) {
 
 // blameDecoder verifies source echoes and accumulates compact attributions in input order.
 type blameDecoder struct {
-	reader            *bufio.Reader // Porcelain stream with a bounded header buffer.
-	path              string        // Current repository-relative path.
-	allowPreviousPath func(string) bool
-	metadataBytes     int                 // Cumulative metadata consumed in the stream.
-	commitIndexes     map[string]int      // Commit table index for each seen OID.
-	result            webfile.BlameResult // Complete result being constructed, published only at EOF.
+	reader        *bufio.Reader       // Porcelain stream with a bounded header buffer.
+	path          string              // Current repository-relative path.
+	metadataBytes int                 // Cumulative metadata consumed in the stream.
+	commitIndexes map[string]int      // Commit table index for each seen OID.
+	result        webfile.BlameResult // Complete result being constructed, published only at EOF.
 }
 
 // parseBlamePorcelain decodes attribution while verifying each echoed row.
 func parseBlamePorcelain(
-	stream io.Reader, path string, content []byte, allowPreviousPath func(string) bool,
+	stream io.Reader, path string, content []byte,
 ) (webfile.BlameResult, error) {
 	d := blameDecoder{
-		reader:            bufio.NewReaderSize(stream, blameHeaderLimit+1),
-		path:              path,
-		allowPreviousPath: allowPreviousPath,
-		metadataBytes:     0,
-		commitIndexes:     make(map[string]int),
-		result:            webfile.BlameResult{},
+		reader:        bufio.NewReaderSize(stream, blameHeaderLimit+1),
+		path:          path,
+		metadataBytes: 0,
+		commitIndexes: make(map[string]int),
+		result:        webfile.BlameResult{},
 	}
 	for {
 		header, err := d.header()
@@ -261,7 +259,7 @@ func (d *blameDecoder) recordCommit(row blameRow) error {
 		return errors.New("missing Git blame commit metadata")
 	}
 	previous := mo.None[string]()
-	if row.filename != d.path && d.allowPreviousPath != nil && d.allowPreviousPath(row.filename) {
+	if row.filename != d.path && validPath(row.filename) {
 		previous = mo.Some(row.filename)
 	}
 	d.commitIndexes[oid] = len(d.result.Commits)

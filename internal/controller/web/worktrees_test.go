@@ -226,7 +226,6 @@ func TestLiveCheckoutStatus(t *testing.T) {
 		status int
 		code   string
 	}{
-		{workspace.ErrWorkingDirectoryProtected, 403, "protected_path"},
 		{workspace.ErrMissingWorkingDirectory, 422, "missing_directory"},
 		{workspace.ErrStaleCheckout, 409, "stale_checkout"},
 	} {

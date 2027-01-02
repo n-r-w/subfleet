@@ -64,7 +64,7 @@ func (s *Service) ListDirectories(
 		)
 	}
 	browser := NewBrowser(s.files, home)
-	physical, path, traversal, err := browser.hostDirectory(targetPath)
+	physical, path, err := browser.hostDirectory(targetPath)
 	if err != nil {
 		return workbench.DirectoryListing{}, listingError(fmt.Errorf("list directory %q: %w", targetPath, err))
 	}
@@ -82,12 +82,11 @@ func (s *Service) ListDirectories(
 		}
 		childPath := filepath.Join(path, name)
 		childPhysical := filepath.Join(physical, name)
-		childTraversal := appendHostName(traversal, name)
-		info, statErr := browser.hostChild(childPhysical, childTraversal)
+		info, statErr := os.Stat(childPhysical)
 		if statErr != nil || !info.IsDir() {
 			continue
 		}
-		_, _, gitErr := s.files.ResolvePath(appendHostName(childTraversal, gitDir))
+		_, gitErr := os.Stat(filepath.Join(childPhysical, gitDir))
 		entries = append(entries, workbench.DirectoryEntry{
 			Name:  name,
 			Path:  childPath,
@@ -133,7 +132,7 @@ func (s *Service) FilterExistingDirectories(ctx context.Context, paths []string)
 func listingError(err error) error {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ENOTDIR) ||
 		errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, syscall.EINVAL) ||
-		errors.Is(err, filebrowser.ErrProtected) || errors.Is(err, filebrowser.ErrNotDirectory) {
+		errors.Is(err, filebrowser.ErrInvalidPath) || errors.Is(err, filebrowser.ErrNotDirectory) {
 		return fmt.Errorf("%w: %w", workbench.ErrInvalidDirectory, err)
 	}
 	return err

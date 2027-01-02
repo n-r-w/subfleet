@@ -19,26 +19,25 @@ const (
 	keepIgnored     = "--no-overwrite-ignore"
 )
 
-// Stage adds the selected admitted paths, without recursing into untracked replacements of tracked files.
+// Stage adds the selected paths, without recursing into untracked replacements of tracked files.
 func (s *Service) Stage(ctx context.Context, root string, paths []string, all bool) error {
-	if err := s.validateSelection(root, paths, all); err != nil {
+	if err := validateSelection(paths, all); err != nil {
 		return err
 	}
-	index, err := s.readIndex(ctx, root)
-	if err != nil {
-		return err
-	}
-	state, err := readStatus(ctx, root, allUntracked, read, index.excludes)
+	state, err := readStatus(ctx, root, allUntracked, read, nil)
 	if err != nil {
 		return err
 	}
 	var tracked, newPaths []string
 	for _, entry := range state.entries {
-		if !selected(entry.path, paths, all) || s.pathError(root, entry.path) != nil {
+		if !selected(entry.path, paths, all) {
 			continue
 		}
 		if entry.kind == untracked {
-			newPaths = append(newPaths, entry.path)
+			// Git also reports nested repositories as untracked directories.
+			if !strings.HasSuffix(entry.path, directorySuffix) {
+				newPaths = append(newPaths, entry.path)
+			}
 		} else if entry.y != unchanged || entry.kind == unmerged {
 			tracked = append(tracked, entry.path)
 		}
@@ -59,10 +58,10 @@ func (s *Service) Stage(ctx context.Context, root string, paths []string, all bo
 
 // Unstage removes changes from the index but preserves staged files' working copies.
 func (s *Service) Unstage(ctx context.Context, root string, paths []string, all bool) error {
-	if err := s.validateSelection(root, paths, all); err != nil {
+	if err := validateSelection(paths, all); err != nil {
 		return err
 	}
-	state, flags, err := s.mutationStatus(ctx, root)
+	state, flags, err := mutationStatus(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -84,26 +83,26 @@ func (s *Service) Unstage(ctx context.Context, root string, paths []string, all 
 	return run(ctx, root, write|literal, nil, io.Discard, append([]string{reset, head, endOptions}, target...)...)
 }
 
-// mutationStatus reads the admitted index and status, including intent-to-add alongside X flags.
-func (s *Service) mutationStatus(ctx context.Context, root string) (checkoutStatus, map[string]byte, error) {
-	index, state, err := s.readTrackedStatus(ctx, root)
+// mutationStatus reads the index and status, including intent-to-add alongside X flags.
+func mutationStatus(ctx context.Context, root string) (checkoutStatus, map[string]byte, error) {
+	state, err := readStatus(ctx, root, noUntracked, read, nil)
 	if err != nil {
 		return checkoutStatus{}, nil, err
 	}
-	flags, err := s.stagedFlags(ctx, root, index, state)
+	flags, err := stagedFlags(ctx, root, state)
 	return state, flags, err
 }
 
 // DiscardTracked restores selected unstaged edits and non-forcibly restores deleted tracked files.
 func (s *Service) DiscardTracked(ctx context.Context, root string, paths []string, all bool) error {
-	if err := s.validateSelection(root, paths, all); err != nil {
+	if err := validateSelection(paths, all); err != nil {
 		return err
 	}
-	state, flags, err := s.mutationStatus(ctx, root)
+	state, flags, err := mutationStatus(ctx, root)
 	if err != nil {
 		return err
 	}
-	mods, removals := s.discardPaths(root, paths, all, state.entries, flags)
+	mods, removals := discardPaths(paths, all, state.entries, flags)
 	if len(mods)+len(removals) == 0 {
 		return gitops.ErrNothingToDiscard
 	}
@@ -123,12 +122,12 @@ func (s *Service) DiscardTracked(ctx context.Context, root string, paths []strin
 }
 
 // discardPaths selects ordinary tracked worktree changes without interpreting unstaged additions as tracked files.
-func (s *Service) discardPaths(
-	root string, paths []string, all bool, entries []statusEntry, flags map[string]byte,
+func discardPaths(
+	paths []string, all bool, entries []statusEntry, flags map[string]byte,
 ) (mods, removals []string) {
 	for _, entry := range entries {
 		if entry.kind == unmerged || entry.submodule || flags[entry.path] == intentToAdd ||
-			!selected(entry.path, paths, all) || s.pathError(root, entry.path) != nil {
+			!selected(entry.path, paths, all) {
 			continue
 		}
 		switch entry.y {
@@ -143,7 +142,7 @@ func (s *Service) discardPaths(
 
 // DeleteUntracked verifies all exact leaves before removing any of them within the checkout root.
 func (s *Service) DeleteUntracked(ctx context.Context, root string, paths []string) (_ []string, err error) {
-	if validationErr := s.validateSelection(root, paths, false); validationErr != nil {
+	if validationErr := validateSelection(paths, false); validationErr != nil {
 		return nil, validationErr
 	}
 	dir, err := os.OpenRoot(root)

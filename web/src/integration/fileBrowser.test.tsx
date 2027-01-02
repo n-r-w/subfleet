@@ -799,7 +799,6 @@ describe('Workbench Files', () => {
       root: base,
       branch: 'master',
       unborn: false,
-      restricted: false,
 
       git_state: { ...checkoutState, branch: 'master' },
       files: [
@@ -944,7 +943,6 @@ describe('Workbench Files', () => {
       root: base,
       branch: 'master',
       unborn: false,
-      restricted: false,
 
       git_state: { ...checkoutState, branch: 'master' },
       files: [
@@ -1005,7 +1003,6 @@ describe('Workbench Files', () => {
       root: repoRoot,
       branch: 'master',
       unborn: false,
-      restricted: false,
 
       git_state: { ...checkoutState, branch: 'master' },
       files: [

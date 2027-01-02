@@ -22,6 +22,7 @@ import { matchesDiffSelection } from './useCheckout';
 import './changes.css';
 import {
   conflictPreview,
+  directoryPreview,
   type FileGroupKind,
   fileGroups,
   formatRefLabel,
@@ -89,9 +90,7 @@ export function ChangesTree({
     setConfirm({ action, paths: [...paths] });
   return (
     <>
-      {!groups.length && !data.restricted && (
-        <div>{commit ? 'No files in this commit.' : 'No local changes.'}</div>
-      )}
+      {!groups.length && <div>{commit ? 'No files in this commit.' : 'No local changes.'}</div>}
       {groups.map(({ kind, name, scope, files }) => (
         <TreeDisclosure
           key={kind}
@@ -266,9 +265,11 @@ function TreeLevel(props: TreeLevelProps) {
         const active = !!selected && matchesDiffSelection(selected, root, file.path, scope, true);
         const deleted = deletedPaths.has(file.path);
         const reference = checkoutReference(root, file.path, registeredBase);
-        const showTarget = onShowInFiles
-          ? projectFileTarget({ absPath: reference.absPath, baseDir: registeredBase, deleted })
-          : undefined;
+        const directory = file.preview === directoryPreview;
+        const showTarget =
+          onShowInFiles && !directory
+            ? projectFileTarget({ absPath: reference.absPath, baseDir: registeredBase, deleted })
+            : undefined;
         const statusTitle =
           file.status === '?'
             ? treeStatusTitles.untracked
@@ -296,7 +297,7 @@ function TreeLevel(props: TreeLevelProps) {
               onClick={() => open(root, file.path, scope)}
             >
               <span className="sf-tree-chevron" aria-hidden="true" />
-              <FileTypeIcon kind="file" name={name} size={16} />
+              <FileTypeIcon kind={directory ? 'dir' : 'file'} name={name} size={16} />
               <span className="sf-file-row-name">{name}</span>
               {file.local && <Layers file={file.local} />}
             </button>
@@ -316,7 +317,7 @@ function TreeLevel(props: TreeLevelProps) {
                 groupKind={groupKind}
                 level="file"
                 files={[file]}
-                omitEditor={deleted}
+                omitEditor={deleted || directory}
                 showTarget={showTarget}
                 onShowInFiles={onShowInFiles}
                 reference={reference}
@@ -413,7 +414,7 @@ function TreeActions({
   /** Determines the available action scope. */ level: 'file' | 'folder' | 'group';
   /** Complete selection, including filtered-out paths. */ files: Leaf[];
   /** Reference copy target when applicable. */ reference?: ReturnType<typeof checkoutReference>;
-  /** The file path is known to be absent on disk. */ omitEditor?: boolean;
+  /** The path is deleted or represents a directory rather than a file. */ omitEditor?: boolean;
   /** Resolved Project Files reveal state for a file row. */ showTarget?: ProjectFileTarget;
   /** Reveals a file in Project Files when hosted inside the Workbench. */
   onShowInFiles?: (path: string) => void;
@@ -423,18 +424,19 @@ function TreeActions({
   const { open, setOpen } = useRowMenu();
   const { items, manualDialog } = useReferenceActions({
     ...reference,
-    isDir: level === 'folder',
+    isDir: level === 'folder' || (level === 'file' && files[0]?.preview === directoryPreview),
     omitEditor,
     onAction: () => setOpen(false),
   });
   const { disabled = true, stagePrimary, run } = mutations ?? {};
-  const changes = !!mutations && groupKind === 'unstaged';
+  const stageable = files.filter(({ preview }) => preview !== directoryPreview);
+  const changes = !!mutations && groupKind === 'unstaged' && stageable.length > 0;
   const bulkChanges = changes && level !== 'file';
   const tracked = bulkChanges
-    ? files.filter(({ status }) => status !== '?').map(({ path }) => path)
+    ? stageable.filter(({ status }) => status !== '?').map(({ path }) => path)
     : [];
   const untracked = bulkChanges
-    ? files.filter(({ status }) => status === '?').map(({ path }) => path)
+    ? stageable.filter(({ status }) => status === '?').map(({ path }) => path)
     : [];
   const menu: NonNullable<MenuProps['items']> = [...items];
   if (level === 'file' && onShowInFiles && showTarget) {
@@ -528,7 +530,7 @@ function TreeActions({
           icon={<PlusOutlined />}
           onClick={(event) => {
             event.preventDefault();
-            run?.('stage', level === 'group' ? undefined : files.map(({ path }) => path));
+            run?.('stage', level === 'group' ? undefined : stageable.map(({ path }) => path));
           }}
         />
       )}

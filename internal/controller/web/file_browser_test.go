@@ -69,7 +69,7 @@ func TestBrowserHTTP(t *testing.T) {
 	require.Equal(t, webapi.WebFileBrowserErrorNotDirectory, hostError.Code)
 }
 
-// TestOpenWebFileHTTP checks that invalid scopes never reach grant admission and protected paths hide grant details.
+// TestOpenWebFileHTTP checks that invalid scopes never reach grant admission and invalid grants hide file details.
 func TestOpenWebFileHTTP(t *testing.T) {
 	t.Parallel()
 	// Arrange one denied open and a malformed scope.
@@ -100,7 +100,7 @@ func TestOpenWebFileHTTP(t *testing.T) {
 		return rec
 	}
 
-	// Act by posting a scope typo and then a protected host path.
+	// Act by posting a scope typo and then an invalid host grant.
 	bad := post(`{"task_id":"task","scope":"invalid","path":"/private"}`)
 	for _, body := range []string{
 		`{"task_id":"task","scope":"host","session_id":"member","path":"/private"}`,

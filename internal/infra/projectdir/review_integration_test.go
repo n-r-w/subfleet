@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -85,6 +84,7 @@ func TestReviewLayers(t *testing.T) {
 	writeReviewFile(t, dir, "binary", "\x00bytes")
 	writeReviewFile(t, dir, "big", strings.Repeat("a", 2<<20))
 	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "secret"), filepath.Join(dir, "link")))
+	runGit(t, dir, "init", "nested")
 	// Act and assert separate counts; rename source is not an extra status row.
 	status, err := svc.Status(ctx, dir)
 	require.NoError(t, err)
@@ -93,7 +93,17 @@ func TestReviewLayers(t *testing.T) {
 	for _, file := range status.Files {
 		byPath[file.Path] = file
 	}
-	require.Len(t, status.Files, 8)
+	require.Len(t, status.Files, 9)
+	require.Equal(t, review.Directory, byPath["nested"].Preview)
+	require.Equal(t, "?", byPath["nested"].Worktree.Status)
+	// Act on the directory itself.
+	nested, err := svc.Diff(ctx, dir, "nested", review.LayerUnstaged)
+	// Assert the entry explains why it has no file diff.
+	require.NoError(t, err)
+	require.Len(t, nested.Sections, 1)
+	require.Equal(t, review.Directory, nested.File.Preview)
+	require.Equal(t, review.SectionUnavailable, nested.Sections[0].Kind)
+	require.NotEmpty(t, nested.Sections[0].Diagnostic.OrEmpty())
 	require.Equal(t, mo.Some("old name"), byPath["a\tb\nc"].Original)
 	require.Equal(t, "M", byPath[literal].Index.Status)
 	require.Equal(t, "M", byPath[literal].Worktree.Status)
@@ -156,6 +166,15 @@ func TestReviewLayers(t *testing.T) {
 	// Assert an obsolete index entry does not trigger symlink descent or break the entire search.
 	require.NoError(t, err)
 	require.Empty(t, paths)
+	// Arrange an untracked checkout replacing a staged deletion.
+	runGit(t, dir, "rm", "gone")
+	runGit(t, dir, "init", "gone")
+	// Act and assert both layers remain reviewable.
+	replacement, err := svc.Diff(ctx, dir, "gone", review.LayerLocal)
+	require.NoError(t, err)
+	require.Len(t, replacement.Sections, 2)
+	require.Equal(t, review.SectionText, replacement.Sections[0].Kind)
+	require.Equal(t, review.Directory, replacement.Sections[1].Preview)
 	// Act after the untracked file disappears and with an arbitrary traversal.
 	require.NoError(t, os.Remove(filepath.Join(dir, "new file")))
 	for _, name := range []string{"new file", "../outside", "ignored", "old name"} {
@@ -169,38 +188,6 @@ func TestReviewLayers(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, more)
 	require.ElementsMatch(t, []string{literal, "a\tb\nc", ".gitignore", "big", "binary"}, matches)
-}
-
-// TestReviewProtection prevents Git itself from opening a blocked tracked file for comparison.
-func TestReviewProtection(t *testing.T) {
-	t.Parallel()
-	// Arrange a tracked file whose Git clean filter would fail if Git compared its bytes.
-	dir := reviewDir(t)
-	runGit(t, dir, "init")
-	writeReviewFile(t, dir, "denied", "old")
-	writeReviewFile(t, dir, "ordinary", "text")
-	runGit(t, dir, "add", ".")
-	writeReviewFile(t, dir, ".gitattributes", "denied filter=blocked\n")
-	runGit(t, dir, "config", "filter.blocked.required", "true")
-	runGit(t, dir, "config", "filter.blocked.clean", "false")
-	writeReviewFile(t, dir, "denied", "new")
-	old := time.Unix(1, 0)
-	require.NoError(t, os.Chtimes(filepath.Join(dir, "denied"), old, old))
-	svc := NewReview(hostfile.New(func(path string) bool { return filepath.Base(path) == "denied" }), "")
-	// Act on the checkout and one allowed file.
-	status, err := svc.Status(t.Context(), dir)
-	// Assert Git reports the accessible changes, never probing the excluded file to compute status.
-	require.NoError(t, err)
-	require.Len(t, status.Files, 2)
-	require.True(t, status.Restricted)
-	diff, err := svc.Diff(t.Context(), dir, "ordinary", review.LayerLocal)
-	require.NoError(t, err)
-	require.Len(t, diff.Sections, 1)
-	require.Equal(t, mo.Some("text"), diff.Sections[0].NewContent)
-	// Act directly on the protected name.
-	_, err = svc.Diff(t.Context(), dir, "denied", review.LayerLocal)
-	// Assert no preview can be selected.
-	require.ErrorIs(t, err, review.ErrProtected)
 }
 
 // TestReviewConflict checks unmerged files and gitlinks without opening them as ordinary files.
@@ -243,18 +230,18 @@ func TestReviewConflict(t *testing.T) {
 	require.Equal(t, []string{"file"}, matches)
 }
 
-// TestReviewFallback observes nested ignore rules and protection without a Git repository.
+// TestReviewFallback observes nested ignore rules without a Git repository.
 func TestReviewFallback(t *testing.T) {
 	t.Parallel()
-	// Arrange ignored siblings, a child override, a denied directory and an external symlink.
+	// Arrange ignored siblings, a child override and an external symlink.
 	dir := reviewDir(t)
 	writeReviewFile(t, dir, ".gitignore", "*.tmp\nskip/\n")
 	writeReviewFile(t, dir, "a/.gitignore", "!keep.tmp\n")
-	for _, path := range []string{"a/keep.tmp", "b/keep.tmp", "skip/keep", "secret/keep", ".hg/keep"} {
+	for _, path := range []string{"a/keep.tmp", "b/keep.tmp", "skip/keep", ".hg/keep"} {
 		writeReviewFile(t, dir, path, "")
 	}
 	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, "keep")))
-	svc := NewReview(hostfile.New(func(path string) bool { return strings.HasSuffix(path, "/secret") }), "")
+	svc := NewReview(hostfile.New(), "")
 	// Act and assert a non-Git directory permits search but not a clean status.
 	_, err := svc.Worktree(t.Context(), dir)
 	require.ErrorIs(t, err, review.ErrNotRepository)

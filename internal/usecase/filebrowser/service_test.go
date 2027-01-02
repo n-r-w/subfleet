@@ -66,24 +66,6 @@ func TestBrowserUsesTaskOrigin(t *testing.T) {
 	require.ErrorIs(t, err, web.ErrUnknownTask)
 }
 
-// TestProtectedProjectPath stays protected when used to request a grant.
-func TestProtectedProjectPath(t *testing.T) {
-	t.Parallel()
-	// Arrange a visible task with a denied project file.
-	ctrl := gomock.NewController(t)
-	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
-	svc := New(tasks, files)
-	ctx := t.Context()
-	tasks.EXPECT().
-		ResolveTaskCheckoutDirectory(ctx, "project", mo.None[string](), mo.None[string]()).
-		Return("/checkout", nil)
-	files.EXPECT().ValidateProjectFile(ctx, "/checkout", "private").Return("", ErrProtected)
-	// Act on a browser file selection.
-	_, err := svc.ResolveProjectFile(ctx, taskOpenOwner("project"), "private")
-	// Assert the grant boundary reports denial, not an ordinary filesystem error.
-	require.ErrorIs(t, err, webfile.ErrDenied)
-}
-
 // taskOpenOwner identifies a task for the file-admission tests.
 func taskOpenOwner(id string) webfile.BrowserOpenOwner {
 	return webfile.BrowserOpenOwner{
@@ -103,7 +85,7 @@ func TestPathSearchWatch(t *testing.T) {
 	tasks, files := NewMockWorkspaces(ctrl), NewMockBrowserFS(ctrl)
 	ctx := t.Context()
 	tasks.EXPECT().ResolveTaskCheckoutDirectory(ctx, "t", mo.None[string](), mo.Some("/linked")).Return("/linked", nil)
-	files.EXPECT().ResolveProjectDirectory(ctx, "/linked", "").Return("/linked", nil, nil)
+	files.EXPECT().ResolveProjectDirectory(ctx, "/linked", "").Return("/linked", nil)
 	interest := web.MonitorInterest{
 		Key:          "",
 		Kind:         web.MonitorSearch,

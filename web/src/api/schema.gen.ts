@@ -2935,7 +2935,7 @@ export interface components {
             index: components["schemas"]["WebChangeLayer"];
             worktree: components["schemas"]["WebChangeLayer"];
             /** @enum {string} */
-            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "directory" | "inaccessible";
             diagnostic?: string;
         };
         WebChangeLayer: {
@@ -2948,8 +2948,6 @@ export interface components {
             root: string;
             branch?: string;
             unborn: boolean;
-            /** @description Some changes were excluded by host policy. Empty files need not mean clean. */
-            restricted: boolean;
             files: components["schemas"]["WebChange"][];
             initial_git_error?: string;
             project_key?: string;
@@ -3135,7 +3133,7 @@ export interface components {
             added?: number;
             removed?: number;
             /** @enum {string} */
-            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "directory" | "inaccessible";
             diagnostic?: string;
         };
         /** @description Request native context compaction against the observed capability snapshot. */
@@ -3417,7 +3415,7 @@ export interface components {
          * @description Machine-readable failure code for file browser listings and search.
          * @enum {string}
          */
-        WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "protected_path" | "permission_denied" | "not_directory" | "internal_error" | "unknown_session";
+        WebFileBrowserErrorCode: "unknown_task" | "unknown_project" | "unknown_worktree" | "not_found" | "no_working_directory" | "missing_directory" | "stale_checkout" | "permission_denied" | "not_directory" | "internal_error" | "unknown_session";
         /** @description Conflict error returned when the file on disk changed before save. */
         WebFileConflictError: {
             /** @enum {string} */
@@ -3446,7 +3444,6 @@ export interface components {
             entries: {
                 [key: string]: components["schemas"]["WebFileDecoration"];
             };
-            restricted?: boolean;
             error?: string;
         };
         /**
@@ -3458,7 +3455,7 @@ export interface components {
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
          */
-        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "protected_path" | "non_regular_file" | "payload_too_large" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout" | "unknown_session";
+        WebFileErrorCode: "grant_invalid" | "file_not_found" | "permission_denied" | "non_regular_file" | "payload_too_large" | "internal_error" | "unknown_task" | "unknown_project" | "unknown_worktree" | "no_working_directory" | "missing_directory" | "stale_checkout" | "unknown_session";
         /** @description Structured error payload returned by Web Monitor file endpoints. */
         WebFileErrorDetail: {
             code: components["schemas"]["WebFileErrorCode"];
@@ -3629,7 +3626,7 @@ export interface components {
             code: components["schemas"]["WebGitErrorCode"];
         };
         /** @enum {string} */
-        WebGitErrorCode: "stale_index" | "branch_changed" | "nothing_staged" | "unresolved_conflicts" | "lease_rejected" | "diverged" | "checkout_conflict" | "invalid_path" | "invalid_ref" | "not_untracked" | "nothing_to_discard" | "no_remote" | "detached_head" | "unborn_branch" | "no_writing_backend" | "review_not_ready" | "duplicate_review" | "same_branch" | "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_directory" | "missing_directory" | "not_repository" | "git_unavailable" | "protected" | "stale" | "command_failed";
+        WebGitErrorCode: "stale_index" | "branch_changed" | "nothing_staged" | "unresolved_conflicts" | "lease_rejected" | "diverged" | "checkout_conflict" | "invalid_path" | "invalid_ref" | "not_untracked" | "nothing_to_discard" | "no_remote" | "detached_head" | "unborn_branch" | "no_writing_backend" | "review_not_ready" | "duplicate_review" | "same_branch" | "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_directory" | "missing_directory" | "not_repository" | "git_unavailable" | "stale" | "command_failed";
         WebGitFetch: {
             remote?: string;
         };
@@ -4403,7 +4400,7 @@ export interface components {
         } & components["schemas"]["WebReviewProblem"];
         WebReviewProblem: {
             /** @enum {string} */
-            code: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_directory" | "missing_directory" | "git_unavailable" | "not_repository" | "stale" | "protected" | "read_error";
+            code: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_directory" | "missing_directory" | "git_unavailable" | "not_repository" | "stale" | "read_error";
             error: string;
         };
         WebReviewWorkspace: {
@@ -5064,7 +5061,7 @@ export interface components {
          * @description Reasons a terminal request cannot be completed.
          * @enum {string}
          */
-        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "protected_path" | "stale_checkout" | "limit_reached" | "invalid_input" | "launch_unavailable";
+        WebTerminalErrorCode: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" | "unknown_terminal" | "no_working_directory" | "missing_directory" | "stale_checkout" | "limit_reached" | "invalid_input" | "launch_unavailable";
         /** @description Recorded scope and sessions, even when launches are unavailable. */
         WebTerminalListResponse: {
             cwd?: string;
@@ -5965,7 +5962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -6061,7 +6058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebFileErrorDetail"] | components["schemas"]["WebReviewError"];
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -6966,15 +6963,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8073,15 +8061,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -8249,15 +8228,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -8344,7 +8314,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -8881,15 +8851,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -8972,15 +8933,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9077,15 +9029,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -9168,15 +9111,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9273,15 +9207,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -9364,15 +9289,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9469,15 +9385,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -9567,15 +9474,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -9658,15 +9556,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9766,15 +9655,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -9857,15 +9737,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9962,15 +9833,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -10053,15 +9915,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10511,15 +10364,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebTerminalError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -10589,15 +10433,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebTerminalError"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -11624,15 +11459,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -11703,15 +11529,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebTaskWorktree"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -11777,15 +11594,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebTaskCheckouts"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -11928,15 +11736,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -12023,7 +11822,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebReviewError"] | components["schemas"]["WebFileErrorDetail"];
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -12369,15 +12168,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -12460,15 +12250,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12565,15 +12346,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -12656,15 +12428,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12761,15 +12524,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -12852,15 +12606,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12957,15 +12702,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -13055,15 +12791,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -13146,15 +12873,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13254,15 +12972,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -13345,15 +13054,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13450,15 +13150,6 @@ export interface operations {
                     "application/json": components["schemas"]["WebGitError"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -13541,15 +13232,6 @@ export interface operations {
             };
             /** @description The server could not understand the request due to invalid syntax. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebGitError"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13677,15 +13359,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebMentions"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebReviewError"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -14701,15 +14374,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebTerminalError"];
-                };
-            };
             /** @description The server cannot find the requested resource. */
             404: {
                 headers: {
@@ -14779,15 +14443,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
-                };
-            };
-            /** @description Access is forbidden. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebTerminalError"];
                 };
             };
             /** @description The server cannot find the requested resource. */

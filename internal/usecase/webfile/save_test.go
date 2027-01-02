@@ -55,8 +55,6 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 		Path: abs,
 	}, nil).Times(5)
 	resolver.EXPECT().ResolveHostFile(ctx, owner, abs).Return(abs, nil).Times(2)
-	reader.EXPECT().IsDenied(abs).Return(false).AnyTimes()
-	reader.EXPECT().IsDenied("/repo/docs/other.txt").Return(false)
 
 	reader.EXPECT().Open(ctx, abs).Return(HostFile{
 		Path:    abs,
@@ -157,7 +155,7 @@ func TestGrantProvenanceSeparatesProjectAndHostOpens(t *testing.T) {
 	require.Equal(t, mo.Some(filerevision.Hash([]byte(savedHost))), hostSaved.ContentHash)
 }
 
-// TestSaveFileValidationAndErrors covers validation caps, conflict hashes, stale checkouts, and policy denials.
+// TestSaveFileValidationAndErrors covers validation caps, conflict hashes and stale checkouts.
 func TestSaveFileValidationAndErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange a service with active host and project grants.
@@ -169,7 +167,6 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	svc := New(reader, hostWriter, projectWriter, time.Now, "", mo.None[string](), resolver, nil, nil, nil, nil)
 	ctx := t.Context()
 
-	reader.EXPECT().IsDenied("/host.txt").Return(false).Times(2)
 	hostToken := svc.IssueGrant(sessionOrigin("s1"), "/host.txt")
 
 	owner := BrowserOpenOwner{
@@ -191,7 +188,6 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 		Root: "/wt1",
 		Path: "/wt1/a.go",
 	}, nil)
-	reader.EXPECT().IsDenied("/wt1/a.go").Return(false)
 	reader.EXPECT().Open(ctx, "/wt1/a.go").Return(HostFile{
 		Path:    "/wt1/a.go",
 		Size:    2,
@@ -255,7 +251,6 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 	require.Equal(t, "cur123", conflict.CurrentHash)
 
 	// Act and assert host writer target eligibility errors map to typed non-conflict controller sentinels.
-	reader.EXPECT().IsDenied("/host.txt").Return(false).Times(2)
 	hostWriter.EXPECT().
 		WriteHostFile(ctx, "/host.txt", []byte("next"), "old", gomock.Any()).
 		Return(WriteOutcome{}, ErrFileTooLarge)
@@ -294,15 +289,6 @@ func TestSaveFileValidationAndErrors(t *testing.T) {
 		ExpectedHash: "old",
 	})
 	require.ErrorIs(t, err, web.ErrFileGrantInvalid)
-
-	// Act and assert host policy denial after grant issuance returns ErrFileProtectedPath without invoking writer.
-	reader.EXPECT().IsDenied("/host.txt").Return(true)
-	_, err = svc.SaveFile(ctx, web.SaveFileCommand{
-		Token:        hostToken,
-		Content:      "next",
-		ExpectedHash: "old",
-	})
-	require.ErrorIs(t, err, web.ErrFileProtectedPath)
 
 	// Act and assert moved checkout root returns ErrStaleCheckout, missing file returns ErrFileNotFound,
 	// and removed project/worktree returns ErrFileGrantInvalid.
@@ -392,12 +378,11 @@ func TestSaveCheckoutFileValidationAndErrorMapping(t *testing.T) {
 	require.Equal(t, "h1", saved.ContentHash)
 	require.Equal(t, int64(3), saved.Size)
 
-	// Act and assert typed error mappings preserve conflict hash, protection, target eligibility, and OS classifications.
+	// Act and assert typed error mappings preserve conflict hash, target eligibility, and OS classifications.
 	cases := []struct {
 		writerErr error
 		wantErr   error
 	}{
-		{ErrDenied, review.ErrProtected},
 		{ErrInvalidPath, web.ErrBrowserInvalidInput},
 		{ErrNotFound, web.ErrFileNotFound},
 		{ErrPermission, web.ErrFilePermissionDenied},
@@ -442,8 +427,6 @@ func TestSaveFileBuildsViewFromCommittedOutcomeWithoutReopening(t *testing.T) {
 	const submitted = "See [Spec](spec.txt)\n"
 	submittedHash := filerevision.Hash([]byte(submitted))
 
-	reader.EXPECT().IsDenied(linkPath).Return(false).Times(2)
-	reader.EXPECT().IsDenied("/real/dir/spec.txt").Return(false)
 	token := svc.IssueGrant(sessionOrigin("s1"), linkPath)
 
 	// Note: reader.Open is intentionally NOT expected; any post-rename reread fails the mock immediately.

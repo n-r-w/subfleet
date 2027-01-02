@@ -15,21 +15,22 @@ import (
 
 // Status and index record markers used by staging, discard and inspection.
 const (
-	statusCommand = "status"
-	porcelainV2   = "--porcelain=v2"
-	noUntracked   = "--untracked-files=no"
-	allUntracked  = "--untracked-files=all"
-	unmerged      = "u"
-	untracked     = "?"
-	unchanged     = '.'
-	deleted       = 'D'
-	modified      = 'M'
-	typeChanged   = 'T'
-	indexStage    = "--stage"
-	listFiles     = "ls-files"
-	diffCommand   = "diff"
-	cached        = "--cached"
-	nameOnly      = "--name-only"
+	statusCommand   = "status"
+	porcelainV2     = "--porcelain=v2"
+	noUntracked     = "--untracked-files=no"
+	allUntracked    = "--untracked-files=all"
+	directorySuffix = "/"
+	unmerged        = "u"
+	untracked       = "?"
+	unchanged       = '.'
+	deleted         = 'D'
+	modified        = 'M'
+	typeChanged     = 'T'
+	indexStage      = "--stage"
+	listFiles       = "ls-files"
+	diffCommand     = "diff"
+	cached          = "--cached"
+	nameOnly        = "--name-only"
 )
 
 // statusEntry is a porcelain v2 observation with independent index and worktree columns.
@@ -91,6 +92,10 @@ func parseEntry(record string) (statusEntry, error) {
 	const submodulePrefix = "S"
 	kind, path, _ := strings.Cut(record, " ")
 	if kind == untracked {
+		// Retain Git's directory marker for mutation selection, validating only the name.
+		if err := pathError(strings.TrimSuffix(path, directorySuffix)); err != nil {
+			return statusEntry{}, err
+		}
 		return statusEntry{
 			kind:      kind,
 			path:      path,
@@ -112,6 +117,9 @@ func parseEntry(record string) (statusEntry, error) {
 	if len(fields) != count || len(fields[1]) != 2 {
 		return statusEntry{}, fmt.Errorf("invalid Git status record %q", record)
 	}
+	if err := pathError(fields[count-1]); err != nil {
+		return statusEntry{}, err
+	}
 	return statusEntry{
 		kind:      kind,
 		path:      fields[count-1],
@@ -121,26 +129,27 @@ func parseEntry(record string) (statusEntry, error) {
 	}, nil
 }
 
-// indexView holds admitted staged entries and the paths Git must not inspect on status reads.
+// indexView preserves the full index for fingerprinting and conflict reporting.
 type indexView struct {
-	entries      []string // Admitted mode, OID, stage and path records, in Git order.
-	excludes     []string // Protected literal pathspec exclusions.
-	conflicts    []string // Admitted unresolved conflict paths.
-	hasConflicts bool     // Present even when every conflicted path is protected.
+	raw       string   // Complete NUL-delimited index records in Git order.
+	conflicts []string // Unresolved conflict paths.
 }
 
-// readIndex applies the host policy before Git compares staged files with working files.
-func (s *Service) readIndex(ctx context.Context, root string) (indexView, error) {
+// readIndex reads every stage, including unresolved conflicts.
+func readIndex(ctx context.Context, root string) (indexView, error) {
 	raw, err := output(ctx, root, read, listFiles, indexStage, zero, endOptions)
 	if err != nil {
 		return indexView{}, err
 	}
-	return s.filterIndex(root, raw)
+	return parseIndex(raw)
 }
 
-// filterIndex projects the index, preserving the original Git representations for hashing.
-func (s *Service) filterIndex(root, raw string) (indexView, error) {
-	var result indexView
+// parseIndex validates the index, preserving the original Git representations for hashing.
+func parseIndex(raw string) (indexView, error) {
+	result := indexView{
+		raw:       raw,
+		conflicts: nil,
+	}
 	for row := range strings.SplitSeq(strings.TrimSuffix(raw, "\x00"), "\x00") {
 		if row == "" {
 			continue
@@ -151,22 +160,18 @@ func (s *Service) filterIndex(root, raw string) (indexView, error) {
 		}
 		const stageZero = " 0"
 		conflict := !strings.HasSuffix(metadata, stageZero)
-		result.hasConflicts = result.hasConflicts || conflict
-		if s.pathError(root, path) != nil {
-			result.excludes = append(result.excludes, literalExclude+path)
-			continue
+		if err := pathError(path); err != nil {
+			return indexView{}, err
 		}
 		if conflict {
 			result.conflicts = append(result.conflicts, path)
 		}
-		result.entries = append(result.entries, row)
 	}
-	result.excludes = slices.Compact(result.excludes)
 	result.conflicts = slices.Compact(result.conflicts)
 	return result, nil
 }
 
-// readStatus observes status either for all admitted paths or for literal selections.
+// readStatus observes status either for all paths or for literal selections.
 func readStatus(
 	ctx context.Context, root, untrackedMode string, mode commandMode, paths []string,
 ) (checkoutStatus, error) {
@@ -181,23 +186,23 @@ func readStatus(
 	return parseStatus(raw)
 }
 
-// readTrackedStatus combines the admitted index and tracked status without scanning untracked files.
-func (s *Service) readTrackedStatus(ctx context.Context, root string) (indexView, checkoutStatus, error) {
-	index, err := s.readIndex(ctx, root)
+// readTrackedStatus combines the index and tracked status without scanning untracked files.
+func readTrackedStatus(ctx context.Context, root string) (indexView, checkoutStatus, error) {
+	index, err := readIndex(ctx, root)
 	if err != nil {
 		return indexView{}, checkoutStatus{}, err
 	}
-	state, err := readStatus(ctx, root, noUntracked, read, index.excludes)
+	state, err := readStatus(ctx, root, noUntracked, read, nil)
 	return index, state, err
 }
 
 // stagedFlags records only X, supplemented by an index-only observation of intent-to-add paths.
-func (s *Service) stagedFlags(
-	ctx context.Context, root string, index indexView, state checkoutStatus,
+func stagedFlags(
+	ctx context.Context, root string, state checkoutStatus,
 ) (map[string]byte, error) {
 	flags := make(map[string]byte)
 	for _, entry := range state.entries {
-		if entry.x != unchanged && s.pathError(root, entry.path) == nil {
+		if entry.x != unchanged {
 			flags[entry.path] = entry.x
 		}
 	}
@@ -205,12 +210,17 @@ func (s *Service) stagedFlags(
 	// Ask Git which entries it would show if intent-to-add were visible in the cached diff.
 	const showIntent = "--ita-visible-in-index"
 	args := []string{diffCommand, cached, showIntent, noRenames, noExternal, noTextconv, nameOnly, zero, endOptions}
-	raw, err := output(ctx, root, read, append(args, index.excludes...)...)
+	raw, err := output(ctx, root, read, args...)
 	if err != nil {
 		return nil, err
 	}
-	for path := range strings.SplitSeq(strings.TrimSuffix(raw, "\x00"), "\x00") {
-		if _, ok := flags[path]; !ok && s.pathError(root, path) == nil {
+	for raw != "" {
+		var path string
+		path, raw, _ = strings.Cut(raw, "\x00")
+		if pathErr := pathError(path); pathErr != nil {
+			return nil, pathErr
+		}
+		if _, ok := flags[path]; !ok {
 			flags[path] = intentToAdd
 		}
 	}
@@ -220,16 +230,14 @@ func (s *Service) stagedFlags(
 // intentToAdd distinguishes a placeholder from staged additions with the same empty blob.
 const intentToAdd = 'I'
 
-// indexHash fingerprints admitted index rows and staged-only flags; no staged changes yield no hash.
-func (s *Service) indexHash(ctx context.Context, root string, index indexView, state checkoutStatus) (string, error) {
-	flags, err := s.stagedFlags(ctx, root, index, state)
+// indexHash fingerprints index rows and staged-only flags; no staged changes yield no hash.
+func indexHash(ctx context.Context, root string, index indexView, state checkoutStatus) (string, error) {
+	flags, err := stagedFlags(ctx, root, state)
 	if err != nil || len(flags) == 0 {
 		return "", err
 	}
 	digest := sha256.New()
-	for _, row := range index.entries {
-		_, _ = digest.Write([]byte(row + "\x00"))
-	}
+	_, _ = digest.Write([]byte(index.raw))
 	for _, path := range slices.Sorted(maps.Keys(flags)) {
 		_, _ = digest.Write([]byte{flags[path]})
 		_, _ = digest.Write([]byte(path + "\x00"))

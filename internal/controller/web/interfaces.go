@@ -561,7 +561,6 @@ var (
 	ErrFileGrantInvalid     = errors.New("invalid or expired file link")
 	ErrFileNotFound         = errors.New("file not found")
 	ErrFilePermissionDenied = errors.New("permission denied")
-	ErrFileProtectedPath    = errors.New("protected path")
 	ErrFileNonRegular       = errors.New("not a regular file")
 	ErrFilePayloadTooLarge  = errors.New("file content exceeds the size limit")
 	ErrFileTooLarge         = errors.New("target file exceeds the editable size limit")

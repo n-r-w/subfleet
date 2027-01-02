@@ -30,7 +30,6 @@ export const mixedChanges: Changes = {
   root: '/repo',
   branch: 'feat',
   unborn: false,
-  restricted: false,
 
   git_state: checkoutState,
   files: [

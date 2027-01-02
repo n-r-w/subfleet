@@ -30,7 +30,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/promptsuggestion"
 	"github.com/n-r-w/subfleet/internal/domain/quota"
 	domainsettings "github.com/n-r-w/subfleet/internal/domain/settings"
-	"github.com/n-r-w/subfleet/internal/infra/antigravity"
 	navinfra "github.com/n-r-w/subfleet/internal/infra/codenav"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
@@ -189,10 +188,7 @@ func New(
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.ACP: acpDriver,
 	})
-	agDenier := antigravity.NewAuthPathDenier(func() []string {
-		return acpDriver.ProtectedPaths(agents.Config())
-	})
-	hostFiles := hostfile.New(agDenier)
+	hostFiles := hostfile.New()
 	dirs := projectdir.New(hostFiles)
 	runs := runstore.New(db)
 	executionStore := executionrepo.New(db, runs)
@@ -305,7 +301,7 @@ func New(
 	hostUser := projectdir.HostUser()
 	browser := projectdir.NewBrowser(hostFiles, homeDir)
 	fileBrowser := filebrowser.New(checkouts, browser)
-	gitOpsAdapter := gitopsinfra.New(hostFiles, git)
+	gitOpsAdapter := gitopsinfra.New(git)
 	webFiles := webfile.New(
 		hostFiles,
 		hostFiles,

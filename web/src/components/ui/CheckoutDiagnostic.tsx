@@ -9,7 +9,6 @@ const messages = new Map([
   ['missing_directory', 'Working directory not found'],
   ['stale_checkout', gone],
   ['unknown_session', gone],
-  ['protected_path', 'Directory is protected'],
   ['no_working_directory', noWorkingDirectory],
 ]);
 /** Disclosure label for the original daemon message. */

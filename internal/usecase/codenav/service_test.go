@@ -161,7 +161,7 @@ func TestReferenceNavigation(t *testing.T) {
 		DisplayPath: "/b",
 		ReadOnly:    true,
 	}, nil)
-	files.EXPECT().Grant(gomock.Any(), "/private", "/private").Return(nav.Target{}, web.ErrFileProtectedPath)
+	files.EXPECT().Grant(gomock.Any(), "/private", "/private").Return(nav.Target{}, web.ErrFilePermissionDenied)
 	// Act on the unsaved revision.
 	result, err := nav.New(access, engine).
 		NavigateCode(t.Context(), web.CodeNavigationCommand{

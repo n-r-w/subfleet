@@ -14,7 +14,7 @@ import (
 )
 
 // checkBrowserParity verifies host browsing and grant admission on each real listener.
-func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected string) {
+func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, providerHome string) {
 	t.Helper()
 	// Arrange an Operator client using the same listener Host header as transcript reads.
 	client, err := operator.NewClientWithResponses(
@@ -47,15 +47,17 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 		CheckProjects: nil,
 	})
 	require.NoError(t, err)
-	// Assert the protected folder alias is omitted and the protected .git target is not a marker.
-	require.Len(t, host.JSON200.Entries, 1)
+	// Assert both listings follow directory aliases and the picker recognizes the linked Git marker.
+	require.Len(t, host.JSON200.Entries, 2)
 	require.Equal(t, "folder", host.JSON200.Entries[0].Name)
 	require.NotNil(t, picker.JSON200, string(picker.Body))
-	require.Len(t, picker.JSON200.Entries, 1)
+	require.Len(t, picker.JSON200.Entries, 2)
 	require.Equal(t, "folder", picker.JSON200.Entries[0].Name)
-	require.False(t, picker.JSON200.Entries[0].IsGit)
+	require.True(t, picker.JSON200.Entries[0].IsGit)
+	require.Equal(t, "provider-folder", host.JSON200.Entries[1].Name)
+	require.Equal(t, "provider-folder", picker.JSON200.Entries[1].Name)
 
-	// Act on a normal host file with no registered Project origin for this task.
+	// Act on a host file alias with no registered Project origin for this task.
 	opened, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
 		SessionId:    nil,
 		WorktreePath: nil,
@@ -63,7 +65,7 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 		ProjectKey:   nil,
 		WorktreeId:   nil,
 		Scope:        operator.WebOpenFileScopeHost,
-		Path:         filepath.Join(cwd, "source.go"),
+		Path:         filepath.Join(cwd, "alias.txt"),
 	})
 	// Assert the new grant uses the usual task attribution.
 	require.NoError(t, err)
@@ -73,35 +75,31 @@ func checkBrowserParity(t *testing.T, endpoint viewerEndpoint, cwd, protected st
 	// Act on the content endpoint with the issued token.
 	_, body := viewerRequest(t, endpoint, http.MethodGet, viewerAPI+opened.JSON200.Token+"/content", nil, http.StatusOK)
 	// Assert the token authorizes reading the selected file.
-	require.Contains(t, string(body), "package main")
+	require.Equal(t, "synthetic only", string(body))
 
-	// Act on a deliberately absent child to distinguish policy refusal from probing a missing target.
-	denied, err := client.ListHostEntriesWithResponse(ctx, &operator.ListHostEntriesParams{
-		Path:       new(filepath.Join(protected, "absent")),
+	// Act on missing children directly and through the provider directory alias.
+	listing, err := client.ListHostEntriesWithResponse(ctx, &operator.ListHostEntriesParams{
+		Path:       new(filepath.Join(providerHome, "absent")),
 		ShowHidden: nil,
 		DirsOnly:   nil,
 		Prefix:     nil,
 	})
-	// Assert the path is protected rather than missing.
 	require.NoError(t, err)
-	require.NotNil(t, denied.JSON403, string(denied.Body))
-	require.Equal(t, operator.WebFileBrowserErrorProtectedPath, denied.JSON403.Code)
-	for _, path := range []string{filepath.Join(cwd, "alias.txt"), filepath.Join(cwd, "protected-folder", "absent")} {
-		// Act on protected aliases before requesting a host grant.
-		blocked, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
-			SessionId:    nil,
-			WorktreePath: nil,
-			TaskId:       &id,
-			ProjectKey:   nil,
-			WorktreeId:   nil,
-			Scope:        operator.WebOpenFileScopeHost,
-			Path:         path,
-		})
-		// Assert policy results cannot distinguish direct, aliased or missing protected targets.
-		require.NoError(t, err)
-		require.NotNil(t, blocked.JSON403, string(blocked.Body))
-		require.Equal(t, operator.WebFileErrorProtectedPath, blocked.JSON403.Code)
-	}
+	missing, err := client.OpenWebFileWithResponse(ctx, operator.WebOpenFileRequest{
+		SessionId:    nil,
+		WorktreePath: nil,
+		TaskId:       &id,
+		ProjectKey:   nil,
+		WorktreeId:   nil,
+		Scope:        operator.WebOpenFileScopeHost,
+		Path:         filepath.Join(cwd, "provider-folder", "absent"),
+	})
+	// Assert each endpoint reports its own missing-target error.
+	require.NoError(t, err)
+	require.NotNil(t, listing.JSON404, string(listing.Body))
+	require.Equal(t, operator.WebFileBrowserErrorNotFound, listing.JSON404.Code)
+	require.NotNil(t, missing.JSON404, string(missing.Body))
+	require.Equal(t, operator.WebFileErrorFileNotFound, missing.JSON404.Code)
 }
 
 // checkMemberFiles verifies member-relative reads and ownership on the real Operator listener.

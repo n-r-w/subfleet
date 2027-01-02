@@ -518,7 +518,6 @@ export function saveDiffFile(
         status === 413 ||
         detail.code === 'file_not_found' ||
         detail.code === 'permission_denied' ||
-        detail.code === 'protected_path' ||
         detail.code === 'non_regular_file' ||
         detail.code === 'payload_too_large'
       ) {

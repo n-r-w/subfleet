@@ -185,14 +185,13 @@ func TestLocalDiffAddAndDelete(t *testing.T) {
 	}
 }
 
-// TestLocalDiffOpaque denies side bodies for protected, binary, oversized, or escaping entries.
+// TestLocalDiffOpaque denies side bodies for binary, oversized, or escaping entries.
 func TestLocalDiffOpaque(t *testing.T) {
 	t.Parallel()
 	// Arrange a checkout with non-text entries and an escaping untracked symlink.
 	dir := reviewDir(t)
-	svc := NewReview(hostfile.New(func(path string) bool { return filepath.Base(path) == "protected" }), "")
+	svc := NewReview(hostfile.New(), "")
 	runGit(t, dir, "init", "-b", "work")
-	writeReviewFile(t, dir, "protected", "secret")
 	writeReviewFile(t, dir, "binary", "\x00")
 	writeReviewFile(t, dir, "oversized", strings.Repeat("x", review.MaxPreviewBlobBytes+1))
 	outside := t.TempDir()
@@ -213,9 +212,6 @@ func TestLocalDiffOpaque(t *testing.T) {
 		require.True(t, sec.NewContent.IsNone())
 		require.True(t, sec.Diagnostic.IsSome())
 	}
-	// Act and assert the protected path is rejected outright.
-	_, err := svc.Diff(t.Context(), dir, "protected", review.LayerUnstaged)
-	require.ErrorIs(t, err, review.ErrProtected)
 }
 
 // TestLocalDiffIndependentLayerClassification verifies that opaque HEAD or worktree sides do not taint
@@ -345,7 +341,6 @@ func TestLocalDiffPinnedIndexConsistency(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed file with distinct HEAD, index, and worktree snapshots.
 	dir := reviewDir(t)
-	svc := NewReview(hostfile.New(), "")
 	runGit(t, dir, "init", "-b", "work")
 	runGit(t, dir, "config", "user.name", "Review")
 	runGit(t, dir, "config", "user.email", "review@example.com")
@@ -356,7 +351,7 @@ func TestLocalDiffPinnedIndexConsistency(t *testing.T) {
 	runGit(t, dir, "add", "app.txt")
 	writeReviewFile(t, dir, "app.txt", "v2\n")
 
-	status, _, meta, err := svc.readStatus(t.Context(), dir, mo.Some("app.txt"), false)
+	status, _, meta, err := readStatus(t.Context(), dir, mo.Some("app.txt"), false)
 	require.NoError(t, err)
 	require.Len(t, status.Files, 1)
 	file := status.Files[0]

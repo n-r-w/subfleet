@@ -8,7 +8,7 @@ import (
 	"github.com/samber/mo"
 )
 
-// Terminal-specific operation errors; directory errors reuse file browser policy outcomes.
+// Terminal-specific operation errors; directory errors reuse checkout outcomes.
 var (
 	// ErrUnknownTerminal reports an absent terminal ID.
 	ErrUnknownTerminal = errors.New("unknown terminal")

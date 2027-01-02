@@ -42,11 +42,11 @@ func (s *Service) resolutionFailed(state *interestState, err error) {
 // retryableResolution treats definite policy and logical ownership refusals differently from transient I/O.
 func retryableResolution(err error) bool {
 	for _, terminal := range []error{
-		context.Canceled, fs.ErrPermission, web.ErrBrowserProtectedPath, web.ErrBrowserInvalidInput,
+		context.Canceled, fs.ErrPermission, web.ErrBrowserInvalidInput,
 		web.ErrBrowserPermissionDenied,
 		review.ErrUnknownTask, review.ErrUnknownSession,
 		web.ErrUnknownTask, web.ErrUnknownSession, web.ErrUnknownProject, web.ErrUnknownWorktree,
-		review.ErrNotRepository, review.ErrProtected, review.ErrUnknownDirectory, workspace.ErrWorkingDirectoryProtected,
+		review.ErrNotRepository, review.ErrUnknownDirectory,
 		workspace.ErrProjectNotFound, workspace.ErrWorktreeNotFound, workspace.ErrWorktreeRemoved, workspace.ErrNotGitProject,
 	} {
 		if errors.Is(err, terminal) {

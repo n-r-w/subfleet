@@ -433,10 +433,7 @@ export function FileViewer({
         {
           overrideExpectedHash,
           onError: (saveErr) => {
-            if (
-              saveErr instanceof WebFileApiError &&
-              (saveErr.code === 'grant_invalid' || saveErr.code === 'protected_path')
-            ) {
+            if (saveErr instanceof WebFileApiError && saveErr.code === 'grant_invalid') {
               setSaveDenial(saveErr);
               setAdmittedSourceFile(undefined);
               setDeniedSnapshot(queryClient.getQueryData<WebFileResponse>(queryKey));

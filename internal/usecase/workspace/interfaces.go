@@ -83,7 +83,7 @@ type Repository interface {
 // ErrProjectCleanup identifies a failed attempt to remove an unfinished project directory.
 var ErrProjectCleanup = errors.New("failed to remove partial project")
 
-// DirResolver prepares and observes host directories under the host path policy.
+// DirResolver prepares and verifies physical host directories.
 type DirResolver interface {
 	ResolveWorkingDirectory(string) (string, error)
 	ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)

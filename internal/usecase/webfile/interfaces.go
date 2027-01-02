@@ -16,11 +16,10 @@ import (
 
 // Host access errors retain the underlying OS cause when available.
 var (
-	ErrDenied       = errors.New("protected path")
 	ErrNotFound     = errors.New("missing host file")
 	ErrPermission   = errors.New("host permission denied")
 	ErrNonRegular   = errors.New("non-regular host file")
-	ErrInvalidPath  = errors.New("invalid relative file path")
+	ErrInvalidPath  = errors.New("invalid file path")
 	ErrConflict     = errors.New("file changed on disk before save")
 	ErrFileTooLarge = errors.New("target file exceeds the editable size limit")
 	ErrBinaryFile   = errors.New("target file is not editable UTF-8 text")
@@ -190,7 +189,7 @@ type RootVerifier interface {
 
 // NavigationFS admits project paths beneath an already authorized root.
 type NavigationFS interface {
-	// NavigationFile rejects protected paths, links and non-regular files.
+	// NavigationFile rejects links and non-regular files.
 	NavigationFile(ctx context.Context, root, relPath string) (string, error)
 	// NavigationPaths returns bounded absolute candidates and a truncation flag.
 	NavigationPaths(ctx context.Context, root string) ([]string, bool, error)
@@ -242,7 +241,7 @@ type ProjectFileWriter interface {
 
 // HostFileWriter atomically replaces existing admitted regular host files.
 type HostFileWriter interface {
-	// WriteHostFile enforces host path policy across symlink hops, validates target eligibility and expectedHash,
+	// WriteHostFile validates target eligibility and expectedHash,
 	// and atomically replaces the target.
 	WriteHostFile(
 		ctx context.Context,
@@ -253,10 +252,9 @@ type HostFileWriter interface {
 	) (WriteOutcome, error)
 }
 
-// HostFileReader checks policy without I/O during projection and again when opening.
+// HostFileReader checks availability and opens regular files.
 type HostFileReader interface {
 	IsRegular(path string) bool
-	IsDenied(path string) bool
 	Open(ctx context.Context, path string) (HostFile, error)
 }
 

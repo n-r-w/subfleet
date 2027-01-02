@@ -327,7 +327,7 @@ func TestWorkspaceErrorDetails(t *testing.T) {
 		code    string
 		field   string
 	}{
-		{errors.Join(workspace.ErrWorkingDirectoryProtected, fs.ErrPermission), 403, "protected_path", ""},
+		{fs.ErrPermission, 403, "permission_denied", ""},
 		{errors.Join(workspace.ErrStaleCheckout, fs.ErrNotExist), 409, "stale_checkout", ""},
 		{errors.Join(workspace.ErrMissingWorkingDirectory, fs.ErrNotExist), 422, "missing_directory", ""},
 		{errors.Join(workspace.ErrImportNotEligible, fs.ErrNotExist), 422, "import_not_eligible", ""},

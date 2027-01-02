@@ -18,7 +18,6 @@ var (
 	ErrGitUnavailable   = errors.New("cannot run Git")
 	ErrNotRepository    = errors.New("not a Git repository")
 	ErrStale            = errors.New("checkout or changed path is no longer current")
-	ErrProtected        = errors.New("protected workspace path")
 )
 
 // MaxPreviewBlobBytes bounds each side of a textual comparison.
@@ -34,6 +33,7 @@ const (
 	Oversized    Preview = "oversized"
 	Conflict     Preview = "conflict"
 	Submodule    Preview = "submodule"
+	Directory    Preview = "directory"
 	Inaccessible Preview = "inaccessible"
 )
 
@@ -61,7 +61,7 @@ type Change struct {
 	Index, Worktree Layer
 	// Preview classifies whether a textual diff can be displayed.
 	Preview Preview
-	// Diagnostic explains why a preview is unavailable or restricted.
+	// Diagnostic explains why a preview is unavailable.
 	Diagnostic string
 }
 
@@ -75,8 +75,6 @@ type Status struct {
 	Unborn bool
 	// Files lists changed entries relative to HEAD and the index.
 	Files []Change
-	// Restricted means protected paths were omitted; an empty set does not establish a clean checkout.
-	Restricted bool
 }
 
 // LayerSelection chooses which local Git diff layers to include in a comparison.

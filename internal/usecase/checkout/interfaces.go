@@ -37,9 +37,9 @@ type TaskCheckout struct {
 	Removed bool
 }
 
-// DirResolver resolves live directories under host path policy.
+// DirResolver resolves live directories.
 type DirResolver interface {
-	// ResolveWorkingDirectory returns the canonical physical directory after policy checks.
+	// ResolveWorkingDirectory returns the canonical physical directory.
 	ResolveWorkingDirectory(path string) (string, error)
 }
 
@@ -65,7 +65,7 @@ type ReviewOrigins interface {
 	ReviewDirectories(context.Context, string) ([]ReviewOrigin, error)
 }
 
-// RootReader discovers live Git roots under host path policy.
+// RootReader discovers live Git roots.
 type RootReader interface {
 	// Worktree returns the physical Git top level containing cwd.
 	Worktree(ctx context.Context, cwd string) (string, error)

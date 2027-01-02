@@ -251,9 +251,6 @@ func fileError(err error) (int, webapi.WebFileErrorDetail) {
 		status, detail.Code = http.StatusNotFound, webapi.WebFileErrorFileNotFound
 	case errors.Is(err, ErrFilePermissionDenied):
 		status, detail.Code = http.StatusForbidden, webapi.WebFileErrorPermissionDenied
-	case errors.Is(err, ErrFileProtectedPath), errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		status, detail.Code = http.StatusForbidden, webapi.WebFileErrorProtectedPath
-		detail.Path, detail.Origin = nil, nil
 	case errors.Is(err, ErrFileNonRegular):
 		status, detail.Code = http.StatusUnprocessableEntity, webapi.WebFileErrorNonRegularFile
 	case errors.Is(err, ErrFilePayloadTooLarge), errors.Is(err, ErrFileTooLarge):

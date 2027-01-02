@@ -357,20 +357,6 @@ func (m *MockHostFileReader) EXPECT() *MockHostFileReaderMockRecorder {
 	return m.recorder
 }
 
-// IsDenied mocks base method.
-func (m *MockHostFileReader) IsDenied(path string) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IsDenied", path)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// IsDenied indicates an expected call of IsDenied.
-func (mr *MockHostFileReaderMockRecorder) IsDenied(path any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsDenied", reflect.TypeOf((*MockHostFileReader)(nil).IsDenied), path)
-}
-
 // IsRegular mocks base method.
 func (m *MockHostFileReader) IsRegular(path string) bool {
 	m.ctrl.T.Helper()

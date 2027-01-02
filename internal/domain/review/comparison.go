@@ -15,6 +15,7 @@ const (
 	diagBinary           = "Binary file cannot be displayed as text"
 	diagOversized        = "File exceeds the 1 MiB diff preview limit"
 	diagConflict         = "Unmerged conflict cannot be displayed inline"
+	diagDirectory        = "Untracked directory. Review its contents in the nested repository."
 	diagSubmodule        = "Git submodule change cannot be displayed as text"
 	diagInaccessible     = "File contents cannot be read"
 	renameNoteTemplate   = "Renamed from %s to %s"
@@ -66,7 +67,7 @@ func BuildMetadataNote(oldName, newName mo.Option[string], oldMode, newMode stri
 	return mo.Some(strings.Join(parts, metadataNoteSep))
 }
 
-// UnavailableSection builds a section for non-textual, oversized, conflicted, submodule, or unreadable content.
+// UnavailableSection explains why a change has no file content preview.
 func UnavailableSection(layer string, preview Preview, diagnostic string) ComparisonSection {
 	if diagnostic == "" {
 		diagnostic = defaultUnavailableDiagnostic(preview)
@@ -149,6 +150,8 @@ func defaultUnavailableDiagnostic(preview Preview) string {
 		return diagOversized
 	case Conflict:
 		return diagConflict
+	case Directory:
+		return diagDirectory
 	case Submodule:
 		return diagSubmodule
 	case Text, Inaccessible:

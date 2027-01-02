@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 
@@ -17,38 +16,38 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-// TestOpenSymlinks checks absolute and relative redirections before probing their full destination.
+// TestOpenSymlinks checks physical identity and distinguishes invalid paths from filesystem failures.
 func TestOpenSymlinks(t *testing.T) {
 	t.Parallel()
-	// Arrange synthetic subtrees only. A missing denied target distinguishes denial from a failed probe.
+	// Arrange a symlink chain, directory alias and loop.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	protected := filepath.Join(root, "private")
-	report := filepath.Join(protected, "brain", "report")
+	report := filepath.Join(root, "docs", "report")
 	require.NoError(t, os.MkdirAll(filepath.Dir(report), 0o700))
 	require.NoError(t, os.WriteFile(report, []byte("report"), 0o600))
-	denied := filepath.Join(protected, "missing")
 	for name, target := range map[string]string{
-		"file":         denied,
-		"dir":          protected,
-		"denied-chain": "file",
-		"safe":         "private/brain/report",
-		"chain":        "safe",
-		"loop":         "loop",
+		"dir":   filepath.Dir(report),
+		"safe":  "docs/report",
+		"chain": "safe",
+		"loop":  "loop",
 	} {
 		require.NoError(t, os.Symlink(target, filepath.Join(root, name)))
 	}
-	svc := New(func(path string) bool { return strings.HasPrefix(path, protected) && path != report })
-	for _, path := range []string{
-		denied, "relative", root + "/file", root + "/denied-chain", root + "/dir/missing", root + "/loop",
+	svc := New()
+	for path, cause := range map[string]error{
+		"relative":            webfile.ErrInvalidPath,
+		report + "\x00":       webfile.ErrInvalidPath,
+		root + "/loop":        syscall.ELOOP,
+		report + "/":          syscall.ENOTDIR,
+		report + "/../report": syscall.ENOTDIR,
 	} {
-		// Act on direct, indirect and looping denied references.
+		// Act on a path that cannot identify a regular file.
 		_, openErr := svc.Open(t.Context(), path)
-		// Assert denial even though the destination does not exist.
-		require.ErrorIs(t, openErr, webfile.ErrDenied, path)
+		// Assert the specific failure is retained.
+		require.ErrorIs(t, openErr, cause, path)
 	}
-	for _, path := range []string{report, root + "/dir/brain/report", root + "/safe", root + "/chain"} {
-		// Act on allowlisted leaves, including a symlinked parent.
+	for _, path := range []string{report, root + "/dir/report", root + "/chain"} {
+		// Act through a symlinked parent or leaf.
 		file, openErr := svc.Open(t.Context(), path)
 		// Assert canonical identity, content and ownership.
 		require.NoError(t, openErr)
@@ -64,28 +63,23 @@ func TestOpenSymlinks(t *testing.T) {
 // TestResolvePathPhysicalParent checks that dot-dot follows relative and absolute symlink targets physically.
 func TestResolvePathPhysicalParent(t *testing.T) {
 	t.Parallel()
-	// Arrange both a lexical and a physical target, and a denied symlink destination that does not exist.
+	// Arrange both a lexical and a physical target.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	child := filepath.Join(root, "child")
 	other := filepath.Join(root, "peer", "other")
 	sub := filepath.Join(other, "sub")
 	physical := filepath.Join(other, "target")
-	denied := filepath.Join(other, "denied")
 	require.NoError(t, os.Mkdir(child, 0o700))
 	require.NoError(t, os.MkdirAll(sub, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(child, "target"), []byte("lexical"), 0o600))
 	require.NoError(t, os.WriteFile(physical, []byte("physical"), 0o600))
 	for name, target := range map[string]string{
-		"relative": "../peer/other/sub", "absolute": sub, "protected": denied,
-		"protected-hop":    denied + "/../target",
-		"protected-detour": denied + "/child/../../target",
-		"to-absent-child":  denied + "/child",
-		"detour-chain":     "to-absent-child",
+		"relative": "../peer/other/sub", "absolute": sub,
 	} {
 		require.NoError(t, os.Symlink(target, filepath.Join(child, name)))
 	}
-	svc := New(func(path string) bool { return path == denied })
+	svc := New()
 	for _, name := range []string{"relative", "absolute"} {
 		// Act on a raw path that traverses the symlink before moving up.
 		resolved, info, resolveErr := svc.ResolvePath(child + "/" + name + "/../target")
@@ -93,16 +87,6 @@ func TestResolvePathPhysicalParent(t *testing.T) {
 		require.NoError(t, resolveErr)
 		require.Equal(t, physical, resolved)
 		require.True(t, info.Mode().IsRegular())
-	}
-	for _, path := range []string{
-		child + "/protected/../target", child + "/protected-hop", denied + "/../target",
-		denied + "/child/../../target", child + "/protected/child/../../target",
-		child + "/protected-detour", child + "/detour-chain/../../target",
-	} {
-		// Act on raw paths where dot-dot would hide a protected hop if cleaned first.
-		_, _, err = svc.ResolvePath(path)
-		// Assert policy rejects the missing hop before an Lstat could return not found.
-		require.ErrorIs(t, err, webfile.ErrDenied, path)
 	}
 }
 
@@ -171,6 +155,5 @@ func TestNoFollow(t *testing.T) {
 	// Act on the already resolved path after the replacement.
 	_, err = openNoFollow(resolved)
 	// Assert the kernel refused to follow the new link, even to a missing target.
-	require.ErrorIs(t, err, webfile.ErrDenied)
 	require.ErrorIs(t, err, syscall.ELOOP)
 }

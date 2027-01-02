@@ -30,7 +30,7 @@ const (
 func (s *Service) StagedDiffForDraft(
 	ctx context.Context, root, expectedIndexHash string, maxBytes int,
 ) (text, indexHash string, truncated bool, err error) {
-	before, branch, err := s.draftIndexSnapshot(ctx, root)
+	before, branch, err := draftIndexSnapshot(ctx, root)
 	if err != nil {
 		return "", "", false, err
 	}
@@ -41,7 +41,7 @@ func (s *Service) StagedDiffForDraft(
 		return "", "", false, gitops.ErrNothingStaged
 	}
 	header := draftBranchPrefix + branch + draftSectionBreak
-	result, cut, err := s.draftComparison(ctx, root, maxBytes, header, comparison{
+	result, cut, err := draftComparison(ctx, root, maxBytes, header, comparison{
 		revision: "",
 		kind:     compareIndex,
 	}, "")
@@ -49,7 +49,7 @@ func (s *Service) StagedDiffForDraft(
 		return "", "", false, err
 	}
 	// The stat and patch are separate Git commands. Do not label their output with a stale snapshot.
-	after, _, err := s.draftIndexSnapshot(ctx, root)
+	after, _, err := draftIndexSnapshot(ctx, root)
 	if err != nil {
 		return "", "", false, err
 	}
@@ -60,12 +60,12 @@ func (s *Service) StagedDiffForDraft(
 }
 
 // draftIndexSnapshot observes the same staged projection and branch header used by checkout inspection.
-func (s *Service) draftIndexSnapshot(ctx context.Context, root string) (hash, branch string, err error) {
-	index, state, err := s.readTrackedStatus(ctx, root)
+func draftIndexSnapshot(ctx context.Context, root string) (hash, branch string, err error) {
+	index, state, err := readTrackedStatus(ctx, root)
 	if err != nil {
 		return "", "", err
 	}
-	hash, err = s.indexHash(ctx, root, index, state)
+	hash, err = indexHash(ctx, root, index, state)
 	if err != nil {
 		return "", "", err
 	}
@@ -94,7 +94,7 @@ func (s *Service) ReviewDiffForDraft(
 		revision: target + threeDots + source,
 		kind:     compareTrees,
 	}
-	return s.draftComparison(ctx, root, maxBytes, header, span, target+twoDots+source)
+	return draftComparison(ctx, root, maxBytes, header, span, target+twoDots+source)
 }
 
 // formatDraftRef trims internal Git ref namespaces so branch context stays readable.
@@ -110,23 +110,19 @@ func formatDraftRef(ref string) string {
 }
 
 // draftComparison extracts bounded log, stat, and patch sections, then assembles them within maxBytes.
-func (s *Service) draftComparison(
+func draftComparison(
 	ctx context.Context, root string, maxBytes int, header string, c comparison, history string,
 ) (text string, truncated bool, err error) {
-	_, excluded, err := s.changedPaths(ctx, root, c)
-	if err != nil {
-		return "", false, err
-	}
-	logText, logCut, err := readDraftLog(ctx, root, history, maxBytes, excluded)
+	logText, logCut, err := readDraftLog(ctx, root, history, maxBytes)
 	if err != nil {
 		return "", false, err
 	}
 	statLimit := min(draftMaxStatBytes, max(0, maxBytes))
-	statText, statCut, err := readDraftDiff(ctx, root, c.args(statOption), statLimit, excluded)
+	statText, statCut, err := readDraftDiff(ctx, root, c.args(statOption), statLimit)
 	if err != nil {
 		return "", false, err
 	}
-	patchText, patchCut, err := readDraftDiff(ctx, root, c.args(patchOption), maxOutput, excluded)
+	patchText, patchCut, err := readDraftDiff(ctx, root, c.args(patchOption), maxOutput)
 	if err != nil {
 		return "", false, err
 	}
@@ -136,7 +132,7 @@ func (s *Service) draftComparison(
 
 // readDraftLog reads up to 50 one-line commits for a review range within the log byte cap.
 func readDraftLog(
-	ctx context.Context, root, history string, maxBytes int, excluded []string,
+	ctx context.Context, root, history string, maxBytes int,
 ) (text string, truncated bool, err error) {
 	if history == "" {
 		return "", false, nil
@@ -147,7 +143,7 @@ func readDraftLog(
 		limit:     min(draftMaxLogBytes, max(0, maxBytes)),
 		truncated: false,
 	}
-	args := append([]string{logCommand, oneLine, noDecorate, draftLogMaxCommits, history, endOptions}, excluded...)
+	args := []string{logCommand, oneLine, noDecorate, draftLogMaxCommits, history, endOptions}
 	if runErr := run(ctx, root, read, nil, &buf, args...); runErr != nil {
 		return "", false, runErr
 	}
@@ -156,14 +152,14 @@ func readDraftLog(
 
 // readDraftDiff executes one diff section (--stat or --patch) with a hard byte ceiling.
 func readDraftDiff(
-	ctx context.Context, root string, baseArgs []string, limit int, excluded []string,
+	ctx context.Context, root string, baseArgs []string, limit int,
 ) (text string, truncated bool, err error) {
 	buf := cappedOutput{
 		buf:       bytes.Buffer{},
 		limit:     limit,
 		truncated: false,
 	}
-	if runErr := run(ctx, root, read, nil, &buf, append(baseArgs, excluded...)...); runErr != nil {
+	if runErr := run(ctx, root, read, nil, &buf, baseArgs...); runErr != nil {
 		return "", false, runErr
 	}
 	return buf.buf.String(), buf.truncated, nil
@@ -171,7 +167,7 @@ func readDraftDiff(
 
 // buildDraftPayload reserves header, log, and stat sections, then shares remaining bytes across file diffs.
 func buildDraftPayload(maxBytes int, header, logText, statText, patchText string) (string, bool) {
-	// Return empty when path exclusions removed every visible change so empty-draft guards still fire.
+	// A header alone is not draft input.
 	if strings.TrimSpace(logText) == "" && strings.TrimSpace(statText) == "" && strings.TrimSpace(patchText) == "" {
 		return "", false
 	}

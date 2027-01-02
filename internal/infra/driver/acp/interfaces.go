@@ -21,13 +21,7 @@ import (
 	quotauc "github.com/n-r-w/subfleet/internal/usecase/quota"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile,QuotaProfile,TextGenProfile,CatalogProbeProfile
-
-// ProtectedPathsProfile is a registered profile that reports protected installation roots.
-type ProtectedPathsProfile interface {
-	Profile
-	ProtectedRoots(profileSettings []byte, env map[string]string, extraArgs []string) []string
-}
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ModelThinkingProfile,QuotaProfile,TextGenProfile,CatalogProbeProfile
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {

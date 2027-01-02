@@ -203,13 +203,12 @@ func (mr *MockBrowserFSMockRecorder) ResolveHostPath(rawPath any) *gomock.Call {
 }
 
 // ResolveProjectDirectory mocks base method.
-func (m *MockBrowserFS) ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, func(string) bool, error) {
+func (m *MockBrowserFS) ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResolveProjectDirectory", ctx, root, relPath)
 	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(func(string) bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // ResolveProjectDirectory indicates an expected call of ResolveProjectDirectory.
