@@ -26,7 +26,7 @@ The Workbench and daemon ship together. CodeMirror owns hit testing and reveal. 
 
 - **Editor integration:** shares symbol interaction and result selection between current source and the working side of a diff. The working-only extension is independent of Find's all-pane extensions.
 - **Navigation use case:** owns revision checks, the engine contract and the bounded conversion from candidates to viewer results.
-- **File access:** uses `usecase/checkout` (`webfile.RootVerifier`) for selected live review root verification without optional Git comparison metadata enrichment, `infra/projectdir` for rooted path admission, and `infra/hostfile` policy for explicit external targets. `usecase/webfile` owns file grants, rights, expiration, write eligibility, and navigation admission, not the picker.
+- **File access:** uses `usecase/checkout` (`webfile.RootVerifier`) for selected live review root verification without optional Git comparison metadata enrichment, `infra/projectdir` for rooted path admission, and `infra/hostfile` physical resolution for explicit external targets. `usecase/webfile` owns file grants, rights, expiration, write eligibility, and navigation admission, not the picker.
 - **Built-in engine:** uses GoTreeSitter syntax trees and Canopy Facts, not Canopy's workspace index. Extracts declarations, imports, lexical regions and occurrences from supplied text; keeps parser types private.
 
 ## Component diagram
@@ -46,7 +46,7 @@ flowchart TD
   Service -->|Engine| Analysis["`**Offline analysis**
   GoTreeSitter and Canopy Facts`"]
   Service -->|Access and grants| Files["`**File access**
-  Checkout and host policy`"]
+  Checkout and Host access`"]
   Analysis -->|Admitted sources| Files
 ```
 
@@ -96,7 +96,7 @@ Load editor code lazily. Parse only on demand; bound discovery, input bytes, ide
 
 ### Security
 
-A known source does not authorize an arbitrary root. Unrooted documents have no workspace crawl. Explicit relative dependencies outside the retained checkout (such as `../shared.ts`) may follow symlinks through host policy; if an external alias resolves back inside the retained root, rooted policy is also enforced without upgrading external read-only rights. Rooted project and review admission continues to reject symlinks. Do not search external dependency caches implicitly. Omit denied paths and previews. Final grants are rechecked via the matched opening route and pinned to the verified physical path, never silently redirecting to a changed symlink destination. External grants remain distinct from writable grants even for the same path; inspection and save enforce their rights.
+A known source does not authorize an arbitrary root. Unrooted documents have no workspace crawl. Explicit relative dependencies outside the retained checkout (such as `../shared.ts`) may follow symlinks during physical path resolution; if an external alias resolves back inside the retained root, rooted policy is also enforced without upgrading external read-only rights. Rooted project and review admission continues to reject symlinks. Do not search external dependency caches implicitly. Omit inaccessible paths and their previews. Final grants are rechecked via the matched opening route and pinned to the verified physical path, never silently redirecting to a changed symlink destination. External grants remain distinct from writable grants even for the same path; inspection and save enforce their rights.
 
 ### Reliability and Observability
 

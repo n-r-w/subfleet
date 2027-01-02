@@ -22,7 +22,7 @@ Reviewing an agent's work, navigating a project without a chat, editing external
 
 ## Scope and Non-Scope
 
-Covers Project and Chat views, visible worktree rows, Files, Changes, current files and diffs, and the directly viewed Host location. Existing access restrictions, protected paths, Project symlink rules and `.git` exclusion remain. No automatic remote fetch, host-wide monitoring, edits to historical revisions, changes to chat `@` suggestions or general-purpose watcher product. The Files change supersedes the earlier Project ignore toggle, not the Host hidden-file setting.
+Covers Project and Chat views, visible worktree rows, Files, Changes, current files and diffs, and the directly viewed Host location. Checkout and grant validation, Project symlink rules and `.git` exclusion remain. No automatic remote fetch, host-wide monitoring, edits to historical revisions, changes to chat `@` suggestions or general-purpose watcher product. The Files change supersedes the earlier Project ignore toggle, not the Host hidden-file setting.
 
 ## Requirements
 

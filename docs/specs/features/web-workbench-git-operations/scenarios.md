@@ -119,7 +119,7 @@ Bulk `Discard` never deletes untracked files; only the explicit confirmed `Delet
 
 **Shall:**
 - `POST /git/discard` for `pkg/` SHALL revert the tracked edits and restore the deleted tracked file from the index while leaving `pkg/new.txt` intact and preserving any staged index changes
-- `POST /git/delete-untracked` SHALL delete only verified untracked paths inside the checkout and reject tracked or protected paths
+- `POST /git/delete-untracked` SHALL delete only verified untracked paths inside the checkout and reject tracked paths and Git metadata
 - In the UI, `Discard` is hidden on untracked-only directories, hover and keyboard `:focus-visible` on `Changes` file/directory rows reveal actions beside visible diff stats without pinning after pointer clicks, and `⋮` and right-click open identical menus
 
 ### How to test
@@ -205,7 +205,7 @@ Branch operations never discard or stash local changes, and detached HEAD, unbor
 
 ## SCN.09: AI drafting using RM50 global and project writing preferences
 
-Commit and MR/PR drafting honor RM50 global/project preferences across worktrees, exclude protected paths, and respect cancellation.
+Commit and MR/PR drafting honor RM50 global/project preferences across worktrees, use bounded context, and respect cancellation.
 
 ### Scenario
 
@@ -218,7 +218,7 @@ Commit and MR/PR drafting honor RM50 global/project preferences across worktrees
 - WHEN the operator triggers `POST /git/draft-commit` and `POST /git/draft-review` from a linked worktree of project A, or cancels an in-flight generation
 
 **Shall:**
-- Commit drafting SHALL apply project A's `git.commit.instructions` and the staged diff only (excluding host-policy protected paths)
+- Commit drafting SHALL apply project A's `git.commit.instructions` and the staged diff only (without provider path exclusions)
 - Review drafting SHALL apply the inherited global `git.review.instructions` and the committed `target..source` diff/log only
 - Canceling the HTTP request SHALL terminate the ephemeral writing backend process promptly and leave no orphan process or draft mutation
 

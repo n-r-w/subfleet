@@ -80,7 +80,7 @@ The architecture extends existing Subfleet frontend and backend boundaries along
   - *Interfaces implemented:* `web.ReviewUsecase`.
   - *Interfaces consumed:* `workbench.ReviewFiles` (`Contents`) and `workbench.GitInspector` (`CommittedContents`, `CommitFileContents`).
 - **Checkout & Git Infrastructure Adapters (`internal/infra/projectdir`, `internal/infra/gitops`):**
-  - *Purpose:* Reads bounded 1 MiB UTF-8 before/after contents for local (`staged` = `HEAD` vs. index; `unstaged` = index vs. worktree via `os.OpenRoot`) and historical (`committed` / `commit` via `--raw --no-abbrev -z` blob OIDs), reusing existing admission, protected-path filtering, rename pairing, submodule checks, and binary/UTF-8 classification.
+  - *Purpose:* Reads bounded 1 MiB UTF-8 before/after contents for local (`staged` = `HEAD` vs. index; `unstaged` = index vs. worktree via `os.OpenRoot`) and historical (`committed` / `commit` via `--raw --no-abbrev -z` blob OIDs), reusing existing admission, checkout-relative path validation, rename pairing, submodule checks, and binary/UTF-8 classification.
   - *Interfaces implemented:* `workbench.ReviewFiles` (`projectdir.Review`), `workbench.GitInspector` (`gitops.Service`).
 
 ## Component diagram
@@ -159,7 +159,7 @@ No new top-level modules or Go packages are introduced; changes extend existing 
   - domain/review/ - Shared domain value object for validated before/after text content pairs and shared preview blob size constant (no serialization tags)
   - controller/web/ - Extend checkout_interfaces.go (ReviewUsecase), review.go, and project_review.go with patch-version headers and diff-contents handlers; regenerate mocks
   - usecase/workbench/ - Reviewer.Diff / DiffContents version hashing, pre/post-read validation, and ReviewFiles / GitInspector port extensions
-  - infra/projectdir/ - Local staged/unstaged full-file content reads obeying existing open-root, protected-path, and 1 MiB bounds
+  - infra/projectdir/ - Local staged/unstaged full-file content reads obeying existing root containment and 1 MiB limits
   - infra/gitops/ - Historical committed/commit blob content reads via --raw OIDs obeying existing admission and 1 MiB bounds
 - web/
   - build/ - Startup bundle policy update (replace retired drawer selector; guard lazy DiffView, HostedReviewView, DiffViewerPage)
@@ -210,7 +210,7 @@ No new top-level modules or Go packages are introduced; changes extend existing 
 
 - **Operator HTTP API (`api/operator/main.tsp`):**
   - `GetDiff` (`/api/v1/web/tasks/{id}/diff`) and `GetProjectDiff` (`/api/v1/web/projects/{projectKey}/diff`): unchanged `WebDiff` JSON body plus additive `Subfleet-Patch-Version` response header (`string`).
-  - `GET /api/v1/web/tasks/{id}/diff/contents` (`@operationId("GetDiffContents")`): query params `root`, `path`, `layer` (parent comparison `WebGitDiffLayer`: `local | staged | unstaged | committed | commit`), `section` (concrete `WebGitDiffContentSection`: `staged | unstaged | committed | commit`), optional `session_id`, `base`, `commit`; required request header `Subfleet-Patch-Version`. Returns `WebDiffContents` (`preview`, optional `diagnostic`, optional `old_name`, `old_content`, `new_name`, `new_content`) or existing `WebReviewFailure` (`403 protected`, `404 unknown_*`, `409 stale`, `422 unknown_directory/missing_directory/not_repository`, `503 git_unavailable`, `500 read_error`) / `400 ErrorDetail`.
+  - `GET /api/v1/web/tasks/{id}/diff/contents` (`@operationId("GetDiffContents")`): query params `root`, `path`, `layer` (parent comparison `WebGitDiffLayer`: `local | staged | unstaged | committed | commit`), `section` (concrete `WebGitDiffContentSection`: `staged | unstaged | committed | commit`), optional `session_id`, `base`, `commit`; required request header `Subfleet-Patch-Version`. Returns `WebDiffContents` (`preview`, optional `diagnostic`, optional `old_name`, `old_content`, `new_name`, `new_content`) or existing `WebReviewFailure` (`404 unknown_*`, `409 stale`, `422 unknown_directory/missing_directory/not_repository`, `503 git_unavailable`, `500 read_error`) / `400 ErrorDetail`.
   - `GET /api/v1/web/projects/{projectKey}/diff/contents` (`@operationId("GetProjectDiffContents")`): same contract parameterized by `projectKey` and optional `worktree_id`.
 - **Standalone SPA Routes (`web/src/App.tsx`):**
   - `/tasks/:taskId/diff?root=...&diff=...[&worktree=...][&uncommitted=1][&layer=...][&base=...][&commit=...][&baseDir=...]`
@@ -258,13 +258,13 @@ No new top-level modules or Go packages are introduced; changes extend existing 
 ### Security
 
 - Trust boundary remains unchanged (local Operator HTTP/WebSocket).
-- `GetDiffContents` and `GetProjectDiffContents` pass through `selectedReviewRoot`, existing local status/denier admission and `os.OpenRoot` regular-file containment (`projectdir`), and existing historical path validation + `--raw --no-abbrev -z` OID lookup (`gitops`). Neither endpoint reads client-supplied paths directly from disk without prior admission or injects arbitrary paths into Git revisions.
+- `GetDiffContents` and `GetProjectDiffContents` pass through `selectedReviewRoot`, existing local status and path validation and `os.OpenRoot` regular-file containment (`projectdir`), and existing historical path validation + `--raw --no-abbrev -z` OID lookup (`gitops`). Neither endpoint reads client-supplied paths directly from disk without prior admission or injects arbitrary paths into Git revisions.
 - Optional `?base=` / `?baseDir=` query parameters on standalone routes are strictly non-authoritative display hints validated against the server-returned canonical path via `isStrictChildPath` and never participate in file authorization.
 - Standalone diff URLs carry no bearer tokens and re-verify checkout membership on every load; revoked ownership purges any retained diff snapshot immediately.
 
 ### Reliability and Observability
 
-- All backend errors preserve original causes and map cleanly through existing `invalidDiffRequest`, `reviewError`, and `reviewCode` (`400`, `403 protected`, `404 unknown_*`, `409 stale`, `422`, `503`, `500`).
+- All backend errors preserve original causes and map cleanly through existing `invalidDiffRequest`, `reviewError`, and `reviewCode` (`400`, `404 unknown_*`, `409 stale`, `422`, `503`, `500`).
 - Failed lazy content loads (including `409 stale` when an agent edited the file before expansion) retain already-rendered diff hunks, display an inline actionable diagnostic, and recover cleanly on refresh without retry loops.
 - Chunk load failures in `CenterInspectionStage`, `ProjectWorkspace`, and `DiffViewerPage` render inline recovery via `ChunkErrorBoundary` with intact header navigation.
 

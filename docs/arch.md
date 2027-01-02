@@ -170,7 +170,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/infra/mcpwire`:
   - Purpose: shared bridge-daemon wire constants (`Path`, `AuthorizationHeader`, `BridgeMarker`, `DelegatedSessionHeader`, `ManagedByHooksHeader`, `ManagedByHooksValue`, `ProtocolAdvice`) consumed by `controller/{mcp,bridge}`, `infra/mcpbridge`, and `internal/app`.
 - `internal/infra/hostfile`:
-  - Purpose: enforces lexical and pre-probe symlink-hop path denial policies (`ResolvePath`, `IsRegular`, `Open`) for host file reads, directory listings, checkout metadata inspection, and browser navigation.
+  - Purpose: resolves absolute host paths in physical order without cleaning away `link/..`. Non-directory components, loops and OS failures retain their causes. Regular-file reads use nonblocking, no-follow opens and descriptor checks. Provider authentication stays with the CLI; installation paths do not govern discovery, file grants, navigation, watches, checkout verification or terminal launch.
+  - Project operations retain checkout membership, symlink and `.git` boundaries. Git status, history, patches, blame and bounded drafting use no provider exclusions. Review and index fingerprints cover the actual staged set. Unrepresentable records fail inspection and prevent commit, never imply clean status. Worktree removal still requires proven cleanliness and respects default-branch protection.
 - `internal/infra/projectdir`:
   - Purpose: validates and resolves physical directories, discovers Git common directories, prepares and probes managed workspace paths, and supplies policy-checked project tree/search, host single-folder listing, and `@` direct path completion.
 - `internal/infra/gitworktree`:
@@ -433,7 +434,7 @@ flowchart TD
     - logging/ - rotating JSONL `slog.Handler` (stripping screen snapshots) and stderr foreground output
     - loopbackhttp/ - shared loopback URL validation and proxy-free, redirect-rejecting `*http.Client` builder
     - mcpwire/ - shared bridge-daemon wire constants (`Path`, bridge headers, `ProtocolAdvice`)
-    - hostfile/ - policy-aware pre-probe host path resolver (`ResolvePath`) and regular-file reader
+    - hostfile/ - physical host path resolver (`ResolvePath`) and regular-file reader
     - projectdir/ - working directory validation, physical path resolution, Git common directory discovery, project tree/search, host entries, and `@` path completion
     - antigravity/ - stateless Antigravity `.md` agent YAML frontmatter codec (`RenderAgentDefinition`, `EffectiveTools`)
       - config/ - `orchestrator.clients.antigravity` YAML schema decoder
@@ -490,7 +491,7 @@ All durable data is stored in a single SQLite database (`state_dir/subfleet.db`)
   - `session_id` (TEXT FK -> `sessions.id`), `seq` (INTEGER), `prompt_number` (INTEGER), `kind` (TEXT), `payload_json` (TEXT), `created_at_ms` (INTEGER).
   - Primary key: `(session_id, seq)`. Execution facts only.
 - `session_activity` (`repository/activity`): `(session_id, seq)` references an execution event at that position or a canonical `workflow_events` row by run and revision. Workflow references retain the session prompt, envelope time and fractional event time. Inspection reconstructs the public history from these references.
-- **Derived session memory index (`state_dir/memory.db`, owned by `repository/memorydb`)**: Separate, disposable SQLite WAL database storing normalized verbatim chunks (`memory_chunks` + `memory_chunks_fts` FTS5 index), conversation watermarks (`memory_conversations`), and model-bound L2-normalized float32 embeddings (`memory_embeddings`). Authoritative mutable metadata (titles, archive status, work stages, and `projects.memory_excluded`) remains strictly in `subfleet.db`; `usecase/memory` coordinates dirty-ID indexing, sequential background embedding via `infra/memoryhttp`, generation-fenced purges/rebuilds, shared delegated transcript projection (`internal/pkg/projection/transcript`), five pull-only MCP `memory_*` tools, and Web Workbench global/in-conversation search.
+- **Derived session memory index (`state_dir/memory.db`, owned by `repository/memorydb`)**: Separate, disposable SQLite WAL database storing normalized verbatim chunks (`memory_chunks` + `memory_chunks_fts` FTS5 index), conversation watermarks (`memory_conversations`), and model-bound L2-normalized float32 embeddings (`memory_embeddings`). Authoritative mutable metadata (titles, archive status, work stages, and `projects.memory_excluded`) remains strictly in `subfleet.db`; `usecase/memory` coordinates dirty-ID indexing, sequential background embedding via `infra/memoryhttp`, generation-fenced purges/rebuilds, shared delegated transcript projection (`internal/pkg/projection/transcript`), five pull-only MCP `memory_*` tools, and Web Workbench global/in-conversation search. Incompatible layouts require an explicit derived-only rebuild using the current schema. I/O failures do not trigger resets. Session migrations, history and resume metadata are independent of this rebuild.
 
 ## Programming Interfaces
 
@@ -587,7 +588,9 @@ The bridge reads the optional global session ID once. Every internal request car
 
 The worker gives the driver original input and extra context separately. Drivers preserve recognized native commands and use the composed ordinary message for submission and native echo matching. The actor journals the original input and preserves all fields of recorded tool calls and results, including during recovery.
 
-Internal failures retain their causes until serialization. Operator responses and logs use the original diagnostic text. The MCP controller chooses advice from the action, refusal reason and delivery facts, independently of that text. The bridge distinguishes that advice from SDK errors raised before dispatch, which can quote raw arguments. It reports those diagnostics and transport failures on stderr, keeping the JSON-RPC response correlated with the caller's request.
+Driver diagnostics mask known proofs and credentials at source without retaining secret-bearing causes. Pi preserves ordinary MCP HTTP diagnostics but suppresses opaque or truncated header dumps. Other internal failures retain their causes until serialization. Operator responses and logs use the original diagnostic text. The MCP controller chooses advice from the action, refusal reason and delivery facts, independently of that text. The bridge distinguishes that advice from SDK errors raised before dispatch, which can quote raw arguments. It reports those diagnostics and transport failures on stderr, keeping the JSON-RPC response correlated with the caller's request.
+
+Configuration uses strict unknown-key validation without migration aliases. Operator reads validate query syntax and supported `agent` filters, not obsolete selectors. MCP bridge and selector checks remain independent. Workbench contracts carry individual decorations and complete Changes results or read failures, not aggregate restriction flags or provider refusal codes. Invalid grants, OS permission failures, invalid paths, missing or non-regular files and stale checkouts remain distinct.
 
 - **Lazy execution actors and independent live observation**:
   - Restore reconciles saved delegated attempts without activating staged actors or watchers; managed chat reopening is separate. Cold reads need no actor.
