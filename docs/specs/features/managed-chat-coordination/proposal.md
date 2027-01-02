@@ -1,81 +1,53 @@
-# RM75: Coordination between managed chats
+# RM75: Unified managed agent sessions
 
-## Definitions
+**Direction:** give every conversational agent launched by Subfleet the same way to receive work and report back. Keep one operator-facing chat with nested subagents. The operator should not have to open chats, copy prompts, relay answers or ask the planner to check for results.
 
-A **parent** is a managed chat that starts another managed chat to carry out an assignment. A **child** is that new chat, not a subagent. The link identifies who coordinates the work, not who owns the conversation. **All linked chats** means the parent and its currently linked children, not every chat in the project.
+This proposal describes a target, not current product behavior. The [feasibility analysis](analysis.md) covers the driver and storage constraints, the Claude Code comparison and unresolved decisions. The [original independent-chat alternative](chat-alternative.md) is retained for comparison, not as an additional set of requirements.
 
-## Context and problem
+## Problem and goal
 
-A planning chat can identify independent changes, prepare prompts for separate worktrees and recommend a merge order. Today the operator still launches each chat, relays questions, checks for replies and tells the planner when to reassess the next wave. Reading history helps reconstruct events but does not initiate a conversation or wake the planner.
+A planning chat identifies several independent changes, prepares instructions for each and proposes a merge order. Work that the operator delegates to separate chats still requires manual coordination. Ordinary subagents already have separate contexts and can launch specialists, but discovery and automatic result delivery vary by launch path and backend.
 
-## Goal
+The planner should coordinate a wave of work within the authority granted by the operator. Subfleet should launch sessions, deliver messages and preserve the conversation tree. The planner, not the daemon, decides how to divide work, assess results, request revisions and recommend or perform authorized integration.
 
-Let the operator authorize a wave of work in one conversation. The parent chooses assignments, resolves routine questions, revises the plan as results arrive and brings decisions outside its authority back to the operator. Subfleet launches chats and delivers messages; it does not decide when a task is complete.
+## Session model
 
-## Affected scenarios
+- A **root** is a managed session with no parent. The operator speaks to it in Workbench. A **subagent** is a managed session with a direct parent. A **lead** is a subagent role allowed to launch other subagents, not a new session type.
+- Share the mechanisms for launch, input, event delivery, history, resume and stop. Do not copy root permissions to children. Each session keeps its own role, instructions, tools, workflow, memory scope, checkout and delegation depth.
+- A **turn** ends when a backend produces an outcome. An **assignment** may span multiple turns. A completed turn, an idle process and acceptance of the work are different facts.
 
-- Parallel implementation, review and integration in separate checkouts of one project.
-- Direct operator intervention while other assignments continue.
-- Reusing a planning chat across waves, including after stopping, archiving or detaching individual chats.
+## Decisions and intended behavior
 
-## Scope and non-scope
+### Delegation and workspaces
 
-One level of links between managed chats in the same project. Each chat retains its own context, history, workflow, subagents and checkout. No cross-project launches, sibling messaging, adoption of existing chats, named wave groups or changes to subagent delegation depth. This proposal is independent of [RM68](../multi-session-orders/proposal.md); it requires no Order, dependency graph or merge queue.
+- For an authorized wave, the planner selects roles by name and purpose. Use existing subagent configuration for backend, model, thinking, instructions, allowed specialists, workflows and optional initial workflow. A coding lead, analysis lead or integration lead need not choose these settings at runtime.
+- Use ordinary grants to keep leads from recursively launching each other. Check the depth budget for the intended chain. No separate catalog of child-chat profiles, named wave entities or independent chat launch tool is required.
+- The planner can create worktrees with Git and pass an existing directory to `subagent_start`. No new worktree API is required for this scenario. The goal is parallel work in one project, not a new restriction on existing subagent directories.
 
-## Requirements
+### Communication
 
-### Functional requirements
+- **No model-facing `subagent_wait`.** An agent may do other work or end its turn. Subfleet delivers results, questions, failures and stops to the direct parent automatically, including when that parent is itself a subagent. No open browser, periodic model polling or operator prompt is required.
+- Let either side send a message during ongoing work. An idle recipient can start a new turn. Queue ordinary messages for a busy recipient. For urgent messages, use targeted steering where available, otherwise queue them. Do not silently repeat an uncertain delivery. An update does not close an assignment.
+- Keep the full report available to the parent. Prefer concise conclusions and references to long documents over arbitrary truncation or a second summarization model. Parents can request follow-ups in the same session and escalate decisions outside their mandate to their own parent or the operator.
+- Keep operator interruption authoritative. Report an operator stop to the parent; do not retry that work or wake a deliberately stopped branch because a late result arrived. Preserve the existing difference between stopping a branch and stopping the whole task.
+- The parent handles routine exchanges. Keep the existing Workbench task and Activity hierarchy rather than creating a sidebar card, work stage or separate browser alert for each specialist. Direct operator messaging, independent child archival and detachment are not needed for this use case.
 
-- [X] FRQ.01: The operator authorizes chat creation for a particular task. Within that task the parent chooses how many chats to start and what to assign. A normal coding request alone does not grant this authority. A linked child cannot launch further chats.
-- [X] FRQ.02: Offer the parent only explicitly enabled launch profiles, by name and purpose. The operator presets the backend, model, thinking level, optional starting workflow and additional instructions. The parent selects a profile, not individual model or workflow settings. It supplies the assignment and selects the project directory, an existing worktree or a new worktree based on a chosen branch.
-- [X] FRQ.03: The child knows who coordinates it. Send each finished child reply in full to the parent, including questions. Prefer concise replies with extensive findings in documents. Report launch and execution failures and stops separately from successful replies. The parent decides whether to follow up, escalate or proceed. Its ordinary replies go to the operator, not automatically back to children.
-- [X] FRQ.04: Either side may explicitly send an ordinary or urgent message without ending its own turn. An idle recipient starts a new turn. For a busy recipient, queue ordinary messages; use Steer for urgent messages when supported, otherwise queue them. A failed Steer is not an implicit retry in a new turn.
-- [X] FRQ.05: The operator can write directly in any active chat. Distinguish operator instructions from agent messages, notify the parent of an intervention and give the operator's directions priority. No takeover mode is required. The parent answers child questions within the operator's mandate.
-- [X] FRQ.06: The operator may act on one chat or, from the parent, on all linked chats as described below. Keep the existing handling of each selected chat's own subagents. A parent may archive finished children only on explicit operator instruction. Permanent deletion is an operator action.
-- [X] FRQ.07: The operator can detach a child without stopping it. Direct communication with the parent ends; history, checkout and work remain. The child continues as an independent chat and cannot be reattached.
-- [X] FRQ.08: While the parent handles replies, only the parent generates tab and sound alerts. Retain quiet visual activity and unread indicators for children. An idle parent that can accept messages is still coordinating. Restore normal child alerts when the parent is stopped, archived or deleted, or the child is detached.
-- [ ] FRQ.09: Keep each chat in its own work stage and provide direct navigation between linked chats without nesting their cards in the project list. See QST.01.
+### Launch and external integrations
 
-### Lifecycle actions (FRQ.06)
+Target daemon-controlled launches throughout the tree without requiring `subfleet setup` or globally installed Subfleet lifecycle hooks. Keep MCP for agent-initiated actions where useful; the daemon can deliver incoming events through the recipient's session rather than depending on MCP client callbacks. This is not a request to disable unrelated MCP servers or remove backend-specific role settings.
 
-| Operator action | Parent only | All linked chats |
-| --- | --- | --- |
-| Stop | Stop the parent and its subagents. Children continue. Retain incoming results until the operator resumes coordination. | Stop all running work, even if the parent is already idle or stopped. |
-| Archive | Stop the parent if necessary and retain the links. Children continue independently of the archived parent. | Stop running work and archive the linked chats together. |
-| Restore | Restore the parent with its links intact. Do not restore archived children implicitly. | Restore the archived members of the linked set. |
-| Delete permanently | Delete the parent and detach surviving children. | Confirm the affected chats, including archived members, before stopping and deleting them. |
-
-Stopping one child notifies the parent that the operator stopped it. Other work continues. Do not restart operator-stopped work without a new instruction. Archiving or deletion does not itself request removal of a worktree.
-
-### Non-functional requirements
-
-- [X] NRQ.01: The parent can finish its turn while children work. Incoming messages must not depend on a backend-specific wait operation, an open browser or another operator prompt. They must not wake a deliberately stopped or archived parent.
-
-## Justification of requirements
-
-FRQ.01–02 remove manual launches without asking the planner to choose backend settings. FRQ.03–05 and NRQ.01 replace manual relaying while keeping the operator in control. FRQ.06–09 let the operator manage long-running work without treating independent chats as disposable subagents or receiving an alert for every exchange.
+The intended end state retires standalone external orchestration and its global client integrations. That is a product change, not a prerequisite for automatic delivery. It affects external CLI users, including Claude Code as an external client. Preserve existing session history and provide a cleanup path for installed integrations. See [retirement implications](analysis.md#external-client-retirement). No new Claude Code driver is proposed.
 
 ## Critical scenarios
 
-- SCN.01: The operator authorizes two fixes and an audit. The planner starts three chats in separate worktrees, then finishes its turn. A child asks a question. The planner wakes, answers that child and lets the others continue. The operator does not have to relay the question. (FRQ.01–03, FRQ.08, NRQ.01)
-- SCN.02: A child discovers a shared-file conflict and sends an urgent warning while continuing independent work. The parent warns the affected sibling. The operator then stops that sibling directly. The planner receives the stop and does not retry the assignment. (FRQ.04–06)
-- SCN.03: The operator archives only the planner. A child finishes and alerts the operator. Restoring the planner preserves the link. Deleting only the planner instead leaves the child available for direct work, just like manual detachment. (FRQ.06–08, NRQ.01)
-- SCN.04: A planner is in `Waiting release` while a child is `In progress`. Folding `Waiting & on hold` should not hide the active child. Conversely a waiting child should not appear as active because its parent is active. (Proposed FRQ.09)
+1. **Parallel development.** The planner starts two coding leads and an audit lead in separate worktrees. Each uses its configured specialists and workflow. The planner finishes its turn. Reports wake it without manual intervention; it reassesses the target branch before proposing integration.
+2. **Question through two levels.** A reviewer needs a decision while another reviewer continues working. The lead can answer or ask the planner before the other review finishes. An answer must return to the correct branch without starting a duplicate session.
+3. **Late report.** A lead ends a turn saying that it is waiting for reviews. The last review arrives later. The parent must not mistake the earlier progress statement for a verified implementation. The proposed reporting rule is still open.
+4. **Stop and recovery.** An operator stops one branch. Its siblings continue and the planner receives the stop. Separately, a normally idle session whose CLI was released must be able to receive work again without losing its role, workflow or child links.
 
-## Open questions
+## Open decisions
 
-### QST.01: Where should Workbench show the relationship?
+- **Assignment completion:** study automatic handback after child results, explicit handback and a combination of the two. The [Claude Code comparison](analysis.md#what-claude-code-does-when-work-outlives-a-turn) distinguishes interactive nested subagents from headless execution and agent teams. The [recommended rule](analysis.md#completion-alternatives-for-subfleet) is a proposal, not a decision. Removing `subagent_wait` does not settle it.
+- **Existing sessions:** determine which historical conversations must support continued execution, in addition to remaining readable. Confirm this before changing persisted ownership or removing external startup paths.
 
-**Impact: MEDIUM.** The sidebar already groups chats by project and can fold waiting and on-hold chats. A permanent parent-first tree would either hide active children under a folded parent or lift waiting children out of their own section. Stage filters can also match only one side of a link.
-
-**Recommendation:** keep one card per chat in its current stage, sort order and filters. From an open parent, list linked chats with their own stages and links; from a child, provide a link back to its parent. Decide whether this is sufficient or a separate tree view is needed. No sidebar hierarchy is assumed.
-
-## Technical supplement
-
-Extend existing `orchestrator.managed` choices rather than maintaining a second profile catalog. For automated starts, prefer configured settings over the last interactive model selection in Workbench. Use the existing chat launch, checkout and messaging behavior as the baseline. Do not treat a queued urgent message as proof that the recipient saw it during the current turn.
-
-## References
-
-- [Managed profiles and worktrees](../../../operation.md) and [configuration examples](../../../examples/config.full.yaml)
-- [Workbench messaging](../web-workbench/prd.md) and [archive and delete behavior](../web-workbench-chat-archive-delete/prd.md)
-- [Work stages](../web-workbench-work-stages/prd.md) and [tab and sound notifications](../web-workbench-browser-notifications/proposal.md)
+This work is independent of [RM68](../multi-session-orders/proposal.md). It does not introduce a task graph, shared task board or merge queue.
