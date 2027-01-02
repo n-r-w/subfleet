@@ -32,14 +32,11 @@
       // Assert that the log level is rejected with a field-specific decoding error.
       "expect":{"status":400,"body":{"error":{"$matches":"decode server\\.log_level.*invalid-reload-level"}},"media_type":"application/json","headers":{"Mcp-Session-Id":[]}}},
     // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-0","kind":"prepare","handler":"Prepare","request":{"yaml":"callers: {}"}},
-    {"id":"reload-0","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"callers"}}}},
+    {"id":"candidate-0","kind":"prepare","handler":"Prepare","request":{"yaml":"unexpected: {}"}},
+    {"id":"reload-0","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"unexpected"}}}},
     // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-1","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {strict_callers: true}"}},
-    {"id":"reload-1","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"strict_callers"}}}},
-    // Act and assert: the candidate cannot replace the active catalog.
-    {"id":"candidate-2","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {default_caller: host}"}},
-    {"id":"reload-2","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"default_caller"}}}},
+    {"id":"candidate-1","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {unknown_setting: true}"}},
+    {"id":"reload-1","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"unknown_setting"}}}},
     // Act and assert: the candidate cannot replace the active catalog.
     {"id":"candidate-3","kind":"prepare","handler":"Prepare","request":{"yaml":"orchestrator: {agents: [missing]}"}},
     {"id":"reload-3","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$matches":"missing"}}}},

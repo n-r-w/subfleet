@@ -127,15 +127,11 @@ func (s *Service) matchesLegacyRoute(r *http.Request) bool {
 	return false
 }
 
-// validateQuery catches syntax errors and obsolete selectors before generated binding can discard them.
+// validateQuery checks query syntax and initiating agent selectors before generated binding.
 func validateQuery(pattern, raw string) error {
-	const obsolete = "caller"
 	q, err := url.ParseQuery(raw)
 	if err != nil {
 		return err
-	}
-	if q.Has(obsolete) {
-		return errors.New("caller is not supported")
 	}
 	if q.Has(agentKey) &&
 		(pattern == agentsPattern || len(q[agentKey]) != 1 || !config.ValidAgentName(q.Get(agentKey))) {
