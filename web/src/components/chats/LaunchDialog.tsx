@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Modal } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
 import {
   ApiError,
   getProject,
@@ -20,6 +19,7 @@ import { ReadStatus } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { ViewHeader } from '../ui/ViewHeader';
 import { WorkflowOptionRow } from '../ui/WorkflowOptionRow';
+import launchStyles from './LaunchDialog.module.css';
 import { LaunchForm } from './LaunchForm';
 import {
   initialOrchestratorPick,
@@ -29,7 +29,6 @@ import {
   reconcileRefreshedPick,
 } from './LaunchModelBar';
 import { useLaunchProvision } from './useLaunchProvision';
-import './launch-controls.css';
 
 // Common launch controls and recovery labels.
 const projectSeparator = ' · ';
@@ -209,7 +208,7 @@ export default function LaunchDialog({
   return (
     <Modal
       open
-      className="sf-project-dialog sf-launch-dialog"
+      className={`sf-project-dialog ${launchStyles.dialog}`}
       width={620}
       closable={false}
       keyboard={!busy}
@@ -219,7 +218,7 @@ export default function LaunchDialog({
       title={
         <ViewHeader
           heading={
-            <div className="sf-launch-heading">
+            <div className={launchStyles.heading}>
               <strong>{title}</strong>
               {project && (
                 <>
@@ -253,10 +252,10 @@ export default function LaunchDialog({
         onAdmitted={admit}
         close={close}
       >
-        <div className="sf-launch-field">
+        <div className={launchStyles.field}>
           <strong>{orchestratorLabel}</strong>
           {choices.length <= 4 ? (
-            <fieldset className="sf-launch-orchestrators" aria-label={orchestratorLabel}>
+            <fieldset className={launchStyles.orchestrators} aria-label={orchestratorLabel}>
               {choices.map((name) => (
                 <Button
                   key={name}
@@ -302,7 +301,7 @@ export default function LaunchDialog({
             />
           )}
         </div>
-        <div className="sf-launch-notes" aria-live="polite">
+        <div className={launchStyles.notes} aria-live="polite">
           {lookup.error && <small role="alert">{lookup.error.message}</small>}
           {options.error &&
             (options.error === manual.failure ? (
@@ -326,7 +325,7 @@ export default function LaunchDialog({
             placeholder={noWorkflow}
             searchPlaceholder={workflowSearch}
             popupMatchSelectWidth={false}
-            classNames={{ popup: { root: 'sf-workflow-select-popup' } }}
+            classNames={{ popup: { root: launchStyles.workflowSelectPopup } }}
             listHeight={240}
             value={workflow || undefined}
             disabled={busy}

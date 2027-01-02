@@ -10,6 +10,7 @@ import {
 import { useScopedRefresh } from '../../state/useScopedRefresh';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
+import launchStyles from './LaunchDialog.module.css';
 
 // Stable labels and recovery guidance for the launch model/thinking bar.
 const modelLabel = 'Model';
@@ -313,17 +314,17 @@ export function LaunchModelBar({
     if (!fallbackLabel && !orchestrator.can_refresh_models) return null;
     return (
       <>
-        <div className="sf-launch-model-bar">
+        <div className={launchStyles.modelBar}>
           <span className="sf-settings-static">{fallbackLabel || defaultModelLabel}</span>
           {refreshButton}
         </div>
         {refresh.error && (
-          <small role="alert" className="sf-launch-model-alert">
+          <small role="alert" className={launchStyles.modelAlert}>
             {refresh.error}
           </small>
         )}
         {refreshNotice && (
-          <small role="alert" className="sf-launch-model-alert">
+          <small role="alert" className={launchStyles.modelAlert}>
             {refreshNotice}
           </small>
         )}
@@ -347,9 +348,9 @@ export function LaunchModelBar({
 
   return (
     <>
-      <div className="sf-launch-model-bar">
+      <div className={launchStyles.modelBar}>
         <SearchSelect
-          className="sf-model-select"
+          className={launchStyles.modelSelect}
           size="small"
           aria-label={modelLabel}
           searchPlaceholder={filterModelsLabel}
@@ -390,7 +391,7 @@ export function LaunchModelBar({
         />
         {(!!levels.length || !!activeThinking) && !!pick.model && (
           <SearchSelect
-            className="sf-thinking-select"
+            className={launchStyles.thinkingSelect}
             size="small"
             aria-label={thinkingLabel}
             searchable={false}
@@ -410,22 +411,22 @@ export function LaunchModelBar({
         {refreshButton}
       </div>
       {pick.choosing && !refreshNotice && !staticAlert && (
-        <small role="status" className="sf-launch-model-hint">
+        <small role="status" className={launchStyles.modelHint}>
           {chooseThinkingHint}
         </small>
       )}
       {refresh.error && (
-        <small role="alert" className="sf-launch-model-alert">
+        <small role="alert" className={launchStyles.modelAlert}>
           {refresh.error}
         </small>
       )}
       {refreshNotice ? (
-        <small role="alert" className="sf-launch-model-alert">
+        <small role="alert" className={launchStyles.modelAlert}>
           {refreshNotice}
         </small>
       ) : (
         staticAlert && (
-          <small role="alert" className="sf-launch-model-alert">
+          <small role="alert" className={launchStyles.modelAlert}>
             {staticAlert}
           </small>
         )

@@ -1,0 +1,68 @@
+.viewer {
+  container-type: inline-size;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--sf-text);
+  background: var(--sf-bg);
+}
+
+.size {
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.scroll {
+  overflow: auto;
+}
+
+.markdown {
+  padding: 16px;
+}
+
+.card {
+  margin: 24px auto;
+  width: min(480px, 92%);
+  padding: 16px;
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  background: var(--sf-surface);
+  overflow-wrap: anywhere;
+}
+
+.card[role="alert"] {
+  border-color: var(--sf-err-border);
+}
+
+.card :global(.ant-btn) {
+  margin: 4px 8px 0 0;
+}
+
+.imageCanvas {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 12px;
+}
+
+.imageCanvas img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@container (max-width: 480px) {
+  .size {
+    display: none;
+  }
+}

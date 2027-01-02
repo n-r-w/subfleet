@@ -1,0 +1,47 @@
+.outgoingTime {
+  flex: none;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.outgoingLink {
+  color: var(--sf-link);
+  background: transparent;
+  border: 0;
+  padding: 3px 4px;
+  text-decoration: none;
+  text-underline-offset: var(--sf-link-underline-offset);
+  cursor: pointer;
+  font: inherit;
+}
+.outgoingLink:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.outgoingLink:focus-visible,
+.outgoingException button:focus-visible {
+  outline: 2px solid var(--sf-accent);
+}
+.outgoingCue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--sf-border);
+  font-size: 12px;
+}
+.outgoingDismiss {
+  --sf-icon-btn-size: 26px;
+  margin-inline-start: auto;
+}
+.outgoingCueError {
+  flex-basis: 100%;
+  color: var(--sf-hl-keyword);
+}
+.outgoingException {
+  min-width: 0;
+  font-size: 12px;
+}
+.outgoingException button:global(.sf-pill) {
+  cursor: pointer;
+}

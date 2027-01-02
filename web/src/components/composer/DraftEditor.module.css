@@ -1,0 +1,231 @@
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty) {
+  color: var(--sf-text);
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  min-width: 320px;
+  max-width: min(560px, 90vw);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* Override CodeMirror’s list cap and leave the footer outside the scrollport. */
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete).completionTooltip > ul[role="listbox"] {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(280px, 55vh);
+  height: auto;
+  overflow-y: auto;
+  font-family: var(--sf-font-sans);
+  padding: 4px;
+}
+:global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty) > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  line-height: 1.35;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected] {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
+  color: var(--sf-text);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li:has(.mentionItem)
+  :global(.cm-completionLabel),
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li:has(.commandItem)
+  :global(.cm-completionLabel) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul:has(.commandItem) {
+  max-width: min(558px, 89vw);
+}
+.skillToken {
+  color: color-mix(in srgb, var(--sf-accent) 54%, var(--sf-text));
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+  border-radius: 4px;
+  font-family: var(--sf-font-mono);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul:has(.commandItem)
+  > completion-section {
+  opacity: 1;
+  display: block;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sf-text-muted);
+  border-bottom: 1px solid var(--sf-border);
+}
+.commandItem {
+  padding: 4px 5px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.commandName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 75%;
+  font-family: var(--sf-font-mono);
+  font-weight: 500;
+  color: var(--sf-text);
+  white-space: nowrap;
+}
+.commandHint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.mentionIcon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sf-text-muted);
+}
+.mentionIcon[data-kind="folder"] {
+  color: var(--sf-accent);
+}
+.mentionItem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.mentionName {
+  font-weight: 500;
+  color: var(--sf-text);
+  flex: 0 1 auto;
+}
+.mentionParent {
+  flex: 1 1 0;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mentionMatch {
+  background: transparent;
+  color: var(--sf-accent);
+  font-weight: 600;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected]
+  .mentionName {
+  color: var(--sf-text);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected]
+  .mentionParent {
+  color: var(--sf-text-muted);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected]
+  .mentionMatch {
+  color: var(--sf-accent);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected]
+  .mentionIcon {
+  color: var(--sf-text);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li[aria-selected]
+  .mentionIcon[data-kind="folder"] {
+  color: var(--sf-accent);
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li.mentionHint {
+  display: list-item;
+  list-style: none;
+  font-family: var(--sf-font-sans);
+  padding: 5px 8px 6px;
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--sf-text-muted);
+  border-bottom: 1px solid var(--sf-border);
+  border-radius: 0;
+  pointer-events: none;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete).completionTooltip {
+  --sf-mention-row-height: 28px;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete).completionTooltip > ul:has(.mentionItem) {
+  max-height: calc(round(down, min(280px, 55vh), var(--sf-mention-row-height)) + 8px);
+}
+:global(.cm-tooltip-autocomplete):where(.completionTooltip, .mentionEmpty)
+  > ul
+  > li:has(:where(.mentionItem)) {
+  box-sizing: border-box;
+  height: var(--sf-mention-row-height);
+  padding-block: 1px;
+}
+:global(.cm-tooltip):global(.cm-tooltip-autocomplete).mentionEmpty {
+  padding: 6px 12px;
+  color: var(--sf-text-muted);
+  font: 12px var(--sf-font-sans);
+}
+.mentionDrill {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-text-muted);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mentionDrill:hover {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+.mentionDrill:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+:global(.cm-tooltip-autocomplete).mentionHint::after {
+  display: block;
+  flex: none;
+  padding: 5px 12px 6px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text-muted);
+  font: 11px var(--sf-font-sans);
+  content: "Enter/Tab insert · → open folder";
+}

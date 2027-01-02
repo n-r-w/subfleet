@@ -45,6 +45,7 @@ import type { CodeLocation, TouchReferences } from '../codenav/types';
 import { CoverageNotice } from '../files/CoverageNotice';
 import { useFindSurface } from '../find/FindShortcutContext';
 import { FindBarBoundary, useFindFocus } from '../find/FindTrigger';
+import viewerStyles from './FileViewer.module.css';
 import '../find/FindViewport.css';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, startNativeDownload, type ViewerPresentation } from './FileViewerHeader';
@@ -808,7 +809,7 @@ export function FileViewer({
 
   return (
     <ExternalEditorProvider hostUser={inspected?.host_user}>
-      <div ref={viewer} className="sf-viewer">
+      <div ref={viewer} className={`sf-viewer ${viewerStyles.viewer}`}>
         <FileViewerHeader
           touchReferences={sourceVisible ? touchReferences : undefined}
           copyNotice={copyNotice}
@@ -867,10 +868,10 @@ export function FileViewer({
             ref={body}
             className={
               showFrame
-                ? 'sf-viewer-body sf-viewer-body-frame'
+                ? `${viewerStyles.body} sf-viewer-body-frame`
                 : !refreshingPreview && inspected && showsSource(inspected.preview_kind, mode)
-                  ? 'sf-viewer-body sf-viewer-body-code'
-                  : 'sf-viewer-body'
+                  ? `${viewerStyles.body} sf-viewer-body-code`
+                  : `${viewerStyles.body} ${viewerStyles.scroll}`
             }
           >
             <FileViewerBody

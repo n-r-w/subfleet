@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { MentionItem } from '../api/types';
+import draftEditorStyles from '../components/composer/DraftEditor.module.css';
 import { changed, controls, invoiceMention, mentionResults } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
@@ -75,11 +76,15 @@ describe('Managed composer', () => {
 
     // Assert structured folder and file options, section hint, and highlight marks appear.
     expect(await screen.findByText('More matches · keep typing')).toBeVisible();
-    const folderIcon = document.querySelector('.sf-mention-icon[data-kind="folder"]');
-    const fileIcon = document.querySelector('.sf-mention-icon[data-kind="file"]');
+    const folderIcon = document.querySelector(
+      `.${draftEditorStyles.mentionIcon}[data-kind="folder"]`,
+    );
+    const fileIcon = document.querySelector(`.${draftEditorStyles.mentionIcon}[data-kind="file"]`);
     expect(folderIcon).not.toBeNull();
     expect(fileIcon).not.toBeNull();
-    expect(document.querySelectorAll('mark.sf-mention-match').length).toBeGreaterThanOrEqual(2);
+    expect(
+      document.querySelectorAll(`mark.${draftEditorStyles.mentionMatch}`).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('docs/specs')).toBeVisible();
 
     // Act: accept the top ranked directory match and confirm trailing slash and space are preserved.
@@ -424,14 +429,16 @@ describe('Managed composer', () => {
 
     // Act: type a repeated skill before the command catalog arrives, then deliver the catalog asynchronously.
     typeText(field, '/check-instructions /check-instructions');
-    expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(0);
+    expect(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).toHaveLength(0);
     commandsLoaded = true;
     changed();
 
     // Assert only the leading offset-0 skill token highlights upon catalog arrival without further editing.
     await waitFor(() =>
       expect(
-        Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+        Array.from(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).map(
+          (el) => el.textContent,
+        ),
       ).toEqual(['/check-instructions']),
     );
 
@@ -439,7 +446,9 @@ describe('Managed composer', () => {
     typeText(field, '/check-instructions ');
     await waitFor(() =>
       expect(
-        Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+        Array.from(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).map(
+          (el) => el.textContent,
+        ),
       ).toEqual(['/check-instructions']),
     );
     for (const prefix of [' ', '\n', 'Please ']) {
@@ -454,24 +463,30 @@ describe('Managed composer', () => {
       await waitFor(() => expect(view.state.doc.toString()).toBe(`${prefix}/check-instructions`));
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
-      expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(0);
+      expect(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).toHaveLength(0);
     }
 
     // Act: verify standalone commands highlight only at offset 0 and unbind when preceded by whitespace.
     typeText(field, '/explain details');
     await waitFor(() =>
       expect(
-        Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+        Array.from(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).map(
+          (el) => el.textContent,
+        ),
       ).toEqual(['/explain']),
     );
     expect(screen.getByRole('button', { name: 'Run command ↵' })).toBeEnabled();
 
     typeText(field, ' /explain details');
-    await waitFor(() => expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(0));
+    await waitFor(() =>
+      expect(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).toHaveLength(0),
+    );
     expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
 
     typeText(field, 'Please /explain and https://example.com/check-instructions');
-    await waitFor(() => expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(0));
+    await waitFor(() =>
+      expect(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).toHaveLength(0),
+    );
 
     // Act: type an email address and a mid-word @ token.
     mentionQueries = [];

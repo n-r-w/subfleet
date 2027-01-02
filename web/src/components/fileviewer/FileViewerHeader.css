@@ -9,13 +9,6 @@
   column-gap: 8px;
 }
 
-.sf-viewer-size {
-  white-space: nowrap;
-  flex-shrink: 0;
-  color: var(--sf-text-muted);
-  font-size: 11.5px;
-}
-
 .sf-viewer-header .sf-blame-toggle.sf-icon-btn.ant-btn[aria-pressed="true"] {
   color: var(--sf-text);
   background: var(--sf-surface-active);
@@ -48,9 +41,6 @@
   }
   .sf-viewer-header :is(.sf-view-header-row, .sf-view-header-group) {
     column-gap: 4px;
-  }
-  .sf-viewer-size {
-    display: none;
   }
 }
 

@@ -25,6 +25,7 @@ import { EntityIcon } from '../ui/EntityIcon';
 import { ReadIssue } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
 import { ProjectDialog } from './ProjectDialog';
+import projectStyles from './ProjectDialogs.module.css';
 import { ProjectTabs } from './ProjectTabs';
 
 /** Actions and field labels shared by the picker and its creation modes. */
@@ -221,7 +222,7 @@ export default function AddProjectModal({
           ) : undefined
         }
       >
-        <div className="sf-project-progress">
+        <div className={projectStyles.progress}>
           <strong role="status">{progress}</strong>
           {clone && <code>{url}</code>}
           <code>{abbreviateHomePath(target ?? '', directory?.home_path)}</code>
@@ -281,7 +282,7 @@ export default function AddProjectModal({
         }}
       />
       <div
-        className="sf-project-slot sf-project-browser"
+        className={`${projectStyles.slot} ${projectStyles.browser}`}
         id={`sf-project-${tab}-panel`}
         role="tabpanel"
         aria-labelledby={`sf-project-${tab}-tab`}
@@ -289,7 +290,7 @@ export default function AddProjectModal({
       >
         {clone && (
           <>
-            <label htmlFor="sf-project-url" className="sf-project-field">
+            <label htmlFor="sf-project-url" className={projectStyles.field}>
               <span>{REMOTE}</span>
               <Input
                 id="sf-project-url"
@@ -303,7 +304,7 @@ export default function AddProjectModal({
                 }}
               />
             </label>
-            <label htmlFor="sf-project-folder" className="sf-project-field">
+            <label htmlFor="sf-project-folder" className={projectStyles.field}>
               <span>{NAME}</span>
               <Input
                 id="sf-project-folder"
@@ -318,7 +319,7 @@ export default function AddProjectModal({
           </>
         )}
         {clone ? (
-          <div className="sf-project-field sf-project-parent-field">
+          <div className={`${projectStyles.field} ${projectStyles.parentField}`}>
             <span>{PARENT}</span>
             {pathToolbar}
           </div>
@@ -342,13 +343,13 @@ export default function AddProjectModal({
             </Button>
           )}
         </div>
-        <section className="sf-project-list" aria-label="Host folders">
+        <section className={projectStyles.list} aria-label="Host folders">
           {loading && <small role="status">{loading}</small>}
           {browser.matches.visible.map((entry) => (
-            <div className="sf-project-browser-row" key={entry.path}>
+            <div className={projectStyles.browserRow} key={entry.path}>
               <button
                 type="button"
-                className="sf-project-pick"
+                className={projectStyles.pick}
                 aria-pressed={addingExisting ? selected?.path === entry.path : undefined}
                 disabled={addingExisting && entry.already_added}
                 title={entry.path}
@@ -373,7 +374,7 @@ export default function AddProjectModal({
         </section>
         {!clone && creating && (
           <>
-            <label htmlFor="sf-project-folder" className="sf-project-field">
+            <label htmlFor="sf-project-folder" className={projectStyles.field}>
               <span>{NAME}</span>
               <Input
                 ref={newFolderInput}
@@ -386,7 +387,7 @@ export default function AddProjectModal({
                 }}
               />
             </label>
-            <label className="sf-project-init">
+            <label className={projectStyles.init}>
               <input
                 type="checkbox"
                 checked={initGit}
@@ -399,7 +400,7 @@ export default function AddProjectModal({
             </label>
           </>
         )}
-        <div className="sf-project-browser-hint">
+        <div className={projectStyles.browserHint}>
           <small
             className="sf-project-ellipsis"
             title={browser.typed === undefined ? target : undefined}
@@ -424,7 +425,10 @@ export default function AddProjectModal({
             </Button>
           )}
         </div>
-        <label className="sf-project-field sf-project-name-field" htmlFor="sf-add-project-name">
+        <label
+          className={`${projectStyles.field} ${projectStyles.nameField}`}
+          htmlFor="sf-add-project-name"
+        >
           <span>Project name</span>
           <Input
             size="small"
@@ -435,7 +439,7 @@ export default function AddProjectModal({
             onPressEnter={submit}
           />
         </label>
-        <div className="sf-project-field">
+        <div className={projectStyles.field}>
           <span>{PROJECT_GROUPS_LABEL}</span>
           <ProjectGroupPicker
             id="sf-add-project-groups"
@@ -453,7 +457,7 @@ export default function AddProjectModal({
             }
           />
         </div>
-        <div className="sf-project-message">
+        <div className={projectStyles.message}>
           {message ? (
             <div role="alert">{message}</div>
           ) : addingExisting && duplicate ? (

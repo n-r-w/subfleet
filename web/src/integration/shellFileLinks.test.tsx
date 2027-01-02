@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import viewerStyles from '../components/fileviewer/FileViewer.module.css';
 import { AVAILABILITY_TTL_MS } from '../state/fileAvailabilityStore';
 import {
   advanceSession,
@@ -221,7 +222,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
     expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
-    const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
+    const viewer = () => document.querySelector(`.${viewerStyles.body}`) as HTMLElement;
     viewer().scrollTop = 320;
     fireEvent.click(stage.getByText('next.md'));
     const gone = await stage.findByRole('link', { name: 'gone' });

@@ -14,6 +14,7 @@ import { useReview } from '../../state/useReview';
 import { NavigationRouter } from '../../test/NavigationRouter';
 import { transcriptHistory } from '../../test/transcript';
 import { CenterInspectionStage } from './CenterInspectionStage';
+import viewerStyles from './FileViewer.module.css';
 
 vi.mock('../../markdown/engines', () => ({ renderDiagram: vi.fn(), renderMath: vi.fn() }));
 
@@ -271,7 +272,7 @@ describe('HTML in the inspection stage', () => {
     // Assert the diagram renders in Preview.
     expect(await screen.findByRole('img', { name: 'PlantUML diagram' })).toBeVisible();
     const link = await screen.findByRole('link', { name: 'demo' });
-    const scroll = link.closest<HTMLElement>('.sf-viewer-body');
+    const scroll = link.closest<HTMLElement>(`.${viewerStyles.body}`);
     if (!scroll) throw Error('Markdown preview scroll container is missing');
     scroll.scrollTop = 90;
 

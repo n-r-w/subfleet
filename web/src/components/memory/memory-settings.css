@@ -86,11 +86,6 @@
 .sf-memory-index-status[data-active="true"] {
   color: var(--sf-text);
 }
-.sf-project-slot.sf-project-memory {
-  display: block;
-  overflow: auto;
-  padding: 14px 0;
-}
 .sf-project-memory-toggle {
   display: flex;
   justify-content: space-between;

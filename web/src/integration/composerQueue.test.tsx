@@ -222,7 +222,7 @@ describe('Managed composer', () => {
     changed();
     const warning = await screen.findByText(/changed in another tab/i);
     expect(warning).toBeVisible();
-    expect(warning).toHaveClass('sf-queue-warning');
+    expect(warning).toHaveRole('alert');
     const recovered = screen.getByLabelText('Queued message');
     fireEvent.keyDown(recovered, { key: 'Enter' });
     // Assert the authoritative Queue row and the private copy coexist, but the latter cannot save.

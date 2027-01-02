@@ -1,0 +1,246 @@
+/* Preserve the top anchor while letting short workspaces fit their contents. */
+.dialog:global(.ant-modal) {
+  --sf-project-control: 30px;
+}
+.dialog:global(.ant-modal) :global(.ant-modal-container) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - clamp(14px, 8vh, 60px) - 24px);
+}
+.dialog :global(.ant-modal-header),
+.actions {
+  flex: none;
+}
+.dialog :global(.ant-modal-body) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.heading,
+.checkoutLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.heading > :not(:global(.sf-project-ellipsis)),
+.checkoutLabel > small {
+  flex: none;
+}
+:where(.heading) > :global(.sf-project-ellipsis) {
+  color: var(--sf-text-secondary);
+}
+.checkoutLabel > :is(strong, code) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.checkoutLabel > strong {
+  flex: 0 1 auto;
+}
+.checkoutLabel > code {
+  flex: 1 1 0;
+}
+.orchestrators button[aria-pressed="true"],
+.modes button[aria-pressed="true"] {
+  color: var(--sf-text);
+  background: var(--sf-surface-active);
+}
+.body,
+.existing {
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 2px;
+}
+.existing {
+  display: grid;
+}
+.body > * {
+  flex: none;
+}
+/* On short viewports only the workspace yields height, not its mode controls. */
+:where(.body) > .space {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+}
+.summary {
+  padding: 6px 8px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-surface);
+}
+.summary > code {
+  color: var(--sf-text-muted);
+}
+.existingList {
+  max-height: 220px;
+}
+.space,
+.notes,
+.diagnostic {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.progress {
+  flex-wrap: wrap;
+}
+.progress > button {
+  margin-inline-start: auto;
+}
+.progress > [role="alert"] {
+  flex-basis: 100%;
+}
+.space > :not(:last-child) {
+  margin-block-end: 6px;
+}
+.space:empty,
+.notes:empty {
+  display: none;
+}
+.notes > small {
+  display: block;
+}
+.notes [role="alert"] {
+  color: var(--sf-hl-keyword);
+}
+.diagnostic {
+  overflow: auto;
+  max-height: 96px;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.actions :global(.ant-select) {
+  width: min(40%, 190px);
+}
+.spacer {
+  flex: 1;
+}
+.field {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.dialog :is(:global(.ant-select), :global(.ant-input)) {
+  height: var(--sf-project-control);
+}
+.dialog :global(.sf-project-toolbar) :global(.ant-select) {
+  flex: 1;
+  min-width: 0;
+}
+.modes,
+.orchestrators {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.modes > button {
+  flex: 1;
+  min-width: 0;
+}
+.body .orchestrators > :global(.ant-btn) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.worktreeCounts {
+  margin-inline-start: auto;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.conflictActions {
+  flex-wrap: wrap;
+}
+.feedback {
+  padding: 4px 8px;
+  background: var(--sf-surface);
+  border-radius: 6px;
+}
+:where(.space) :global(#sf-branch-conflict) :global(.sf-inline-action) {
+  max-width: 100%;
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+@media (max-width: 500px) {
+  .modes > button {
+    height: auto;
+    white-space: normal;
+    padding-inline: 3px;
+  }
+}
+.feedback :global(.sf-inline-action):global(.ant-btn):global(.ant-btn-sm):global(.ant-btn-text) {
+  padding-inline: 0;
+}
+.dialog input:global(.ant-input)::placeholder,
+.dialog :global(.ant-select-placeholder) {
+  color: var(--sf-text-secondary);
+}
+
+/* Lazy styles for New chat launch model/thinking bar and widened workflow selector popup. */
+.modelBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.modelBar :global(.ant-select) {
+  height: 24px;
+}
+
+.modelBar .modelSelect {
+  width: auto;
+  min-width: 0;
+  max-width: min(36ch, 55vw);
+}
+
+.modelBar .thinkingSelect {
+  width: auto;
+  min-width: 0;
+  max-width: min(20ch, 34vw);
+}
+
+.modelBar :global(.ant-select-content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modelHint {
+  display: block;
+  color: var(--sf-hl-warning);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.modelAlert {
+  display: block;
+  color: var(--sf-hl-keyword);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.workflowSelectPopup {
+  min-width: min(360px, 90vw);
+  max-width: min(520px, 90vw);
+}

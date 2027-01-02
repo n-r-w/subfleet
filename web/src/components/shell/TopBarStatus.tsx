@@ -8,6 +8,7 @@ import { ActiveSubagentCount, EntityIcon, WorktreeLabel } from '../ui/EntityIcon
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import { WorkflowBadge } from '../ui/WorkflowBadge';
+import activityStyles from './ActivityPopover.module.css';
 
 // Accessible labels, nouns, and copy shared by the TopBar connection and global activity controls.
 const CONNECTED_LABEL = 'Connected';
@@ -107,11 +108,11 @@ function ActivityItemRow({
     <li>
       <button
         type="button"
-        className="sf-activity-pop-item"
+        className={activityStyles.item}
         aria-current={current ? 'true' : undefined}
         onClick={() => onSelect(item)}
       >
-        <span className="sf-activity-pop-icon">
+        <span className={activityStyles.icon}>
           {item.kind === 'managed' ? (
             <EntityIcon
               kind="chat"
@@ -122,23 +123,23 @@ function ActivityItemRow({
             <EntityIcon kind="external" />
           )}
         </span>
-        <span className="sf-activity-pop-body">
-          <span className="sf-activity-pop-row1">
-            <span className="sf-activity-pop-name" title={title.label}>
+        <span className={activityStyles.body}>
+          <span className={activityStyles.row1}>
+            <span className={activityStyles.name} title={title.label}>
               {title.untitled ? <em>{title.label}</em> : title.label}
             </span>
             {item.active_subagents > 0 && <ActiveSubagentCount count={item.active_subagents} />}
           </span>
-          <span className="sf-activity-pop-meta">
-            <span className="sf-activity-pop-project" title={item.project_name}>
+          <span className={activityStyles.meta}>
+            <span className={activityStyles.project} title={item.project_name}>
               {item.project_name}
             </span>
             {item.worktree && branchLabel && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="sf-activity-pop-wt" title={branchTitle}>
+                <span className={activityStyles.worktree} title={branchTitle}>
                   <WorktreeLabel>
-                    <span className="sf-activity-pop-wt-label">
+                    <span className={activityStyles.worktreeLabel}>
                       {item.worktree.removed ? <del>{branchLabel}</del> : branchLabel}
                     </span>
                   </WorktreeLabel>
@@ -148,7 +149,7 @@ function ActivityItemRow({
             {item.workflow ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="sf-activity-pop-wf">
+                <span className={activityStyles.workflow}>
                   <WorkflowBadge
                     workflow={item.workflow.workflow_id}
                     stage={item.workflow.stage_id}
@@ -283,26 +284,26 @@ export function TopBarStatus({
             onOpenChange={handleOpenChange}
             destroyOnHidden
             classNames={{
-              root: 'sf-activity-popover-root',
-              container: 'sf-activity-popover-container',
+              root: activityStyles.popoverRoot,
+              container: activityStyles.popoverContainer,
             }}
             content={
               open && (
                 <div
                   ref={dialogRef}
                   tabIndex={-1}
-                  className="sf-activity-popover"
+                  className={activityStyles.popover}
                   role="dialog"
                   aria-label={ACTIVE_AGENTS_LABEL}
                 >
-                  <div className="sf-activity-pop-head">
-                    <span className="sf-activity-pop-title">{ACTIVE_AGENTS_LABEL}</span>
-                    <span className="sf-activity-pop-counts">{countsLabel}</span>
+                  <div className={activityStyles.head}>
+                    <span className={activityStyles.title}>{ACTIVE_AGENTS_LABEL}</span>
+                    <span className={activityStyles.counts}>{countsLabel}</span>
                   </div>
                   {activity.items.length === 0 ? (
-                    <div className="sf-activity-pop-empty">{EMPTY_ACTIVITY_MESSAGE}</div>
+                    <div className={activityStyles.empty}>{EMPTY_ACTIVITY_MESSAGE}</div>
                   ) : (
-                    <ul className="sf-activity-pop-list">
+                    <ul className={activityStyles.list}>
                       {activity.items.map((item) => (
                         <ActivityItemRow
                           key={item.id}

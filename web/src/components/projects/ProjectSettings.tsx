@@ -8,6 +8,7 @@ import type { LaunchPreset } from '../../state/useWorkbench';
 import { ProjectMemoryTab } from '../memory/ProjectMemoryTab';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { DraftActions, joinDirtyScopeLabels } from '../ui/DraftActions';
+import projectStyles from './ProjectDialogs.module.css';
 import { ProjectGeneral } from './ProjectGeneral';
 import { ProjectSetupScript } from './ProjectSetupScript';
 import { ProjectTabs } from './ProjectTabs';
@@ -112,7 +113,7 @@ export default function ProjectSettings({
           checkoutCount={count}
         />
         {(dirty || saving || (tab !== 'worktrees' && tab !== 'memory')) && (
-          <div className="sf-project-save">
+          <div className={projectStyles.save}>
             <DraftActions
               dirty={dirty}
               saving={saving}
@@ -122,7 +123,7 @@ export default function ProjectSettings({
             />
           </div>
         )}
-        <div className="sf-project-content">
+        <div className={projectStyles.content}>
           <ProjectGeneral
             projectKey={project.key}
             name={project.name}

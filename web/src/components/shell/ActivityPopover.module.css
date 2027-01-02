@@ -1,0 +1,139 @@
+:global(.ant-popover).popoverRoot {
+  padding-inline-end: 12px;
+}
+:global(.ant-popover) :global(.ant-popover-container).popoverContainer {
+  padding: 0;
+  overflow: hidden;
+}
+.popover {
+  width: min(332px, calc(100vw - 26px));
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.popover:focus {
+  outline: none;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px 7px;
+  border-bottom: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+}
+.title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+.counts {
+  font-size: 11px;
+  color: var(--sf-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.item:hover {
+  background: var(--sf-surface-hover);
+}
+.item:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+.item[aria-current="true"] {
+  background: var(--sf-surface-active);
+}
+.icon {
+  margin-top: 2px;
+  flex: none;
+  display: inline-flex;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sf-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--sf-text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.project,
+.worktree {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.worktree {
+  flex-shrink: 1;
+}
+.worktreeLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workflow {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sf-text-secondary);
+}

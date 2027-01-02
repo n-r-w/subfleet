@@ -1,20 +1,13 @@
-# RM17 Proposal: Web Frontend Structural and Test Refactoring
+# RM17: Web Frontend Structural and Test Refactoring
 
 ## Problem
 
-- `styles.css` and `workbench.css` still rely on global selectors and Ant Design overrides, increasing the risk of selector collisions and dead CSS.
-- `MonitorShell.tsx` and `state/useWorkbench.ts` still concentrate coordination logic across unrelated concerns.
+Global feature selectors and Ant Design overrides in `styles.css` and `workbench.css` made unrelated views sensitive to changes in the cascade. `MonitorShell.tsx` and `state/useWorkbench.ts` combined view composition with navigation, live updates and durable operation handling.
 
-## Planned Scope
+## Implemented scope
 
-- Incrementally migrate feature styles to scoped CSS Modules.
-- Decompose `MonitorShell.tsx` and `state/useWorkbench.ts` (separating persistence and tab isolation from submission and reconciliation).
-- Preserve all external behavior and API contracts.
+- `MonitorShell` composes the sidebar, center, inspector and search views. Shell hooks coordinate conversation selection, layout, workspace, live updates, removals, changes and navigation within the same mounted workspace.
+- `useWorkbench` connects the tab-local journal to recovery, submission, receipt polling and reconciliation. The journal owns the tab lease and persistence lifecycle. Storage keys, stored records and Operator API contracts are unchanged.
+- The composer, queue, draft completions, attachments, activity popover, launch and project dialogs, worktree removal and file viewer use scoped CSS Modules. Vitest processes these modules so rendered elements and test selectors use the same class mappings.
 
-## Sequencing and Overlap
-
-- Do not run in parallel with `RM20` ([web-workbench-launch-controls-and-workflow-descriptions](../web-workbench-launch-controls-and-workflow-descriptions/solution.md)) due to shared `web/src/components/` files and tests; sequence them explicitly.
-
-## Open Questions
-
-Formal refactoring problem statement and decomposition plan have not yet been authored.
+The CSS migration is incremental. Theme tokens, shared layout and controls, and feature rules outside these slices remain in the existing stylesheets. Lazy views load their feature styles with their code.

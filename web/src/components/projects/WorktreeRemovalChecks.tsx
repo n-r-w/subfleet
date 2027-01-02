@@ -1,5 +1,6 @@
 import { Button } from 'antd';
 import type { WorkspaceError, WorktreeGitStatus } from '../../api/types';
+import removalStyles from './WorktreeRemoval.module.css';
 import { checkoutBranchLabel, hasDirtyChanges, uncommittedChanges } from './worktreeLabels';
 
 /** A branch-deletion opt-in binds to the branch and exact reviewed tip. */
@@ -126,7 +127,7 @@ export function WorktreeRemovalChecks({
     <>
       {waitingForStatus && <p role="status">{checkingGitMessage}</p>}
       {inspecting && !checkingStatus && !status && (
-        <div className="sf-project-removal-warning">
+        <div className={removalStyles.removalWarning}>
           <p>{unverifiedRisksMessage}</p>
           <Button size="small" onClick={onRetryStatus} disabled={busy}>
             {retryStatusLabel}
@@ -134,13 +135,13 @@ export function WorktreeRemovalChecks({
         </div>
       )}
       {plan.locked && (
-        <div className="sf-project-removal-warning" role="status">
+        <div className={removalStyles.removalWarning} role="status">
           <p>{lockedCheckoutMessage}</p>
-          {lockedHint && <small className="sf-wt-delete-hint">{lockedHint}</small>}
+          {lockedHint && <small className={removalStyles.deleteHint}>{lockedHint}</small>}
         </div>
       )}
       {(plan.needsDiscard || status?.detached_unreferenced_commits || !!status?.unpushed_count) && (
-        <div className="sf-project-removal-warning">
+        <div className={removalStyles.removalWarning}>
           {plan.needsDiscard && (
             <p>Uncommitted changes will be lost{plan.dirty ? `: ${plan.dirty}` : ''}.</p>
           )}
@@ -151,12 +152,12 @@ export function WorktreeRemovalChecks({
         </div>
       )}
       {plan.ignoredPresent && (
-        <small className="sf-wt-delete-hint">
+        <small className={removalStyles.deleteHint}>
           Ignored files will also be removed with the directory.
         </small>
       )}
       {plan.needsDiscard && (
-        <label className="sf-wt-check-row">
+        <label className={removalStyles.checkRow}>
           <input
             type="checkbox"
             checked={discard}
@@ -167,7 +168,7 @@ export function WorktreeRemovalChecks({
         </label>
       )}
       {plan.deleteBranchOid && (
-        <label className="sf-wt-check-row">
+        <label className={removalStyles.checkRow}>
           <input
             type="checkbox"
             checked={plan.deleteBranch}
@@ -181,7 +182,7 @@ export function WorktreeRemovalChecks({
             }
           />{' '}
           <span>
-            Delete local branch <code className="sf-branch-code">{plan.branch}</code>
+            Delete local branch <code className={removalStyles.branchCode}>{plan.branch}</code>
           </span>
         </label>
       )}

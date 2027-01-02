@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
+import composerStyles from '../components/composer/Composer.module.css';
 import { changed, chooseMode, controls, pasteScreenshot, working } from '../test/composer';
 import { stubElementWidth } from '../test/layout';
 import { browse, task } from '../test/shell';
@@ -618,7 +619,7 @@ describe('Managed composer', () => {
   // Narrow composer bars compact the primary submit button to an icon-only control to protect Model and Thinking space.
   it('compacts the primary submit button to an icon-only control below 420px while preserving submit actions', async () => {
     // Arrange a narrow 340px composer toolbar on a working steerable chat.
-    stubElementWidth('sf-toolbar', 340, 34);
+    stubElementWidth(composerStyles.toolbar as string, 340, 34);
     const sent: [string, Record<string, unknown>][] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha')
@@ -646,8 +647,8 @@ describe('Managed composer', () => {
 
     // Assert the submit button renders as an icon-only compact control with accessible Steer label.
     const steerButton = screen.getByRole('button', { name: 'Steer' });
-    expect(steerButton).toHaveClass('sf-submit-compact');
-    expect(steerButton).toHaveTextContent('');
+    expect(steerButton).toBeVisible();
+    expect(steerButton).toHaveTextContent(/^$/);
     expect(screen.getByLabelText('Model')).toBeVisible();
     expect(screen.getByLabelText('Thinking')).toBeVisible();
 
@@ -832,9 +833,9 @@ describe('Managed composer', () => {
     expect(alerts[0]).toHaveTextContent(/retired-b.*unavailable/i);
     expect(alerts[0]).toHaveTextContent(/press ▶ to resume the queue/i);
     expect(alerts[0]).not.toHaveTextContent(/click Resume queue/i);
-    const toolbar = document.querySelector('.sf-toolbar') as HTMLElement;
+    const toolbar = document.querySelector(`.${composerStyles.toolbar}`) as HTMLElement;
     expect(toolbar.querySelector('.sf-settings-missing')).toBeNull();
-    expect(alerts[0]?.closest('.sf-settings-alerts')).not.toBeNull();
+    expect(alerts[0]?.closest(`.${composerStyles.settingsAlerts}`)).not.toBeNull();
 
     // Act by switching to a populated catalog where effective model disappeared and an image-limit hold is active.
     currentControls = {
@@ -854,7 +855,7 @@ describe('Managed composer', () => {
     };
     changed();
 
-    // Assert both removed effective model notice and image_limit hold notice render outside .sf-toolbar with platform-neutral copy.
+    // Assert both removed effective model notice and image_limit hold notice render outside the toolbar with platform-neutral copy.
     await waitFor(() => expect(screen.getByText(/old-vision.*no longer available/i)).toBeVisible());
     expect(screen.getByText(/Model does not accept image attachments\./)).toBeVisible();
     expect(screen.getByText(/press ▶ to resume the queue/i)).toBeVisible();

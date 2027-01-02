@@ -48,6 +48,7 @@ import {
   ViewHeader,
 } from '../ui/ViewHeader';
 import type { BlameButtonState } from './blame';
+import viewerStyles from './FileViewer.module.css';
 import { buildFilePreviewUrl } from './HtmlPreview';
 import './FileViewerHeader.css';
 import { isPlainClick } from './linkText';
@@ -504,7 +505,7 @@ export function FileViewerHeader({
               />
             )}
             {file && !hideSizeBadge && (
-              <span className="sf-viewer-size" title={`${file.size} bytes`}>
+              <span className={viewerStyles.size} title={`${file.size} bytes`}>
                 {formatSize(file.size)}
               </span>
             )}

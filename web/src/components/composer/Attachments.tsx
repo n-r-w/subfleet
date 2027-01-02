@@ -13,6 +13,8 @@ import { imageUrl } from '../../api/client';
 import type { ImageLimits } from '../../api/types';
 import type { Attachment } from '../../state/useWorkbench';
 import { IconButton } from '../ui/ViewHeader';
+import composerStyles from './Composer.module.css';
+import lightboxStyles from './Lightbox.module.css';
 
 // MIME values used to classify local files and label stored images.
 const imageMIMEPrefix = 'image/';
@@ -118,11 +120,11 @@ function Preview({
   const storedFormat = 'file' in image ? undefined : mediaLabel(image.media_type);
   const unavailable = file?.name ?? storedFormat ?? genericImageLabel;
   return (
-    <div className="sf-preview">
+    <div className={composerStyles.preview}>
       {src && !error ? (
         <button
           type="button"
-          className="sf-preview-trigger"
+          className={composerStyles.previewTrigger}
           aria-label={`Preview ${file?.name ?? label}`}
           disabled={!ready}
           onClick={() => onOpen(image.id)}
@@ -141,13 +143,15 @@ function Preview({
       ) : (
         <span
           className={
-            invalid ? 'sf-preview-unavailable sf-preview-invalid' : 'sf-preview-unavailable'
+            invalid
+              ? `${composerStyles.previewUnavailable} ${composerStyles.previewInvalid}`
+              : composerStyles.previewUnavailable
           }
           title={error ? `${unavailable} · ${previewFailedLabel}` : unavailable}
         >
           {!file && error ? (
             <>
-              <span className="sf-preview-meta">
+              <span className={composerStyles.previewMeta}>
                 <FileImageOutlined aria-hidden="true" />
                 {storedFormat && <span>{storedFormat}</span>}
               </span>
@@ -175,7 +179,7 @@ function Preview({
       {remove && (
         <button
           type="button"
-          className="sf-preview-remove"
+          className={composerStyles.previewRemove}
           aria-label={removeLabel}
           title={removeLabel}
           onClick={() => remove(index)}
@@ -250,7 +254,7 @@ export function Attachments({ images, ...props }: Props) {
   }, [current, viewable.length, step]);
   return images.length ? (
     <>
-      <div className="sf-images">
+      <div className={composerStyles.images}>
         {images.map((image, index) => (
           <Preview
             key={image.id}
@@ -270,16 +274,16 @@ export function Attachments({ images, ...props }: Props) {
         onCancel={() => setActiveId(null)}
         centered
         width="100%"
-        className="sf-lightbox-modal"
+        className={lightboxStyles.lightboxModal}
         destroyOnHidden
         title={
           current && (
-            <div className="sf-lightbox-toolbar">
-              <span className="sf-lightbox-title">
+            <div className={lightboxStyles.lightboxToolbar}>
+              <span className={lightboxStyles.lightboxTitle}>
                 {current.title}
                 {viewable.length > 1 ? ` (${activePos + 1} / ${viewable.length})` : ''}
               </span>
-              <div className="sf-lightbox-actions">
+              <div className={lightboxStyles.lightboxActions}>
                 {viewable.length > 1 && (
                   <>
                     <IconButton
@@ -300,7 +304,7 @@ export function Attachments({ images, ...props }: Props) {
                   download={current.downloadName}
                   label={downloadLabel}
                 />
-                <span className="sf-lightbox-open">
+                <span className={lightboxStyles.lightboxOpen}>
                   {current.canOpenInNewTab && (
                     <IconButton
                       icon={<ExportOutlined />}
@@ -322,18 +326,13 @@ export function Attachments({ images, ...props }: Props) {
         }
       >
         {current && (
-          <div className="sf-lightbox-body">
-            <img className="sf-lightbox-image" src={current.src} alt={current.alt} />
+          <div className={lightboxStyles.lightboxBody}>
+            <img className={lightboxStyles.lightboxImage} src={current.src} alt={current.alt} />
           </div>
         )}
       </Modal>
     </>
   ) : null;
-}
-
-// Extracts only new uploads, excluding stored attachments retained by ID.
-export function uploads(images: Attachment[]) {
-  return images.flatMap((part) => ('file' in part ? [part.file] : []));
 }
 
 // Explains which published count must be met before submitting.

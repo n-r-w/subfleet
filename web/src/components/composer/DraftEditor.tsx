@@ -34,7 +34,9 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../../api/client';
 import type { Controls } from '../../api/types';
 import { buildFileReference, canDrillMentionPath } from '../../utils/fileReferences';
+import composerStyles from './Composer.module.css';
 import { leadingToken, rankCommands } from './commands';
+import draftEditorStyles from './DraftEditor.module.css';
 import {
   type MentionMeta,
   renderHighlighted,
@@ -73,8 +75,8 @@ function editorPlaceholder(fallback: string, suggestion?: string) {
 // Header and footer guidance for bounded mention results.
 const moreMentionsHint = 'More matches · keep typing';
 const noMentionEntries = 'No entries';
-const completionTooltipClass = 'sf-completion-tooltip';
-const drillTooltipClass = 'sf-mention-hint';
+const completionTooltipClass = draftEditorStyles.completionTooltip as string;
+const drillTooltipClass = draftEditorStyles.mentionHint;
 
 // An informational result is deliberately not a selectable CodeMirror completion.
 const showEmptyMention = StateEffect.define<Tooltip | null>();
@@ -96,7 +98,7 @@ function emptyMentionTooltip(pos: number): Tooltip {
     above: true,
     create() {
       const dom = document.createElement('div');
-      dom.className = 'cm-tooltip-autocomplete sf-mention-empty';
+      dom.className = `cm-tooltip-autocomplete ${draftEditorStyles.mentionEmpty}`;
       dom.setAttribute('role', 'status');
       dom.setAttribute('aria-label', noMentionEntries);
       dom.textContent = noMentionEntries;
@@ -124,16 +126,16 @@ function mentionDrillPath(completion: Completion): string | undefined {
 
 function renderCommandBody(meta: CommandMeta): HTMLElement {
   const row = document.createElement('span');
-  row.className = 'sf-command-item';
+  row.className = draftEditorStyles.commandItem as string;
   const nameEl = document.createElement('span');
-  nameEl.className = 'sf-command-name';
+  nameEl.className = draftEditorStyles.commandName as string;
   const clean = meta.name.replace(/^\/+/, '');
   nameEl.append('/');
   nameEl.append(renderHighlighted(clean, meta.query));
   row.append(nameEl);
   if (meta.hint) {
     const hintEl = document.createElement('span');
-    hintEl.className = 'sf-command-hint';
+    hintEl.className = draftEditorStyles.commandHint as string;
     hintEl.textContent = meta.hint;
     row.append(hintEl);
   }
@@ -231,7 +233,9 @@ const setCommands = StateEffect.define<Controls['commands']>();
 function buildCommandDecorations(text: string, commands: Controls['commands']): DecorationSet {
   const token = leadingToken(text);
   if (!token || !commands.some((cmd) => cmd.name === token)) return Decoration.none;
-  return Decoration.set([Decoration.mark({ class: 'sf-skill-token' }).range(0, token.length)]);
+  return Decoration.set([
+    Decoration.mark({ class: draftEditorStyles.skillToken }).range(0, token.length),
+  ]);
 }
 
 // Keeps command token highlights synchronized with both document edits and catalog refreshes.
@@ -368,7 +372,7 @@ export function DraftEditor(props: Props) {
                 name: 'more-matches',
                 header: () => {
                   const el = document.createElement('li');
-                  el.className = 'sf-mention-hint';
+                  el.className = draftEditorStyles.mentionHint as string;
                   el.textContent = moreMentionsHint;
                   return el;
                 },
@@ -631,5 +635,5 @@ export function DraftEditor(props: Props) {
     if ((old.task !== props.task || commandsChanged) && completionStatus(cm.state))
       closeCompletion(cm);
   }, [props.text, props.commands, props.task, suggestion, placeholderText]);
-  return <div ref={node} className="sf-draft" />;
+  return <div ref={node} className={composerStyles.draft} />;
 }

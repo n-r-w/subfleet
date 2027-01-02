@@ -1,5 +1,5 @@
 import { delMany, set, setMany } from 'idb-keyval';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   applyTyping,
   blobKey,
@@ -488,9 +488,12 @@ export class WorkbenchJournalStore {
   }
 }
 
-// Subscribes to stops, creates, pending operations, and storage readiness, not typing.
-export function useWorkbenchCold(store: WorkbenchJournalStore) {
-  return useSyncExternalStore(store.subscribeCold, store.getCold);
+// Owns the tab lease for the mounted shell and subscribes only to non-typing changes.
+export function useWorkbenchJournal() {
+  const [store] = useState(() => new WorkbenchJournalStore());
+  const cold = useSyncExternalStore(store.subscribeCold, store.getCold);
+  useEffect(() => store.open(), [store]);
+  return { store, ...cold };
 }
 
 // Selects a stable editor entry or primitive directly from the latest journal.

@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import composerStyles from '../components/composer/Composer.module.css';
 import {
   changed,
   controls,
@@ -240,7 +241,7 @@ describe('Managed composer', () => {
     expect(within(queue).getByRole('img', { name: 'Images: 5' })).toBeVisible();
     fireEvent.click(within(queue).getAllByRole('button', { name: 'Edit' })[2] as HTMLElement);
     const edit = await within(queue).findByLabelText('Queued message');
-    const card = within(edit.closest('.sf-queue-edit') as HTMLElement);
+    const card = within(edit.closest(`.${composerStyles.queueEdit}`) as HTMLElement);
     const add = card.getByRole('button', { name: 'Add to queued message' });
     // Assert edit controls are reachable within the card, not the queue header.
     expect(toggle).not.toContainElement(add);
@@ -264,7 +265,7 @@ describe('Managed composer', () => {
     // Act: type ordinary text without growing the card.
     const reveal = vi.spyOn(Element.prototype, 'scrollIntoView').mockClear();
     typeText(edit, 'Again src/invoice.ts with more text');
-    expect(reveal.mock.contexts).not.toContain(edit.closest('.sf-queue-edit'));
+    expect(reveal.mock.contexts).not.toContain(edit.closest(`.${composerStyles.queueEdit}`));
 
     // Act: add a clearly non-image file and verify the editor alone reports it.
     reveal.mockClear();
@@ -276,7 +277,7 @@ describe('Managed composer', () => {
     expect(screen.getAllByRole('alert')).toEqual([card.getByRole('alert')]);
     expect(within(queue).getByText('notes.pdf')).toBeVisible();
     expect(save).toBeDisabled();
-    const editCard = edit.closest('.sf-queue-edit');
+    const editCard = edit.closest(`.${composerStyles.queueEdit}`);
     expect(reveal.mock.contexts).toContain(editCard);
     fireEvent.click(within(queue).getByRole('button', { name: 'Remove image 6' }));
     reveal.mockClear();

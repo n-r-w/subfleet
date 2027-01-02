@@ -5,6 +5,8 @@ import { forgetExternalWorktree, removeManagedWorktree, WorkspaceApiError } from
 import type { Worktree, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { WorktreeLabel } from '../ui/EntityIcon';
+import projectStyles from './ProjectDialogs.module.css';
+import removalStyles from './WorktreeRemoval.module.css';
 
 import {
   type BranchConsent,
@@ -100,12 +102,12 @@ export function RemoveWorktreeDialog({
   }
 
   return (
-    <section role="dialog" aria-label={`${action}?`} className="sf-project-confirm">
+    <section role="dialog" aria-label={`${action}?`} className={projectStyles.confirm}>
       <strong>{action}?</strong>
       <small>
         {tree.chat_count} total chats · {tree.active_chat_count} active
       </small>
-      <div className="sf-project-removal-details">
+      <div className={projectStyles.removalDetails}>
         <strong className="sf-project-ellipsis" title={plan.branch}>
           <WorktreeLabel>{plan.branch}</WorktreeLabel>
         </strong>
@@ -115,7 +117,7 @@ export function RemoveWorktreeDialog({
         {branchWarning ? (
           <div role="status">
             <p>{result?.branch_deleted ? branchCleanupWarning : branchDeleteWarning}</p>
-            <p className="sf-project-diagnostic">{branchWarning}</p>
+            <p className={removalStyles.diagnostic}>{branchWarning}</p>
           </div>
         ) : external ? (
           <p>Forget this worktree in Subfleet only. Its files and Git branch stay on disk.</p>
@@ -151,7 +153,7 @@ export function RemoveWorktreeDialog({
           </>
         )}
         {error && (
-          <div role="alert" className="sf-project-diagnostic">
+          <div role="alert" className={removalStyles.diagnostic}>
             {error.message}
           </div>
         )}

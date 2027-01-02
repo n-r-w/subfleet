@@ -1,10 +1,12 @@
 // @vitest-environment-options {"url":"http://workbox.test:7777"}
+
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { MonitorDemand, WebFileErrorCode, WebFileResponse } from '../api/types';
+import viewerStyles from '../components/fileviewer/FileViewer.module.css';
 import { StubEventSource } from '../test/shell';
 
 const file: WebFileResponse = {
@@ -217,7 +219,7 @@ describe('standalone viewer', () => {
         text: 'one\ntwo',
       }),
     );
-    const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
+    const viewer = () => document.querySelector(`.${viewerStyles.body}`) as HTMLElement;
     viewer().scrollTop = 210;
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();

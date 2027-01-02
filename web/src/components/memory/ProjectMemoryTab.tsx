@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { fetchMemoryStatus, updateProjectMemory } from '../../api/client';
 import type { WebMemoryStatusResponse } from '../../api/types';
 import { memoryKey, memoryStatusOptions } from '../../state/memoryQueries';
+import projectStyles from '../projects/ProjectDialogs.module.css';
 import { ReadIssue } from '../ui/ReadIssue';
 import './memory-settings.css';
 
@@ -80,7 +81,7 @@ export function ProjectMemoryTab({
   }, [confirm]);
   return (
     <section role="tabpanel" id="sf-project-memory-panel" aria-labelledby="sf-project-memory-tab">
-      <div className="sf-project-slot sf-project-memory">
+      <div className={`${projectStyles.slot} sf-project-memory`}>
         <ReadIssue query={status} />
         {loading && (
           <div aria-busy="true">
