@@ -21,4 +21,6 @@ it('renders an inline reload recovery alert when the standalone viewer fails', a
   // Assert the chunk boundary shows the error alert and reload action.
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
 });

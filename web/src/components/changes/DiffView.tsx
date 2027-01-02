@@ -78,6 +78,7 @@ import {
 import {
   ActionOverflowMenu,
   focusWidthLabels,
+  HISTORY_BUTTONS_WIDTH,
   IconButton,
   menuItemWithReason,
   ViewHeader,
@@ -116,7 +117,7 @@ const findDiffLabel = 'Find in diff';
 const splitMinWidth = 760;
 /** Fixed layout metrics used to budget inline diff controls and hide narrow directory prefixes. */
 const diffHeaderBaseWidth = 24;
-const diffHeaderBackWidth = 32;
+const diffHeaderHistoryWidth = HISTORY_BUTTONS_WIDTH + 6;
 const diffHeaderIconWidth = 22;
 const diffHeaderTitleMinWidth = 110;
 const diffHeaderPathCopyWidth = 42;
@@ -197,6 +198,7 @@ interface DiffViewProps extends DiffHostNavigation {
   /** Indicates that the inspection is already at full width. */ focusExpanded?: boolean;
   /** Whether the host supports changing the inspection width. */ canToggleFocus?: boolean;
   /** Changes the inspection width. */ onToggleFocus?: () => void;
+  /** History controls when this comparison owns the tab. */ historyButtons?: ReactNode;
   /** Optional standalone control to show or hide its Changes sidebar. */ changesToggle?: ReactNode;
 }
 
@@ -300,8 +302,9 @@ export function DiffView(props: DiffViewProps) {
   ) : (
     <>
       <ViewHeader
+        className="sf-diff-head"
         heading={<strong>{diffTitle}</strong>}
-        onBack={props.onBack}
+        leading={props.historyButtons}
         onClose={props.onClose}
         lifecycle={props.changesToggle || undefined}
       />
@@ -321,7 +324,7 @@ function SelectedDiff({
   linkedRoot,
   exposed = true,
   selectDiff,
-  onBack,
+  historyButtons,
   onOpenStandalone,
   onShowInFiles,
   focusExpanded,
@@ -1198,7 +1201,7 @@ function SelectedDiff({
     : 0;
   const reservedHeaderWidth =
     diffHeaderBaseWidth +
-    (onBack ? diffHeaderBackWidth : 0) +
+    (historyButtons ? diffHeaderHistoryWidth : 0) +
     diffHeaderIconWidth +
     (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
     diffHeaderTitleMinWidth +
@@ -1342,7 +1345,7 @@ function SelectedDiff({
     >
       <ViewHeader
         className="sf-diff-head"
-        onBack={onBack}
+        leading={historyButtons}
         onClose={onClose}
         lifecycle={changesToggle || undefined}
         heading={

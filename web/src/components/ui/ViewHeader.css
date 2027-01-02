@@ -2,6 +2,14 @@
   min-width: 0;
   flex: none;
 }
+.sf-history-buttons {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.sf-history-buttons .sf-icon-btn.ant-btn:disabled {
+  opacity: 0.4;
+}
 .sf-view-header-row,
 .sf-view-header-actions,
 .sf-view-header-group {

@@ -195,6 +195,8 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   // Arrange
   const { router } = standalone(true);
   const link = await screen.findByRole('link', { name: 'line' });
+  expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
   const body = link.closest(`.${viewerStyles.body}`) as HTMLElement;
   body.scrollTop = 42;
   // Act
@@ -214,7 +216,8 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   expect(body.scrollTop).toBe(42);
   // Act
   view.scrollDOM.scrollTop = 0;
-  await act(() => router.navigate(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+  await screen.findByRole('textbox');
   // Assert
   expect(EditorView.findFromDOM(screen.getByRole('textbox'))).toBe(view);
   expect(view.scrollDOM.scrollTop).toBe(91);
@@ -230,7 +233,7 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   // Act: same-file link bypasses the guard, nested link does not.
   await act(() => router.navigate(-1));
   fireEvent.click(await screen.findByRole('link', { name: 'self' }));
-  await screen.findByRole('button', { name: 'Back' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled());
   fireEvent.click(await screen.findByRole('link', { name: 'other' }));
   // Assert
   const dialog = await screen.findByRole('dialog');
@@ -289,7 +292,7 @@ it('pushes standalone symbols, aborts on POP and closes to the origin', async ()
   view.scrollDOM.scrollLeft = 40;
   // Act
   jump();
-  await screen.findByRole('button', { name: 'Back' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled());
   // Assert
   expect(router.state.location.state.nav.visitId).not.toBe('first');
   expect(router.state.location.pathname).toBe('/files/file');

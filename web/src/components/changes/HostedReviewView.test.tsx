@@ -33,8 +33,7 @@ it('resolves hosted comparison branches and review URL overrides', () => {
 function openReview(
   status = reviewStatus,
   client = new QueryClient(),
-  close = vi.fn(),
-  actions = {},
+  onPairChange?: (pair: ReviewContext['pair']) => void,
 ) {
   const context: ReviewContext = {
     target: { kind: 'task', taskId: 'task' },
@@ -44,7 +43,7 @@ function openReview(
   };
   const host = (open: boolean) => (
     <QueryClientProvider client={client}>
-      <Harness context={context} open={open} close={close} {...actions} />
+      <Harness context={context} open={open} onPairChange={onPairChange} />
     </QueryClientProvider>
   );
   const view = render(host(true));
@@ -55,15 +54,11 @@ function openReview(
 function Harness({
   context,
   open,
-  close,
-  onClose,
   onPairChange,
 }: {
-  onClose?: () => void;
   onPairChange?: (pair: ReviewContext['pair']) => void;
   context: ReviewContext;
   open: boolean;
-  close: () => void;
 }) {
   const [drafts, setDrafts] = useState(() => new Map<string, ReviewDraft>());
   const [pair, setPair] = useState(context.pair);
@@ -72,8 +67,7 @@ function Harness({
       <HostedReviewView
         context={{ ...context, pair }}
         drafts={drafts}
-        close={close}
-        onClose={onClose}
+        onClose={vi.fn()}
         onPairChange={(next) => {
           setPair(next);
           onPairChange?.(next);
@@ -87,25 +81,6 @@ function Harness({
 }
 
 afterEach(() => vi.unstubAllGlobals());
-
-// Back and Close delegate to distinct host actions.
-it('delegates Back and Close to the host', () => {
-  // Arrange an opened review draft.
-  const back = vi.fn();
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json(reviewStatus)),
-  );
-  const onClose = vi.fn();
-  openReview(reviewStatus, new QueryClient(), back, { onClose });
-  // Act by using the leading navigation command.
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  // Assert navigation is delegated to the owning surface.
-  expect(back).toHaveBeenCalledOnce();
-  // Act and assert: Close returns to the root.
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(onClose).toHaveBeenCalledOnce();
-});
 
 // Retargeting the remote to another host does not reuse an old draft or retry gate.
 it('isolates drafts and submission state when only the host changes', async () => {
@@ -425,7 +400,7 @@ it('keeps canonical pair drafts when selecting another target and returning', as
     }),
   );
   const onPairChange = vi.fn();
-  openReview(reviewStatus, new QueryClient(), vi.fn(), { onPairChange });
+  openReview(reviewStatus, new QueryClient(), onPairChange);
   fireEvent.change(await screen.findByRole('textbox', { name: 'Title' }), {
     target: { value: 'For main' },
   });

@@ -525,7 +525,7 @@ describe('Live Workbench Files', () => {
     // Assert content and demand are retired without reinspection.
     expect(await screen.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
     const stage = within(screen.getByRole('region', { name: 'Inspection' }));
-    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
     expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
     expect(inspections).toBe(1);
     expect(file()).toBeUndefined();

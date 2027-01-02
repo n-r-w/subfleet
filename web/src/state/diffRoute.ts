@@ -25,8 +25,6 @@ export interface DiffHostNavigation {
   selection?: DiffSelection;
   /** Opens a file in its exact comparison. */
   selectDiff(root: string, path: string, scope: DiffOptions): void;
-  /** Returns to the preceding inspection surface. */
-  onBack?: () => void;
   /** Return directly to the owning surface. */
   onClose?: () => void;
   /** Opens this comparison outside the Workbench. */
@@ -113,7 +111,7 @@ interface StandaloneDiffGrant extends LineLocator {
   /** Granted file. */ token: string;
 }
 /** Standalone drill locator. */
-const grantParameter = 'grant';
+export const grantParameter = 'grant';
 
 /** Malformed line fragments do not invalidate an otherwise usable grant. */
 export function parseStandaloneDiffGrant(

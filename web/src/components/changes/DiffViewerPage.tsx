@@ -33,7 +33,11 @@ import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWork
 import { useWebStream } from '../../state/useWebStream';
 import type { CodeLocation } from '../codenav/types';
 import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
-import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
+import {
+  StandaloneHeader,
+  useStandaloneEscape,
+  useStandaloneNavigation,
+} from '../ui/StandaloneNavigation';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
 import { restrictedPathsNotice } from './changeFiles';
@@ -85,6 +89,7 @@ export function DiffViewerPage() {
   if (!selection || !target)
     return (
       <main className="sf-diff-route-error">
+        <StandaloneHeader />
         <Problem error={Error('Invalid diff link. Open the comparison again from Changes.')} />
       </main>
     );
@@ -135,26 +140,7 @@ function StandaloneDiff({
   const navigate = useNavigate();
   const history = useNavigationHistory();
   const location = useLocation();
-  const anchors = history.getLiveStandaloneDiffAnchors();
-  const back = useCallback(() => {
-    const live = history.getLiveStandaloneDiffAnchors();
-    if (live.coldGrantStrip)
-      void navigate(buildDiffRoute(target, selection), {
-        replace: true,
-        state: history.buildSemanticReplaceState(),
-      });
-    else if (live.canBack) void navigate(-1);
-  }, [history, navigate, target, selection]);
-  const onBack = anchors.canBack ? back : undefined;
-  const onClose =
-    anchors.closePopOffset !== null || anchors.coldGrantClose
-      ? () => {
-          const live = history.getLiveStandaloneDiffAnchors();
-          if (live.closePopOffset !== null) void navigate(-live.closePopOffset);
-          else if (live.coldGrantClose)
-            void navigate(buildDiffRoute(target, selection), { state: history.buildPushState() });
-        }
-      : undefined;
+  const { historyButtons, onClose, onEscape } = useStandaloneNavigation();
   const onJump = (destination: CodeLocation, snapshot: EntryPosition) => {
     const same = destination.same_file || destination.token === grant?.token;
     const dest = same
@@ -206,33 +192,7 @@ function StandaloneDiff({
       target?.focus({ preventScroll: true });
     }
   }, [overlay]);
-  useEffect(() => {
-    if (!overlay && !onBack) return;
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        hasVisibleOverlayPopup()
-      ) {
-        return;
-      }
-      if (
-        !overlay &&
-        event.target instanceof HTMLElement &&
-        (event.target.isContentEditable ||
-          event.target.closest(
-            'input,textarea,select,[contenteditable="true"],[contenteditable=""]',
-          ))
-      )
-        return;
-      event.preventDefault();
-      if (overlay) dismiss();
-      else onBack?.();
-    };
-    window.addEventListener('keydown', dismissOnEscape);
-    return () => window.removeEventListener('keydown', dismissOnEscape);
-  }, [overlay, dismiss, onBack]);
+  useStandaloneEscape(onEscape, overlay ? dismiss : undefined);
   const changes =
     checkout.isSuccess && !checkout.isPlaceholderData && checkout.data?.root === root
       ? checkout.data
@@ -270,11 +230,12 @@ function StandaloneDiff({
       }}
     />
   );
-  const host = { onBack, onClose, onJump, changesToggle, exposed: !overlay };
+  const host = { historyButtons, onClose, onJump, changesToggle, exposed: !overlay };
   const navigation = (
     <ViewHeader
+      className="sf-viewer-header"
       heading={<strong>{navigationFileTitle}</strong>}
-      onBack={onBack}
+      leading={historyButtons}
       onClose={onClose}
       lifecycle={changesToggle || undefined}
     />

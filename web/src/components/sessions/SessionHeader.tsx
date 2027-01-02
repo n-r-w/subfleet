@@ -39,7 +39,6 @@ export function SessionHeader({
   session,
   actions,
   findControl,
-  onBack,
   onClose,
   ...info
 }: Omit<SessionInfoProps, 'session'> & {
@@ -49,8 +48,6 @@ export function SessionHeader({
   actions?: ReactNode;
   /** Optional full-history find trigger for managed subagents. */
   findControl?: ReactNode;
-  /** Returns to the previously reviewed pane. */
-  onBack?: () => void;
   /** Return directly to the owning task. */ onClose?: () => void;
 }) {
   const title = session?.description || session?.agent;
@@ -58,7 +55,6 @@ export function SessionHeader({
   return (
     <ViewHeader
       className="sf-detail-head"
-      onBack={onBack}
       icon={
         session && (
           <EntityIcon

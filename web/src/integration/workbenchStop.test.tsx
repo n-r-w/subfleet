@@ -103,11 +103,9 @@ describe('Managed workbench', () => {
     });
     await connect();
     const pane = within(screen.getByLabelText('Session detail'));
-    // Assert the header starts with Back and keeps Stop on the trailing edge.
+    // Assert the session tools precede dismissal.
     const button = await pane.findByRole('button', { name: 'Stop' });
-    const back = pane.getByRole('button', { name: 'Back' });
-    expect(back).toAppearBefore(button);
-    expect(back).toHaveAttribute('title', 'Back');
+    expect(button).toAppearBefore(pane.getByRole('button', { name: 'Close' }));
     expect(button).toHaveAttribute('title', 'Stop');
     await waitFor(() => expect(button).toBeEnabled());
     // Act: open and dismiss confirmation by keyboard without interrupting the leaf.
@@ -240,7 +238,7 @@ describe('Managed workbench', () => {
     });
     browse('/tasks/orch-alpha/sessions/sf-1');
     const pane = within(screen.getByLabelText('Session detail'));
-    const back = pane.getByRole('button', { name: 'Back' });
+    const back = screen.getByRole('button', { name: 'Back' });
     back.focus();
     // Act: load the session while Back has focus.
     await connect();

@@ -89,6 +89,7 @@ function WorkbenchShell({
         onSearch={navigation.openGlobalSearch}
         settings={live.memory.settings}
         onReconnect={live.reconnectNow}
+        historyActions={workspace.route.historyActions}
         navigation={navigation.topBarNavigation}
         sending={live.work.sending}
         notifications={live.notifications}

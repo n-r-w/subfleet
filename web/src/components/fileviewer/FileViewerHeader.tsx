@@ -43,6 +43,7 @@ import {
 import {
   ActionOverflowMenu,
   focusWidthLabels,
+  HISTORY_BUTTONS_WIDTH,
   IconButton,
   menuItemWithReason,
   ViewHeader,
@@ -73,7 +74,7 @@ const fileTitle = 'File viewer';
 const readOnlyLabel = 'Read only';
 /** Fixed layout metrics used to budget inline file tools and Tier 2 header badges. */
 const FILE_HEADER_BASE_WIDTH = 24;
-const FILE_HEADER_BACK_WIDTH = 32;
+const FILE_HEADER_HISTORY_WIDTH = HISTORY_BUTTONS_WIDTH + 8;
 const FILE_HEADER_ICON_WIDTH = 22;
 const FILE_HEADER_TITLE_MIN_WIDTH = 120;
 const FILE_HEADER_PATH_COPY_WIDTH = 42;
@@ -129,7 +130,8 @@ interface HeaderProps {
   /** Refreshes source while leaving the running preview in place. */
   onRefresh: () => void;
   onDownloadFailure: () => void;
-  onBack?: () => void;
+  /** History controls in standalone headers. */
+  historyButtons?: ReactNode;
   onClose?: () => void;
   /** Sidebar control retained in standalone comparison tabs. */
   changesToggle?: ReactNode;
@@ -240,7 +242,7 @@ export function FileViewerHeader({
   onModeChange,
   onRefresh,
   onDownloadFailure,
-  onBack,
+  historyButtons,
   onClose,
   changesToggle,
   dirty = false,
@@ -346,7 +348,7 @@ export function FileViewerHeader({
   const showDirtyDivider = hasDirtyGroup && hasOtherTools;
   const reservedWithoutSize =
     FILE_HEADER_BASE_WIDTH +
-    (onBack ? FILE_HEADER_BACK_WIDTH : 0) +
+    (historyButtons ? FILE_HEADER_HISTORY_WIDTH : 0) +
     (file ? FILE_HEADER_ICON_WIDTH : 0) +
     (file?.read_only ? FILE_HEADER_ICON_WIDTH : 0) +
     (dirty ? DIRTY_ACTION_WIDTHS.dot : 0) +
@@ -478,7 +480,7 @@ export function FileViewerHeader({
       <ViewHeader
         headerRef={headerRef}
         className="sf-viewer-header"
-        onBack={onBack}
+        leading={historyButtons}
         onClose={onClose}
         lifecycle={changesToggle}
         heading={

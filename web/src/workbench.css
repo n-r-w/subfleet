@@ -107,8 +107,9 @@
 .sf-topbar .sf-view-header-divider {
   margin-inline: 3px;
 }
-/* Keep the quota divider out of the compact status row. */
-.sf-topbar[data-compact-left="true"] .sf-topbar-status ~ .sf-view-header-divider {
+/* Drop decoration before it can crowd pinned buttons. */
+.sf-topbar[data-minimal] .sf-view-header-divider,
+.sf-topbar[data-compact] .sf-topbar-status ~ .sf-view-header-divider {
   display: none;
 }
 .sf-sidebar-toggle b,

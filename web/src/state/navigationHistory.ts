@@ -2,6 +2,7 @@ import { parseLineHash } from '../api/lineHash';
 import {
   comparisonKey,
   type DiffSelection,
+  grantParameter,
   parseDiffSelection,
   workbenchDiffSelection,
   worktreePathParam,
@@ -315,7 +316,7 @@ export function buildTrailEntry(
       : 'workbench';
   const tag = checkoutTag(pathname, p);
   const owner = ownerKey(pathname, tag);
-  const isStandaloneGrant = routeKind === 'standalone-diff' && !!p.get('grant');
+  const isStandaloneGrant = routeKind === 'standalone-diff' && !!p.get(grantParameter);
   const taskKey = routeKind === 'workbench' ? taskBase.exec(pathname)?.[0] : undefined;
   const isInspection =
     routeKind === 'workbench' && !!parseWorkbenchInspection({ pathname, search });
@@ -344,17 +345,22 @@ export function buildTrailEntry(
 export interface BrowserHistoryBounds {
   /** Verified number of retained predecessors. */
   currentIndex?: number;
+  /** Whether the browser still retains a successor, when known. */
+  canGoForward?: boolean;
 }
 
 /** Read fresh bounds immediately before traversal. */
 export function defaultBrowserHistoryBounds(): BrowserHistoryBounds {
-  const currentIndex = (
-    window as Window & { navigation?: { currentEntry?: { index: number } | null } }
-  ).navigation?.currentEntry?.index;
+  const navigation = (
+    window as Window & {
+      navigation?: { currentEntry?: { index: number } | null; canGoForward: boolean };
+    }
+  ).navigation;
+  const currentIndex = navigation?.currentEntry?.index;
   return currentIndex !== undefined && currentIndex >= 0
-    ? { currentIndex }
+    ? { currentIndex, canGoForward: navigation?.canGoForward }
     : window.history.length <= 1
-      ? { currentIndex: 0 }
+      ? { currentIndex: 0, canGoForward: false }
       : {};
 }
 
@@ -414,13 +420,18 @@ export function popTrailEntry(
 ): NavigationTrail {
   const idx = trail.entries.findIndex((entry) => entry.visitId === currentEntry.visitId);
   if (idx < 0) return { entries: [currentEntry], cursor: 0 };
-  const cursor = Math.min(idx, bounds.currentIndex ?? idx);
+  const cursor = retainedBackDepth(idx, bounds);
   return { entries: trail.entries.slice(idx - cursor), cursor };
+}
+
+/** Only visits retained by both the tab mirror and the browser are reachable. */
+export function retainedBackDepth(cursor: number, bounds: BrowserHistoryBounds) {
+  return Math.min(cursor, bounds.currentIndex ?? cursor);
 }
 
 /** Newest-first, including the oldest reachable slot. */
 function predecessors(trail: NavigationTrail, bounds: BrowserHistoryBounds) {
-  const maxBack = Math.min(trail.cursor, bounds.currentIndex ?? trail.cursor);
+  const maxBack = retainedBackDepth(trail.cursor, bounds);
   return trail.entries.slice(trail.cursor - maxBack, trail.cursor + 1).reverse();
 }
 
@@ -489,8 +500,8 @@ export function resolveWorkbenchAnchors(
 
 /** Standalone viewer traversal controls. */
 interface StandaloneAnchors {
-  /** Show the Back action. */
-  canBack: boolean;
+  /** Escape can unwind a drill without paging between comparisons. */
+  canEscape: boolean;
   /** Verified distance to the origin for Close. */
   closePopOffset: number | null;
   /** Back replaces a direct grant with its comparison. */
@@ -504,9 +515,9 @@ export function resolveStandaloneFileAnchors(
   trail: NavigationTrail,
   bounds: BrowserHistoryBounds,
 ): StandaloneAnchors {
-  const drillDepth = predecessors(trail, bounds).length - 1;
+  const drillDepth = retainedBackDepth(trail.cursor, bounds);
   return {
-    canBack: drillDepth >= 1,
+    canEscape: drillDepth >= 1,
     closePopOffset: drillDepth >= 2 ? drillDepth : null,
   };
 }
@@ -517,6 +528,8 @@ export function resolveStandaloneDiffAnchors(
   bounds: BrowserHistoryBounds,
 ): StandaloneAnchors & { coldGrantStrip: boolean; coldGrantClose: boolean } {
   const visits = predecessors(trail, bounds);
+  if (!visits[0]?.standaloneDiffKey)
+    return { canEscape: false, closePopOffset: null, coldGrantStrip: false, coldGrantClose: false };
   let origin: number | undefined;
   let run = 0;
   for (const entry of visits) {
@@ -529,7 +542,7 @@ export function resolveStandaloneDiffAnchors(
     run++;
   }
   return {
-    canBack: origin !== 0,
+    canEscape: origin !== 0,
     closePopOffset: origin !== undefined && origin >= 2 ? origin : null,
     coldGrantStrip: origin === undefined && run === 1,
     coldGrantClose: origin === undefined && run >= 2,

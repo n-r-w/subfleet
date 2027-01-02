@@ -240,7 +240,7 @@ describe('standalone viewer', () => {
     open(Response.json(file), '#L2-L3');
     // Act and assert
     expect(await screen.findByRole('button', { name: 'Copy line reference' })).toBeVisible();
-    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Navigation history' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Open in new tab' })).toBeNull();
     fireEvent.click(screen.getByText('Preview'));
     expect(screen.getByRole('heading', { name: 'Title' })).toBeInTheDocument();

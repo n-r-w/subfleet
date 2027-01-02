@@ -1,4 +1,10 @@
-import { ArrowLeftOutlined, CloseOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  ArrowRightOutlined,
+  CloseOutlined,
+  MoreOutlined,
+  RightOutlined,
+} from '@ant-design/icons';
 import { Button, Dropdown, type MenuProps } from 'antd';
 import {
   type ComponentPropsWithRef,
@@ -11,10 +17,14 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { HistoryActions } from '../../state/NavigationHistoryContext';
+import { ICON_ACTION_WIDTH } from './useElementWidth';
 import './ViewHeader.css';
 
 // Default accessible names for shared header navigation and overflow triggers.
+const historyLabel = 'Navigation history';
 const backLabel = 'Back';
+const forwardLabel = 'Forward';
 const closeLabel = 'Close';
 const moreActionsLabel = 'More actions';
 
@@ -44,6 +54,24 @@ export function IconButton({
       data-tone={tone}
       className={className ? `sf-icon-btn ${className}` : 'sf-icon-btn'}
     />
+  );
+}
+
+/** Two fixed icon slots with a 2px internal gap, excluding the host header gap. */
+export const HISTORY_BUTTONS_WIDTH = ICON_ACTION_WIDTH * 2 + 2;
+
+/** Adjacent browser visits stay in the same slots at both ends of the trail. */
+export function HistoryButtons({ back, forward }: HistoryActions) {
+  return (
+    <nav className="sf-history-buttons" aria-label={historyLabel}>
+      <IconButton label={backLabel} icon={<ArrowLeftOutlined />} disabled={!back} onClick={back} />
+      <IconButton
+        label={forwardLabel}
+        icon={<ArrowRightOutlined />}
+        disabled={!forward}
+        onClick={forward}
+      />
+    </nav>
   );
 }
 
@@ -208,10 +236,8 @@ interface ViewHeaderProps {
   headerRef?: Ref<HTMLElement>;
   /** Leading entity icon. */
   icon?: ReactNode;
-  /** Step back one level in the containing view. */
-  onBack?: () => void;
-  /** Accessible name for a contextual Back action. */
-  backTitle?: string;
+  /** Navigation owned by the host, before the entity icon. */
+  leading?: ReactNode;
   /** Dismiss the whole view independently of Back. */
   onClose?: () => void;
   /** Contextual actions to the left of the divider. */
@@ -230,8 +256,7 @@ export function ViewHeader({
   className,
   headerRef,
   icon,
-  onBack,
-  backTitle = backLabel,
+  leading,
   onClose,
   tools,
   lifecycle,
@@ -253,7 +278,7 @@ export function ViewHeader({
       inert={inert}
     >
       <div className="sf-view-header-row">
-        {onBack && <IconButton label={backTitle} icon={<ArrowLeftOutlined />} onClick={onBack} />}
+        {leading}
         {icon}
         <div className="sf-view-header-title">{heading}</div>
         {(tools || end) && (

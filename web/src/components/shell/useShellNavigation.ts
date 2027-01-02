@@ -151,7 +151,7 @@ export function useShellNavigation(
     }
     if (focusMode === 'terminal') return;
     if (focusMode === 'center') setFocusMode('none');
-    else if (centerStageActive || viewingSession) route.back();
+    else if (centerStageActive || viewingSession) route.historyActions.back?.();
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleEscape(event);

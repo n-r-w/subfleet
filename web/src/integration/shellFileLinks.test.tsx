@@ -220,7 +220,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'src',
       '/api/v1/web/files/img/content',
     );
-    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
     expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
     const viewer = () => document.querySelector(`.${viewerStyles.body}`) as HTMLElement;
     viewer().scrollTop = 320;
@@ -237,13 +237,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await stage.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
     expect(snapshots.filter((url) => !url.includes('?'))).toHaveLength(1);
     expect(snapshots.slice(1).every((url) => url.endsWith('?before=2&limit=5'))).toBe(true);
-    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await stage.findByRole('link', { name: 'gone' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(75);
-    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await stage.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(320);
-    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
     expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
     expect(scroll.scrollTop).toBe(15);
     expect(report).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by opening and backing out of the nested file; assert the original stays open.
     fireEvent.click(await stage.findByRole('link', { name: 'next' }));
     await stage.findByText('Nested content');
-    fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await stage.findByRole('link', { name: 'next' })).toBeVisible();
 
     // Act from the same nested URL again; assert Close dismisses both files.
@@ -419,7 +419,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           'href',
           '/api/v1/web/files/fresh/content?download=true',
         );
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       } else {
         expect(await within(dialog).findByRole('alert')).toHaveAttribute('data-code', result);
       }

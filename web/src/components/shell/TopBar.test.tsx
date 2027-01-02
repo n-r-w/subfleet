@@ -39,6 +39,7 @@ function renderTopBar(
           themeMode="dark"
           onToggleTheme={vi.fn()}
           onReloadConfig={postReloadFn}
+          historyActions={{}}
           navigation={null}
           boardOpen={false}
           boardButtonRef={null}
@@ -94,6 +95,8 @@ describe('TopBar reload config and status indicators', () => {
     // Assert toolbar order and matching tooltip/accessible labels.
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Back',
+      'Forward',
       'Workspace board',
       'Reload config',
       'Settings',
@@ -710,6 +713,9 @@ describe('TopBar reload config and status indicators', () => {
     });
 
     // Assert pinned buttons stay directly visible and utilities collapse into More actions.
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Forward' })).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'Subfleet' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Search' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Workspace board' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Chats · 3 new' })).toBeVisible();

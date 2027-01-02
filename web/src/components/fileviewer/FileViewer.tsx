@@ -89,8 +89,8 @@ type ViewerProps = ViewerSource & {
   onLoadedPath?: (path?: string) => void;
   /** Dismisses a nested inspection stack. */
   onClose?: () => void;
-  /** Returns to the preceding file or parent view. */
-  onBack?: () => void;
+  /** History controls when this viewer owns the tab. */
+  historyButtons?: ReactNode;
   /** Whether the center stage occupies the full workspace. */
   focusExpanded?: boolean;
   /** Whether the host offers full-width inspection. */
@@ -132,7 +132,7 @@ export function FileViewer({
   registeredBase,
   onLoadedPath,
   onClose,
-  onBack,
+  historyButtons,
   focusExpanded,
   canToggleFocus,
   onToggleFocus,
@@ -840,7 +840,7 @@ export function FileViewer({
           onRefresh={refresh}
           onClose={onClose}
           changesToggle={changesToggle}
-          onBack={onBack}
+          historyButtons={historyButtons}
           focusExpanded={focusExpanded}
           canToggleFocus={canToggleFocus}
           onToggleFocus={onToggleFocus}

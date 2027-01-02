@@ -43,7 +43,7 @@ describe('Managed workbench', () => {
     expect(await diff.findByText('The diff preview could not be loaded.')).toBeVisible();
     expect(diff.getByRole('button', { name: 'Reload page' })).toBeVisible();
     expect(diff.getByText('Header.tsx')).toBeVisible();
-    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByRole('region', { name: 'Diff' })).toBeNull();
     expect(screen.getByRole('button', { name: /Header\.tsx/ })).toBeVisible();
     expect(screen.getByLabelText('Instruction')).toBeVisible();
