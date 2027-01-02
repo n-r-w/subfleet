@@ -1,0 +1,9 @@
+.menuDetail {
+  display: grid;
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:global(.ant-dropdown-menu) .menuDetail > small {
+  color: var(--sf-text-muted);
+}

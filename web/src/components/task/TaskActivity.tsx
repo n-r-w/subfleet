@@ -14,6 +14,7 @@ import type { Workbench } from '../../state/useWorkbench';
 import { formatCount, stoppedChat } from '../../utils/format';
 import type { TaskLifecycle } from '../chats/useTaskLifecycle';
 import { Composer } from '../composer/Composer';
+import outgoingStyles from '../composer/Outgoing.module.css';
 import type { HistoryNavigation } from '../stream/historyCoordinates';
 import type { MemoryLanding } from '../stream/useMemoryLanding';
 import { History, type HistoryPositions } from '../transcript/History';
@@ -389,10 +390,10 @@ export function Timeline({
         <div className="sf-history sf-timeline sf-timeline-empty-live">{progress}</div>
       )}
       {mounted && visible !== false && showCue && cue.target && jumpToMessage && (
-        <div className="sf-outgoing-cue">
+        <div className={outgoingStyles.outgoingCue}>
           <button
             type="button"
-            className="sf-outgoing-link"
+            className={outgoingStyles.outgoingLink}
             disabled={cue.busy}
             onClick={() => void cue.locate()}
           >
@@ -406,13 +407,13 @@ export function Timeline({
           </span>
           <AcceptanceTime at={cue.target.at} />
           <IconButton
-            className="sf-outgoing-dismiss"
+            className={outgoingStyles.outgoingDismiss}
             label={dismissDeliveryIssue}
             icon={<CloseOutlined />}
             onClick={cue.dismiss}
           />
           {cue.error && (
-            <div className="sf-outgoing-cue-error" role="alert">
+            <div className={outgoingStyles.outgoingCueError} role="alert">
               {cue.error}
             </div>
           )}

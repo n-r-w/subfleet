@@ -22,7 +22,9 @@ import { CopyButton } from '../ui/CopyButton';
 import { EntityIcon } from '../ui/EntityIcon';
 import { ReadStatus } from '../ui/ReadIssue';
 import { IconButton } from '../ui/ViewHeader';
+import projectStyles from './ProjectDialogs.module.css';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
+import removalStyles from './WorktreeRemoval.module.css';
 import { type Unregistered, worktreeCountsQuery } from './worktreeCounts';
 import { checkoutBranchLabel, newChatIn, uncommittedChanges } from './worktreeLabels';
 import type { useProjectStatus } from './worktreeOverview';
@@ -114,10 +116,13 @@ function CheckoutRow({
   const counts = labels.activeChats(tree.active_chat_count);
   const path = abbreviateHomePath(tree.path, homePath);
   return (
-    <div className="sf-project-worktree-row sf-checkout-row" data-selected={selected}>
+    <div
+      className={`${projectStyles.worktreeRow} ${projectStyles.checkoutRow}`}
+      data-selected={selected}
+    >
       <button
         type="button"
-        className="sf-checkout-select"
+        className={projectStyles.checkoutSelect}
         aria-current={selected}
         disabled={!!diagnostic}
         onClick={() =>
@@ -125,8 +130,8 @@ function CheckoutRow({
         }
       >
         <EntityIcon kind={main ? 'project' : 'worktree'} />
-        <span className="sf-checkout-info">
-          <span className="sf-checkout-line">
+        <span className={projectStyles.checkoutInfo}>
+          <span className={projectStyles.checkoutLine}>
             <strong className="sf-project-ellipsis" title={branch}>
               {branch}
             </strong>
@@ -143,7 +148,7 @@ function CheckoutRow({
             )}
             {relation && <small>{relation}</small>}
           </span>
-          <small className="sf-checkout-line">
+          <small className={projectStyles.checkoutLine}>
             <span>{counts}</span>
             {tree.running_count > 0 && (
               <span className="sf-running-group" data-state="active">
@@ -151,13 +156,13 @@ function CheckoutRow({
                 {labels.running(tree.running_count)}
               </span>
             )}
-            <span className="sf-project-ellipsis sf-checkout-path" title={tree.path}>
+            <span className={`sf-project-ellipsis ${projectStyles.checkoutPath}`} title={tree.path}>
               {main ? path : `…/${path.split('/').pop()}`}
             </span>
           </small>
         </span>
       </button>
-      <div className="sf-checkout-actions">
+      <div className={projectStyles.checkoutActions}>
         {outside ? (
           onImport && (
             <Button
@@ -189,13 +194,13 @@ function CheckoutRow({
             onClick={onRemove}
           />
         ) : (
-          <span className="sf-checkout-action-spacer" aria-hidden />
+          <span className={projectStyles.checkoutActionSpacer} aria-hidden />
         )}
       </div>
       {diagnostic && (
         <details>
           <summary>{labels.cleanup}</summary>
-          <p className="sf-project-diagnostic">{diagnostic}</p>
+          <p className={removalStyles.diagnostic}>{diagnostic}</p>
         </details>
       )}
     </div>
@@ -327,10 +332,10 @@ export function ProjectWorktreesPanel({
       hidden={!active}
     >
       {!target && (
-        <div className="sf-project-slot sf-project-worktrees">
+        <div className={`${projectStyles.slot} ${projectStyles.worktrees}`}>
           <div className="sf-project-toolbar">
             <Input
-              rootClassName="sf-worktree-search"
+              rootClassName={projectStyles.worktreeSearch}
               size="small"
               aria-label={labels.search}
               placeholder={labels.placeholder}
@@ -352,7 +357,7 @@ export function ProjectWorktreesPanel({
               refresh={refresh}
             />
           )}
-          <section className="sf-project-list" aria-label={labels.list}>
+          <section className={projectStyles.list} aria-label={labels.list}>
             {filtered.map((tree) => {
               const { id } = tree;
               return (
@@ -371,7 +376,7 @@ export function ProjectWorktreesPanel({
             })}
             {(outside.length > 0 || listing?.unregistered_error || registration.error) && (
               <section aria-label={labels.section}>
-                <div className="sf-unregistered-heading">
+                <div className={projectStyles.unregisteredHeading}>
                   <strong>{labels.section}</strong>
                   <span>{outside.length}</span>
                 </div>
@@ -403,11 +408,11 @@ export function ProjectWorktreesPanel({
               <small>{labels.empty}</small>
             )}
           </section>
-          <div className="sf-project-message">
+          <div className={projectStyles.message}>
             {error ? (
               <div
                 role={background ? undefined : 'alert'}
-                className={background ? undefined : 'sf-project-status-error'}
+                className={background ? undefined : projectStyles.statusError}
               >
                 {background ? (
                   <ReadStatus

@@ -1,0 +1,51 @@
+/* Keep the toolbar anchored to the viewport regardless of attachment dimensions. */
+.lightboxModal:global(.ant-modal) :global(.ant-modal-container) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+.lightboxModal:global(.ant-modal) :global(.ant-modal-header) {
+  padding: 6px 10px;
+  margin: 0;
+}
+.lightboxModal :global(.ant-modal-body) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.lightboxToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.lightboxTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.lightboxActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+/* Some local formats cannot open in a separate tab. Keep neighboring actions in place. */
+.lightboxOpen {
+  display: flex;
+  width: var(--sf-icon-btn-size, 26px);
+}
+.lightboxBody {
+  flex: 1;
+  min-width: 0;
+}
+.lightboxImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: scale-down;
+}

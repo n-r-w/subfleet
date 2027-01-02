@@ -1,6 +1,7 @@
 import type { MentionItem } from '../../api/types';
 import { fileNameParts } from '../../utils/fileName';
 import { matchRanges, mentionHighlightQueries } from '../../utils/mentions';
+import draftEditorStyles from './DraftEditor.module.css';
 
 // Daemon suggestion and the query whose matches the popup highlights.
 export interface MentionMeta {
@@ -31,7 +32,7 @@ export function renderHighlighted(
     if (start >= end) continue;
     if (start > pos) frag.append(text.slice(pos, start));
     const mark = document.createElement('mark');
-    mark.className = 'sf-mention-match';
+    mark.className = draftEditorStyles.mentionMatch as string;
     mark.textContent = text.slice(start, end);
     frag.append(mark);
     pos = end;
@@ -43,7 +44,7 @@ export function renderHighlighted(
 /** Renders the leading icon for a file or directory suggestion. */
 export function renderMentionIcon(isDir: boolean): HTMLElement {
   const span = document.createElement('span');
-  span.className = 'sf-mention-icon';
+  span.className = draftEditorStyles.mentionIcon as string;
   span.dataset.kind = isDir ? 'folder' : 'file';
   span.setAttribute('aria-hidden', 'true');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -72,11 +73,11 @@ export function renderMentionBody({ item, query }: MentionMeta): HTMLElement {
   const { kind, name, parent } = item;
   const fragments = mentionHighlightQueries(query);
   const row = document.createElement('span');
-  row.className = 'sf-mention-item';
+  row.className = draftEditorStyles.mentionItem as string;
   const nameEl = document.createElement('span');
   const displayedName = kind === 'dir' && !name.endsWith('/') ? `${name}/` : name;
   const [head] = fileNameParts(displayedName);
-  nameEl.className = 'sf-mention-name sf-file-name-parts';
+  nameEl.className = `${draftEditorStyles.mentionName} sf-file-name-parts`;
   nameEl.title = displayedName;
   const leading = document.createElement('span');
   leading.className = 'sf-file-name-head';
@@ -90,7 +91,7 @@ export function renderMentionBody({ item, query }: MentionMeta): HTMLElement {
   row.append(nameEl);
   if (parent) {
     const parentEl = document.createElement('span');
-    parentEl.className = 'sf-mention-parent';
+    parentEl.className = draftEditorStyles.mentionParent as string;
     parentEl.title = parent;
     parentEl.append(renderHighlighted(parent, fragments.parent));
     row.append(parentEl);
@@ -103,7 +104,7 @@ export function renderMentionDrill(name: string, drill: () => void): HTMLButtonE
   const button = document.createElement('button');
   button.type = 'button';
   button.tabIndex = -1; // Tab accepts the editor's selected option; ArrowRight drills into it.
-  button.className = 'sf-mention-drill';
+  button.className = draftEditorStyles.mentionDrill as string;
   button.setAttribute('aria-label', drillLabel(name));
   button.title = drillTitle;
   button.textContent = drillGlyph;

@@ -28,6 +28,7 @@ import {
   setFindHighlights,
 } from '../find/domFind';
 import { FindBar, useLocalFindCursor } from '../find/FindBar';
+import viewerStyles from './FileViewer.module.css';
 
 /** Accessible copy for FileViewer's floating find bar. */
 const fileFindLabels = {
@@ -57,7 +58,7 @@ export interface FileFindBarProps {
   markdownText?: string;
   /** Imperative CodeSourceSurface handle for CM6 decoration painting and reveal. */
   sourceHandleRef: RefObject<CodeSourceHandle | null>;
-  /** Scrollable viewer body hosting .sf-file-markdown in Markdown preview mode. */
+  /** Scrollable viewer body hosting the rendered document in Markdown preview mode. */
   bodyRef: RefObject<HTMLDivElement | null>;
   /** Attaches or clears the deferred CM6 ViewPlugin extension on CodeSourceSurface. */
   onCodeFindExtensions: (extensions: readonly Extension[] | undefined) => void;
@@ -110,7 +111,7 @@ export default function FileFindBar({
       });
       return;
     }
-    const markdownRoot = bodyRef.current?.querySelector('.sf-file-markdown') ?? null;
+    const markdownRoot = bodyRef.current?.querySelector(`.${viewerStyles.markdown}`) ?? null;
     const blocks = markdownRoot ? collectReadableBlocks(markdownRoot, 'markdown') : [];
     setMarkdownProjection({ mode: 'markdown', revision: domRevision, text: markdownText, blocks });
   }, [surfaceMode, domRevision, markdownText, bodyRef]);
@@ -136,7 +137,7 @@ export default function FileFindBar({
   // Observe async Markdown embeds (KaTeX, diagram fallbacks) and <details open> changes while foreground.
   useEffect(() => {
     if (surfaceMode !== 'markdown' || !isForegroundOwner) return;
-    const markdownRoot = bodyRef.current?.querySelector('.sf-file-markdown') ?? null;
+    const markdownRoot = bodyRef.current?.querySelector(`.${viewerStyles.markdown}`) ?? null;
     if (!markdownRoot) return;
     let frame: number | undefined;
     const observer = new MutationObserver(() => {

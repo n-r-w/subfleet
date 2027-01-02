@@ -36,7 +36,6 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     '.xterm',
     '.sf-code-surface',
     '.sf-cm-blame-gutter',
-    '.sf-launch-model-bar',
     '.sf-workflow-picker',
   ],
   deferredModules: [
@@ -62,7 +61,7 @@ export const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
     },
     {
       label: 'New chat launch dialog',
-      pattern: /(^|\/)src\/components\/chats\/LaunchDialog\.tsx(\?|$)/,
+      pattern: /(^|\/)src\/components\/chats\/LaunchDialog\.(tsx|module\.css)(\?|$)/,
     },
     {
       label: 'Workflow picker and option rows',

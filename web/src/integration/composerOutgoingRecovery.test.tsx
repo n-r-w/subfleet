@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Activity, SteeringItem } from '../api/types';
+import pendingGroupStyles from '../components/composer/PendingGroup.module.css';
 import { controls, stubAttachmentUrls, working } from '../test/composer';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
@@ -85,7 +86,7 @@ it('finds only failed corrections missing across a skipped cut and lands on dema
   });
   browse('/tasks/orch-alpha');
   await connect();
-  await screen.findByText('refused', { selector: '.sf-queue-body' });
+  await screen.findByText('refused', { selector: `.${pendingGroupStyles.queueBody}` });
   const viewedKey = `subfleet:viewed:${task.id}`;
   expect(lookups).toEqual([]);
 

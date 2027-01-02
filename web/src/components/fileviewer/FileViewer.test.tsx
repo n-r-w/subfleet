@@ -29,6 +29,7 @@ import { NavigationRouter } from '../../test/NavigationRouter';
 import * as textFormat from '../codeeditor/textFormat';
 import { FindShortcutProvider } from '../find/FindShortcutContext';
 import { FileViewer } from './FileViewer';
+import viewerStyles from './FileViewer.module.css';
 import {
   attribution,
   file,
@@ -194,7 +195,7 @@ it('restores standalone Markdown visits and live undo across POP', async () => {
   // Arrange
   const { router } = standalone(true);
   const link = await screen.findByRole('link', { name: 'line' });
-  const body = link.closest('.sf-viewer-body') as HTMLElement;
+  const body = link.closest(`.${viewerStyles.body}`) as HTMLElement;
   body.scrollTop = 42;
   // Act
   fireEvent.click(link);

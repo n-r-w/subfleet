@@ -106,11 +106,9 @@ describe('New chat launch controls and workflow descriptions', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'codex' }));
     await chooseOption('Model', 'gpt-deep');
 
-    // Assert Start chat is disabled and the routine thinking guidance uses calm hint styling rather than error alert styling.
+    // Assert the incomplete selection blocks launch but offers guidance rather than an alert.
     expect(dialog.getByText('Choose thinking')).toBeInTheDocument();
-    const hint = dialog.getByRole('status');
-    expect(hint).toHaveClass('sf-launch-model-hint');
-    expect(hint).not.toHaveClass('sf-launch-model-alert');
+    expect(dialog.getByRole('status')).toHaveTextContent('Choose a thinking level');
     expect(dialog.queryByRole('alert')).toBeNull();
     expect(dialog.getByRole('button', { name: 'Start chat' })).toBeDisabled();
 
@@ -331,10 +329,9 @@ describe('New chat launch controls and workflow descriptions', () => {
     );
     fireEvent.click(dialog.getByRole('button', { name: 'Refresh models' }));
 
-    // Assert inline error appears with alert styling while known selection and Start chat remain usable.
+    // Assert inline error is announced as an alert while known selection and Start chat remain usable.
     const refreshAlert = await dialog.findByRole('alert');
     expect(refreshAlert).toHaveTextContent('CLI unreachable');
-    expect(refreshAlert).toHaveClass('sf-launch-model-alert');
     expect(dialog.getByText('gpt-5.4', { selector: '.ant-select-content' })).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Start chat' })).toBeEnabled();
 

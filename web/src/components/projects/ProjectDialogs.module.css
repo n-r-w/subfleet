@@ -1,0 +1,512 @@
+/* Put the directory on its own line so it never competes with the branch. */
+.pick.launchWorktree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  text-align: start;
+  gap: 2px;
+}
+.pick.launchWorktree[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--sf-accent);
+  color: var(--sf-link);
+}
+.launchWorktree > code {
+  color: var(--sf-text-muted);
+  font-size: 11px;
+}
+.browserHint {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.slot {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  height: clamp(190px, calc(100dvh - 220px), 350px);
+  min-height: 0;
+}
+
+.setup {
+  grid-template-rows: auto auto minmax(140px, 1fr) auto auto;
+  gap: 10px;
+}
+.list {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-inline-end: 3px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+}
+.pick > :global(.sf-pill) {
+  flex: none;
+}
+.browserHint > :last-child {
+  margin-inline-start: auto;
+}
+.browserRow,
+.worktreeRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.worktreeRow {
+  align-items: flex-start;
+  padding-block: 7px;
+}
+.browserRow:last-child,
+.worktreeRow:last-child {
+  border-bottom: none;
+}
+.removalDetails {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.pick,
+.statusError {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.checkoutRow > details {
+  grid-column: 1 / -1;
+}
+.checkoutActions {
+  display: flex;
+  gap: 4px;
+}
+
+.pick {
+  flex: 1;
+  min-height: var(--sf-project-control);
+  color: var(--sf-text);
+  font: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pick:disabled {
+  color: var(--sf-text-muted);
+  cursor: default;
+}
+.pick:not(:disabled):hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.pick[aria-pressed="true"] {
+  background: var(--sf-surface-active);
+}
+.pick > :global(.sf-project-ellipsis) {
+  flex: 1;
+  text-align: start;
+}
+@media (max-width: 680px) {
+  .checkoutPath {
+    display: none;
+  }
+}
+.message {
+  min-width: 0;
+  overflow: auto;
+  color: var(--sf-text-muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.worktrees .message {
+  max-height: 42px;
+}
+.browser .message {
+  max-height: 12lh;
+}
+.setup .message:empty,
+.worktrees .message:empty,
+.browser .message:empty {
+  display: none;
+}
+.browser [role="alert"],
+.progress [role="alert"] {
+  color: var(--sf-hl-keyword);
+}
+.message [role="alert"] {
+  white-space: pre-wrap;
+}
+.browser {
+  display: flex;
+  flex-direction: column;
+  /* Let long Git diagnostics grow the dialog before resorting to scrolling. */
+  height: auto;
+  min-height: clamp(280px, calc(100dvh - 250px), 388px);
+  max-height: calc(100dvh - 210px);
+  overflow: auto;
+}
+.browser > * {
+  flex: none;
+}
+.browser .list {
+  flex: 1 1 0px;
+  min-height: 68px;
+}
+.browser :global(.sf-folder-filter) {
+  flex: 1;
+}
+.browser .browserHint {
+  min-height: var(--sf-project-control);
+}
+.field {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.general {
+  align-content: start;
+  gap: 12px;
+  padding-top: 6px;
+  overflow: auto;
+}
+.root,
+.help {
+  color: var(--sf-text-muted);
+  overflow-wrap: anywhere;
+}
+.help {
+  margin: -6px 0 0 120px;
+  font-size: 12px;
+}
+.nameField input::placeholder {
+  color: var(--sf-text-muted);
+}
+.general .field :global(.ant-input),
+.browser .field :global(.ant-input) {
+  min-height: var(--sf-project-control);
+}
+.init {
+  margin-inline-start: 120px;
+}
+.progress {
+  display: grid;
+  gap: 8px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.progress progress {
+  width: 100%;
+  accent-color: var(--sf-accent);
+}
+:global(.sf-project-dialog) .progress code {
+  color: var(--sf-text-muted);
+}
+@media (max-width: 500px) {
+  .init {
+    margin-inline-start: 0;
+  }
+  .browser :global(.sf-project-toolbar) > :global(.ant-input) {
+    flex: 1;
+    min-width: 0;
+  }
+  .parentField {
+    align-items: start;
+  }
+  .parentField > span {
+    line-height: var(--sf-project-control);
+  }
+  .parentField > :global(.sf-project-toolbar) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .parentField > :global(.sf-project-toolbar) > :global(.ant-input) {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .field {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+}
+.statusError > :global(.ant-btn) {
+  flex: none;
+  margin-inline-start: auto;
+}
+.setup textarea:global(.ant-input) {
+  min-height: 0;
+  height: 100%;
+  resize: none;
+  padding-block-end: 10px;
+  font-family: var(--sf-font-mono);
+  line-height: 1.4;
+}
+.env {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: 11px;
+}
+.env dt {
+  color: var(--sf-text);
+  font-weight: 600;
+  font-size: 12px;
+}
+.env dd {
+  margin: 0;
+}
+.removalDetails {
+  max-height: 60vh;
+  overflow: auto;
+  gap: 6px;
+}
+.removalDetails p {
+  margin: 4px 0;
+}
+
+.save {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 10px;
+  border-inline-start: 1px solid var(--sf-border);
+  border-bottom: 1px solid var(--sf-border);
+}
+.content {
+  grid-column: 1 / -1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.content [role="tabpanel"]:not([hidden]) {
+  height: 100%;
+  min-width: 0;
+}
+.content [hidden] {
+  display: none;
+}
+.content .slot {
+  height: auto;
+  max-height: none;
+  min-height: 0;
+}
+.slot:global(.sf-project-memory) {
+  display: block;
+  overflow: auto;
+  padding: 14px 0;
+}
+.content :is(.general, :global(.sf-project-memory)) {
+  padding-block: 0;
+}
+.content :is(:global(.sf-git-settings), :global(.sf-chat-title-settings)) {
+  height: 100%;
+  container-type: inline-size;
+}
+.content :global(.sf-git-settings) > div:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.content
+  :is(
+    :global(.sf-git-settings-form),
+    :global(.sf-chat-title-settings-form),
+    :global(.sf-git-settings-slot),
+    :global(.sf-chat-title-settings-slot)
+  ) {
+  flex: 1;
+}
+.content :global(.sf-prompt-workspace) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.content :global(.sf-prompt-workspace) > :is(:has(textarea), details[open]) {
+  flex: 1 0 180px;
+  min-width: 0;
+}
+.content :global(.sf-prompt-workspace) textarea:global(.ant-input) {
+  flex: 1;
+  min-height: 140px;
+  resize: none;
+}
+.content :global(.sf-prompt-workspace) details[open] {
+  position: relative;
+  min-height: 180px;
+}
+.content :global(.sf-prompt-workspace) pre {
+  position: absolute;
+  /* Keep long previews scrollable without growing the editor row. */
+  inset: 20px 0 0;
+  overflow: auto;
+}
+@container (min-width: 960px) {
+  .content :global(.sf-prompt-workspace):has(details[open]) {
+    flex-direction: row;
+  }
+}
+.content .setup {
+  min-height: 360px;
+  height: 100%;
+}
+.content .worktrees {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.content :global(.sf-project-toolbar) :global(.sf-inline-action) {
+  margin-inline-start: auto;
+  flex: none;
+}
+.content :global(.sf-project-toolbar) .worktreeSearch {
+  flex: 1 1 auto;
+  max-width: 340px;
+  min-width: 0;
+}
+.checkoutSelect :global(.sf-running-group) {
+  display: inline-flex;
+  align-items: center;
+  font-family: inherit;
+  vertical-align: middle;
+}
+.content .list {
+  flex: 1;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+.content .checkoutRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px;
+  align-items: center;
+  padding: 0 6px;
+  border-inline-start: 3px solid transparent;
+  gap: 6px;
+}
+.content .checkoutActions {
+  justify-content: flex-end;
+  align-items: center;
+}
+.unregisteredHeading {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid var(--sf-border);
+  padding: 8px;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+}
+.checkoutActionSpacer {
+  flex: 0 0 var(--sf-icon-btn-size, 26px);
+}
+.checkoutRow[data-selected="true"] {
+  border-inline-start-color: var(--sf-accent);
+  background: var(--sf-surface-active);
+}
+.checkoutRow:hover {
+  background: var(--sf-surface-hover);
+}
+.checkoutSelect {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  cursor: pointer;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  padding: 9px 2px;
+  border: none;
+  min-width: 0;
+}
+.checkoutSelect strong,
+.checkoutSelect .checkoutPath {
+  font-family: var(--sf-font-mono);
+}
+.checkoutSelect small,
+.confirm small {
+  font-size: 12px;
+  color: var(--sf-text-muted);
+}
+.checkoutInfo {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.checkoutLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.checkoutLine .checkoutPath {
+  flex: 1;
+  min-width: 60px;
+}
+.checkoutSelect > :global(.sf-entity-icon) {
+  align-self: start;
+}
+.checkoutSelect:disabled {
+  cursor: default;
+}
+.confirm {
+  max-width: 660px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+}
+.content .root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 500px) {
+  .content .help {
+    margin-inline-start: 108px;
+  }
+}
+@container (max-width: 600px) {
+  .save {
+    grid-row: 3;
+    border: 0;
+    border-top: 1px solid var(--sf-border);
+    padding: 8px;
+  }
+  .content {
+    grid-row: 2;
+    padding: 8px;
+  }
+  .content :global(.sf-project-toolbar) {
+    flex-wrap: nowrap;
+  }
+  .content :global(.sf-project-toolbar) > :global(.sf-icon-btn) {
+    flex: none;
+  }
+  .content :global(.sf-project-toolbar) .worktreeSearch {
+    max-width: none;
+  }
+}
+.browserHint > small:only-child {
+  margin-inline-start: 0;
+}
+:global(.sf-project-dialog) .list > small {
+  display: block;
+  padding: 8px;
+}
+:global(.sf-project-dialog) :is(.browserHint, .list, .setup, .removalDetails) small {
+  color: var(--sf-text-muted);
+}

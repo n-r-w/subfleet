@@ -9,6 +9,7 @@ import { useRecoverySource } from '../../state/workbenchJournalStore';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { IconButton } from '../ui/ViewHeader';
 import { Attachments } from './Attachments';
+import composerStyles from './Composer.module.css';
 
 // Accessible label and hover tooltip for the inline chat-title rename trigger.
 export const renameChatLabel = 'Rename chat';
@@ -86,7 +87,7 @@ function Recovery({
         </details>
       )}
       {!pending && (
-        <div className="sf-recovery-actions">
+        <div className={composerStyles.recoveryActions}>
           {recoverable && editor === 'empty' && !queueEdit && (
             <Button size="small" onClick={() => work.consume(id, operation, true)}>
               Restore draft

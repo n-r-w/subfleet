@@ -10,6 +10,7 @@ import { stubElementWidth } from '../../test/layout';
 import type { SettingsTab } from '../settings/SettingsModal';
 import settingsModalStyles from '../settings/settings-modal.css?inline';
 import { FeedbackProvider } from '../ui/FeedbackProvider';
+import activityStyles from './ActivityPopover.module.css';
 import { TopBar } from './TopBar';
 
 /** Supplies the same controlled Settings state as the workbench shell. */
@@ -371,8 +372,14 @@ describe('TopBar reload config and status indicators', () => {
       'data-call-state',
       'pending',
     );
-    expect(firstRow.querySelector('.sf-activity-pop-project')).toHaveAttribute('title', 'subfleet');
-    expect(firstRow.querySelector('.sf-activity-pop-wt')).toHaveAttribute('title', 'feat/topbar');
+    expect(firstRow.querySelector(`.${activityStyles.project}`)).toHaveAttribute(
+      'title',
+      'subfleet',
+    );
+    expect(firstRow.querySelector(`.${activityStyles.worktree}`)).toHaveAttribute(
+      'title',
+      'feat/topbar',
+    );
     expect(firstRow).toHaveTextContent('coding');
     expect(firstRow).toHaveTextContent('implement');
     expect(firstRow).toHaveTextContent('2');
@@ -384,8 +391,11 @@ describe('TopBar reload config and status indicators', () => {
     expect(childOnlyRow).toHaveTextContent('1');
 
     const untitledRow = screen.getByRole('button', { name: /New chat/i });
-    expect(untitledRow.querySelector('.sf-activity-pop-project')).toHaveAttribute('title', 'docs');
-    expect(untitledRow.querySelector('.sf-activity-pop-wt')).toHaveAttribute(
+    expect(untitledRow.querySelector(`.${activityStyles.project}`)).toHaveAttribute(
+      'title',
+      'docs',
+    );
+    expect(untitledRow.querySelector(`.${activityStyles.worktree}`)).toHaveAttribute(
       'title',
       'Detached HEAD (removed)',
     );

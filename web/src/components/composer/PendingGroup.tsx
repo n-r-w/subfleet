@@ -20,8 +20,10 @@ import { IntentButton } from '../ui/IntentButton';
 import { formatContinuationLabel, LoadMoreButton } from '../ui/LoadMoreButton';
 import { IconButton } from '../ui/ViewHeader';
 import { imagePickerAccept, useImages } from './Attachments';
+import composerStyles from './Composer.module.css';
 import { commandIntent, hasCompactPrefix, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
+import pendingGroupStyles from './PendingGroup.module.css';
 
 // Pending group disclosure, editing, and local toolbar labels.
 const queueLabel = 'Queue';
@@ -218,10 +220,10 @@ export function PendingGroup({
     );
   }
   const editCard = edit && (
-    <div key={`edit:${edit.item}`} ref={editCardRef} className="sf-queue-edit">
+    <div key={`edit:${edit.item}`} ref={editCardRef} className={composerStyles.queueEdit}>
       {images.previews}
       {issue && (
-        <div role="alert" className="sf-queue-warning">
+        <div role="alert" className={pendingGroupStyles.queueWarning}>
           {issue}
         </div>
       )}
@@ -240,7 +242,7 @@ export function PendingGroup({
         cancel={cancel}
         attach={images.attach}
       />
-      <div className="sf-queue-toolbar">
+      <div className={pendingGroupStyles.queueToolbar}>
         {imageLimits && (
           <input
             hidden
@@ -276,7 +278,7 @@ export function PendingGroup({
             disabled={finishing}
           />
         </Dropdown>
-        <div className="sf-queue-actions">
+        <div className={`sf-nested-actions ${pendingGroupStyles.queueActions}`}>
           <IntentButton intent="cancel" source={edit} disabled={disabled} onClick={cancel}>
             {cancelLabel}
           </IntentButton>
@@ -294,11 +296,11 @@ export function PendingGroup({
     </div>
   );
   return (
-    <section className="sf-queue" aria-label={title}>
-      <div className="sf-queue-head">
+    <section className={pendingGroupStyles.queue} aria-label={title}>
+      <div className={pendingGroupStyles.queueHead}>
         <button
           type="button"
-          className="sf-queue-toggle"
+          className={pendingGroupStyles.queueToggle}
           aria-expanded={!collapsed}
           aria-controls={listId}
           onClick={() => setCollapsed(!collapsed)}
@@ -310,11 +312,13 @@ export function PendingGroup({
           )}
           {title}{' '}
           <span className="sf-count">{corrections ? controls.steering_total : queue.length}</span>
-          {collapsed && edit && <span className="sf-queue-editing">{editingLabel}</span>}
+          {collapsed && edit && (
+            <span className={pendingGroupStyles.queueEditing}>{editingLabel}</span>
+          )}
         </button>
         {!corrections && !edit && paused && (
-          <div className="sf-queue-actions">
-            <span className="sf-queue-paused">{pausedLabel}</span>
+          <div className={`sf-nested-actions ${pendingGroupStyles.queueActions}`}>
+            <span className={pendingGroupStyles.queuePaused}>{pausedLabel}</span>
             <IntentButton
               type="text"
               className="sf-icon-btn"
@@ -339,9 +343,14 @@ export function PendingGroup({
           </div>
         )}
       </div>
-      <div id={listId} className="sf-queue-list" data-editing={!!edit} hidden={collapsed}>
+      <div
+        id={listId}
+        className={pendingGroupStyles.queueList}
+        data-editing={!!edit}
+        hidden={collapsed}
+      >
         {!corrections && overflow && (
-          <div className="sf-queue-warning" role="status">
+          <div className={pendingGroupStyles.queueWarning} role="status">
             {overflow}
           </div>
         )}
@@ -353,16 +362,16 @@ export function PendingGroup({
             return (
               <div
                 key={item.id}
-                className="sf-queue-row"
+                className={pendingGroupStyles.queueRow}
                 ref={reveal?.operation === item.operation_id ? revealRow : undefined}
               >
-                <div className="sf-queue-summary">
-                  <div className="sf-queue-body" title={item.text}>
+                <div className={pendingGroupStyles.queueSummary}>
+                  <div className={pendingGroupStyles.queueBody} title={item.text}>
                     {item.text}
                   </div>
                   {!!(item.sourceImageCount ?? item.images.length) && (
                     <span
-                      className="sf-queue-image-count"
+                      className={pendingGroupStyles.queueImageCount}
                       role="img"
                       aria-label={imageCountLabel(item.sourceImageCount ?? item.images.length)}
                     >
@@ -372,7 +381,7 @@ export function PendingGroup({
                   )}
                   {item.correction?.sending && <span className="sf-pill">{sendingLabel}</span>}
                   {(canEdit || canWithdraw) && (
-                    <span className="sf-queue-actions">
+                    <span className={`sf-nested-actions ${pendingGroupStyles.queueActions}`}>
                       {canEdit && (
                         <IntentButton
                           type="text"
@@ -463,7 +472,7 @@ export function PendingGroup({
           })}
         {!collapsed && inRecovery && editCard}
         {!collapsed && (more || moreError) && (
-          <div className="sf-outgoing-continuation">
+          <div className={pendingGroupStyles.outgoingContinuation}>
             {more ? (
               <LoadMoreButton
                 type="text"

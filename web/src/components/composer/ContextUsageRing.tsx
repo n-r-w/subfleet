@@ -13,6 +13,7 @@ import {
 import { SessionUsageBreakdown } from '../metrics/SessionUsageSummary';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
+import composerStyles from './Composer.module.css';
 
 // Shared labels keep context window details consistent across managed chats.
 const unknownMark = '–';
@@ -94,7 +95,7 @@ export function ContextUsageRing({
       classNames={{ root: metricPopoverRootClass }}
       {...popoverProps}
       title={
-        <div className="sf-context-header" ref={headerRef}>
+        <div className={composerStyles.contextHeader} ref={headerRef}>
           <span>{contextWindowTitle}</span>
           {compactSupported && (
             <Popconfirm
@@ -133,7 +134,7 @@ export function ContextUsageRing({
       content={
         <div className="sf-metrics-body">
           <div>{detail}</div>
-          {!known && <div className="sf-context-note">{unknownNote}</div>}
+          {!known && <div className={composerStyles.contextNote}>{unknownNote}</div>}
           <div className="sf-context-track" aria-hidden="true">
             <div style={{ background: tone, width: `${percent}%` }} />
           </div>
@@ -146,7 +147,7 @@ export function ContextUsageRing({
         </div>
       }
     >
-      <span className="sf-context-ring" ref={ringRef} {...triggerHandlers}>
+      <span className={composerStyles.contextRing} ref={ringRef} {...triggerHandlers}>
         <meter
           aria-label={contextWindowTitle}
           value={percent}
@@ -172,7 +173,11 @@ export function ContextUsageRing({
         <span
           aria-hidden="true"
           className={
-            !known ? 'sf-context-unknown' : percent === 100 ? 'sf-context-full' : undefined
+            !known
+              ? composerStyles.contextUnknown
+              : percent === 100
+                ? composerStyles.contextFull
+                : undefined
           }
         >
           {label}

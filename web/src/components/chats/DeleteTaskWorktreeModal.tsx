@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { getProjectWorktrees, WorkspaceApiError } from '../../api/client';
 import type { TaskCard, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
+import removalStyles from '../projects/WorktreeRemoval.module.css';
 import {
   type BranchConsent,
   branchCleanupWarning,
@@ -46,8 +47,8 @@ function WorktreeSummary({
 }) {
   const label = checkoutBranchLabel(branch);
   return (
-    <div className="sf-wt-delete-meta">
-      <div className="sf-wt-branch-line">
+    <div className={removalStyles.deleteMeta}>
+      <div className={removalStyles.branchLine}>
         <strong className="sf-project-ellipsis" title={label}>
           <WorktreeLabel>{label}</WorktreeLabel>
         </strong>
@@ -150,8 +151,8 @@ function DeleteTaskWithWorktreeDialog({
       {stopping && <p>{stopMessage}</p>}
       {externalCount > 0 && <p>External CLI processes will not be closed by Subfleet.</p>}
 
-      <div className="sf-wt-delete-section" data-checked={removeWorktree || undefined}>
-        <label className="sf-wt-check-row sf-wt-check-primary">
+      <div className={removalStyles.deleteSection} data-checked={removeWorktree || undefined}>
+        <label className={`${removalStyles.checkRow} ${removalStyles.checkPrimary}`}>
           <input
             type="checkbox"
             checked={removeWorktree}
@@ -168,20 +169,20 @@ function DeleteTaskWithWorktreeDialog({
           <span>{alsoRemoveWorktreeLabel}</span>
         </label>
 
-        <div className="sf-wt-delete-indent">
+        <div className={removalStyles.deleteIndent}>
           <WorktreeSummary branch={rawBranch} path={worktree.path} homePath={homePath} />
 
           {removeWorktree && (
-            <div className="sf-wt-delete-details">
+            <div className={removalStyles.deleteDetails}>
               {alreadyRemoved ? (
-                <div className="sf-project-removal-warning" role="status">
+                <div className={removalStyles.removalWarning} role="status">
                   <p>{missingWorktreeNotice}</p>
-                  <small className="sf-wt-delete-hint">{uncheckToDeleteChatOnlyHint}</small>
+                  <small className={removalStyles.deleteHint}>{uncheckToDeleteChatOnlyHint}</small>
                 </div>
               ) : sharedNow ? (
-                <div className="sf-project-removal-warning" role="status">
+                <div className={removalStyles.removalWarning} role="status">
                   <p>{sharedWorktreeChangedNotice}</p>
-                  <small className="sf-wt-delete-hint">{uncheckToDeleteChatOnlyHint}</small>
+                  <small className={removalStyles.deleteHint}>{uncheckToDeleteChatOnlyHint}</small>
                 </div>
               ) : (
                 <WorktreeRemovalChecks
@@ -203,14 +204,15 @@ function DeleteTaskWithWorktreeDialog({
       </div>
 
       {!removeWorktree ? (
-        <p className="sf-wt-delete-hint">{repositoryUnchangedAssurance}</p>
+        <p className={removalStyles.deleteHint}>{repositoryUnchangedAssurance}</p>
       ) : plan.deleteBranch ? (
-        <p className="sf-wt-delete-hint">
+        <p className={removalStyles.deleteHint}>
           Subfleet history, this worktree directory, and local branch{' '}
-          <code className="sf-branch-code">{plan.branch}</code> will be removed permanently.
+          <code className={removalStyles.branchCode}>{plan.branch}</code> will be removed
+          permanently.
         </p>
       ) : (
-        <p className="sf-wt-delete-hint">
+        <p className={removalStyles.deleteHint}>
           Subfleet history and this worktree directory will be removed permanently.
         </p>
       )}
@@ -277,23 +279,23 @@ function WorktreeRemovalRecoveryDialog({
       onOk={handleRetry}
     >
       <p>Chat “{action.task.title}” was deleted, but its managed worktree is still on disk.</p>
-      <div className="sf-wt-delete-section" data-checked="true">
+      <div className={removalStyles.deleteSection} data-checked="true">
         <WorktreeSummary
           branch={action.worktree.branch}
           path={action.worktree.path}
           homePath={homePath}
         />
-        <div role="alert" className="sf-project-diagnostic sf-wt-delete-error">
+        <div role="alert" className={`${removalStyles.diagnostic} ${removalStyles.deleteError}`}>
           {action.error instanceof Error ? action.error.message : String(action.error)}
           {plan.dirty ? ` (${plan.dirty})` : ''}
         </div>
         {plan.ignoredPresent && (
-          <small className="sf-wt-delete-hint">
+          <small className={removalStyles.deleteHint}>
             Ignored files will also be removed with the directory.
           </small>
         )}
         {needsDiscard && (
-          <label className="sf-wt-check-row">
+          <label className={removalStyles.checkRow}>
             <input
               type="checkbox"
               checked={discard}
@@ -303,7 +305,7 @@ function WorktreeRemovalRecoveryDialog({
             <span>{discardUncommittedLabel}</span>
           </label>
         )}
-        <small className="sf-wt-delete-hint">{settingsFallbackHint}</small>
+        <small className={removalStyles.deleteHint}>{settingsFallbackHint}</small>
       </div>
     </Modal>
   );
@@ -338,7 +340,7 @@ function WorktreeBranchWarningDialog({
       />
       <div role="status">
         <p>{action.branchDeleted ? branchCleanupWarning : branchDeleteWarning}</p>
-        <p className="sf-project-diagnostic">{action.error}</p>
+        <p className={removalStyles.diagnostic}>{action.error}</p>
       </div>
     </Modal>
   );

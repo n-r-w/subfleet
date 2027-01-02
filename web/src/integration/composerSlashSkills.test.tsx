@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
+import draftEditorStyles from '../components/composer/DraftEditor.module.css';
 import { changed, controls, image, pasteScreenshot, working } from '../test/composer';
 import { browse, task } from '../test/shell';
 import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
@@ -22,9 +23,9 @@ describe('Managed composer', () => {
     expect(field).toHaveFocus();
     await waitFor(() =>
       expect(
-        Array.from(document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name')).map(
-          (el) => el.textContent?.trim(),
-        ),
+        Array.from(
+          document.querySelectorAll(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`),
+        ).map((el) => el.textContent?.trim()),
       ).toContain('/explain'),
     );
     const popup = document.querySelector('.cm-tooltip-autocomplete') as HTMLElement;
@@ -33,9 +34,9 @@ describe('Managed composer', () => {
     typeText(field, '/ne');
     await waitFor(() =>
       expect(
-        Array.from(document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name')).map(
-          (el) => el.textContent?.trim(),
-        ),
+        Array.from(
+          document.querySelectorAll(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`),
+        ).map((el) => el.textContent?.trim()),
       ).not.toContain('/explain'),
     );
     expect(document.querySelector('.cm-tooltip-autocomplete')?.textContent ?? '').not.toContain(
@@ -72,8 +73,8 @@ describe('Managed composer', () => {
     typeText(field, '/ui');
 
     await waitFor(() => {
-      const names = Array.from(document.querySelectorAll('.sf-command-name')).map((el) =>
-        el.textContent?.trim(),
+      const names = Array.from(document.querySelectorAll(`.${draftEditorStyles.commandName}`)).map(
+        (el) => el.textContent?.trim(),
       );
       expect(names).toEqual(['/ui-ux', '/squirrel', '/antigravity-guide', '/llm-instructions']);
     });
@@ -136,7 +137,7 @@ describe('Managed composer', () => {
       expect(screen.getAllByText('Commands').length).toBeGreaterThan(0);
       fireEvent.keyDown(field, { key: 'Enter' });
       await waitFor(() => expect(field.textContent).toBe('/review '));
-      expect(field.querySelector('.sf-skill-token')?.textContent).toBe('/review');
+      expect(field.querySelector(`.${draftEditorStyles.skillToken}`)?.textContent).toBe('/review');
       typeText(field, '/review check');
       await pasteScreenshot(field);
       await waitFor(() => expect(screen.getByRole('button', { name: /Send ↵/ })).toBeEnabled());
@@ -197,7 +198,8 @@ describe('Managed composer', () => {
       if (initial === 'stale command') {
         await waitFor(() =>
           expect(
-            document.querySelector('.cm-tooltip-autocomplete .sf-command-name')?.textContent,
+            document.querySelector(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`)
+              ?.textContent,
           ).toBe('/explain'),
         );
         fireEvent.keyDown(field, { key: 'Escape' });
@@ -225,7 +227,8 @@ describe('Managed composer', () => {
       fireEvent.keyDown(field, { key: ' ', code: 'Space', ctrlKey: true });
       await waitFor(() =>
         expect(
-          document.querySelector('.cm-tooltip-autocomplete .sf-command-name')?.textContent,
+          document.querySelector(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`)
+            ?.textContent,
         ).toBe('/explain'),
       );
       fireEvent.keyDown(field, { key: 'Enter' });
@@ -385,7 +388,7 @@ describe('Managed composer', () => {
     // Assert skills and backend commands appear without built-in /new, /workflow, or /stop.
     await screen.findByText('Review changes');
     const names = Array.from(
-      document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name'),
+      document.querySelectorAll(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`),
     ).map((el) => el.textContent?.trim());
     expect(names).toEqual(['/review', '/explain']);
     expect(names).not.toContain('/new');
@@ -400,7 +403,7 @@ describe('Managed composer', () => {
     expect(tabEvent.defaultPrevented).toBe(true);
     await waitFor(() => expect(field.textContent).toBe('/review now'));
     expect(view.state.selection.main.head).toBe('/review '.length);
-    expect(field.querySelectorAll('.sf-skill-token')).toHaveLength(1);
+    expect(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
 
     // Act: trigger Commands from the Add menu while ordinary text is already in the draft.
@@ -413,7 +416,9 @@ describe('Managed composer', () => {
     // Assert Add -> Commands prepends the skill at offset 0 without duplicating spaces or dropping existing text.
     await waitFor(() => expect(view.state.doc.toString()).toBe('/review Please check'));
     expect(
-      Array.from(field.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+      Array.from(field.querySelectorAll(`.${draftEditorStyles.skillToken}`)).map(
+        (el) => el.textContent,
+      ),
     ).toEqual(['/review']);
 
     // Act: trigger Commands again while a leading slash token already exists at offset 0.
@@ -508,7 +513,7 @@ describe('Managed composer', () => {
     // Assert only prompt-bound skills appear and Tab prepends the skill at offset 0 inside the queue editor.
     await screen.findByText('Review changes');
     const names = Array.from(
-      document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name'),
+      document.querySelectorAll(`.cm-tooltip-autocomplete .${draftEditorStyles.commandName}`),
     ).map((el) => el.textContent?.trim());
     expect(names).toEqual(['/review']);
     const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
@@ -516,7 +521,9 @@ describe('Managed composer', () => {
     expect(tabEvent.defaultPrevented).toBe(true);
     await waitFor(() => expect(edit.textContent).toBe('/review Please'));
     expect(
-      Array.from(edit.querySelectorAll('.sf-skill-token')).map((el) => el.textContent),
+      Array.from(edit.querySelectorAll(`.${draftEditorStyles.skillToken}`)).map(
+        (el) => el.textContent,
+      ),
     ).toEqual(['/review']);
   });
 

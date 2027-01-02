@@ -29,6 +29,7 @@ import { ReadStatus } from '../ui/ReadIssue';
 import { useCopyText } from '../ui/useCopyText';
 import { BlameErrorBar, BlamePopover } from './BlamePopover';
 import { type BlameLineEntry, createBlameGutterExtension, indexFileBlame } from './blameGutter';
+import viewerStyles from './FileViewer.module.css';
 import { Download, formatSize } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
 import { isPlainClick, parseFileViewerRoute } from './linkText';
@@ -233,7 +234,7 @@ function MarkdownPreview({
   return (
     <Markdown
       text={draftText ?? file.text ?? ''}
-      className="sf-file-markdown"
+      className={viewerStyles.markdown}
       fileLinks={links}
       registeredBase={registeredBase}
       allowAppRoutes={false}
@@ -259,7 +260,7 @@ function ImagePreview({
 }: Pick<BodyProps, 'isBrowserOpen' | 'mediaRevision'> & { file: WebFileResponse }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className="sf-image-canvas">
+    <div className={viewerStyles.imageCanvas}>
       {failed ? (
         <div role="alert">{isBrowserOpen ? imageUnavailable.browser : imageUnavailable.link}</div>
       ) : (
@@ -561,7 +562,7 @@ export function FileViewerBody(props: BodyProps) {
       : 'internal_error';
   return (
     <section
-      className="sf-file-card"
+      className={viewerStyles.card}
       role={props.backgroundFailure ? 'status' : 'alert'}
       data-code={code}
     >
@@ -664,7 +665,7 @@ function FileContent(props: BodyProps) {
       />
     );
   return (
-    <section className="sf-file-card">
+    <section className={viewerStyles.card}>
       <h3>{file.name}</h3>
       <p>{file.path}</p>
       <p>{formatSize(file.size)}</p>

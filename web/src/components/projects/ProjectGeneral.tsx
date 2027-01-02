@@ -8,6 +8,7 @@ import { abbreviateHomePath } from '../../utils/format';
 import { ProjectGroupPicker } from '../projectgroups/ProjectGroupPicker';
 import { CopyButton } from '../ui/CopyButton';
 import { ReadIssue } from '../ui/ReadIssue';
+import projectStyles from './ProjectDialogs.module.css';
 import { useProjectDraft } from './projectDrafts';
 
 /** Stable UI labels and help copy for Project settings > General. */
@@ -97,17 +98,20 @@ export function ProjectGeneral({
         event.preventDefault();
       }}
     >
-      <div className="sf-project-slot sf-project-general">
+      <div className={`${projectStyles.slot} ${projectStyles.general}`}>
         {path && (
-          <div className="sf-project-field">
+          <div className={projectStyles.field}>
             <span>{PROJECT_FOLDER_LABEL}</span>
-            <span className="sf-project-root" title={path}>
+            <span className={projectStyles.root} title={path}>
               {abbreviateHomePath(path, homePath)}
               <CopyButton text={path} payload actionLabel="Copy project path" />
             </span>
           </div>
         )}
-        <label className="sf-project-field sf-project-name-field" htmlFor="sf-project-name">
+        <label
+          className={`${projectStyles.field} ${projectStyles.nameField}`}
+          htmlFor="sf-project-name"
+        >
           <span>{PROJECT_NAME_LABEL}</span>
           <Input
             id="sf-project-name"
@@ -119,12 +123,12 @@ export function ProjectGeneral({
             aria-describedby="sf-project-name-help"
           />
         </label>
-        <small className="sf-project-help" id="sf-project-name-help">
+        <small className={projectStyles.help} id="sf-project-name-help">
           {PROJECT_NAME_HELP}
         </small>
         {projectQuery.isSuccess && explicit && (
           <>
-            <div className="sf-project-field">
+            <div className={projectStyles.field}>
               <span>{PROJECT_GROUPS_LABEL}</span>
               <ProjectGroupPicker
                 id="sf-project-groups"
@@ -136,20 +140,20 @@ export function ProjectGeneral({
                 onManageGroups={onManageGroups}
               />
             </div>
-            <small className="sf-project-help" id="sf-project-groups-help">
+            <small className={projectStyles.help} id="sf-project-groups-help">
               {PROJECT_GROUPS_HELP}
             </small>
           </>
         )}
         {projectQuery.isSuccess && !explicit && (
-          <div className="sf-project-field">
+          <div className={projectStyles.field}>
             <span>{PROJECT_GROUPS_LABEL}</span>
-            <span className="sf-project-root">{OBSERVED_GROUPS_NOTE}</span>
+            <span className={projectStyles.root}>{OBSERVED_GROUPS_NOTE}</span>
           </div>
         )}
         <ReadIssue query={projectQuery} />
         {save.error && (
-          <div className="sf-project-message">
+          <div className={projectStyles.message}>
             <div role="alert">{save.error.message}</div>
           </div>
         )}

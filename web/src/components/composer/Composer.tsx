@@ -11,6 +11,7 @@ import { IntentButton } from '../ui/IntentButton';
 import { isBelowWidth, useElementWidth } from '../ui/useElementWidth';
 import { IconButton } from '../ui/ViewHeader';
 import { imagePickerAccept, useImages } from './Attachments';
+import composerStyles from './Composer.module.css';
 import { ContextUsageRing } from './ContextUsageRing';
 import {
   commandIntent,
@@ -23,6 +24,7 @@ import {
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { OperationStatus } from './ManagedControls';
 import { PendingGroup } from './PendingGroup';
+import pendingGroupStyles from './PendingGroup.module.css';
 import { buildSettingsAlerts, Settings, SettingsAlerts, useSettingsRefresh } from './Settings';
 import { usePromptSuggestion } from './usePromptSuggestion';
 
@@ -289,12 +291,12 @@ export function Composer({
   }
   const action = primary();
   return (
-    <section className="sf-composer">
-      <div className="sf-composer-status">
+    <section className={composerStyles.composer}>
+      <div className={composerStyles.composerStatus}>
         {chat && <OperationStatus work={work} id={id} chat={chat} current={current} />}
       </div>
       {chat && controls && (
-        <div className="sf-pending-groups">
+        <div className={pendingGroupStyles.pendingGroups}>
           <PendingGroup
             key={`${id}:queue`}
             chat={chat}
@@ -320,20 +322,20 @@ export function Composer({
           />
         </div>
       )}
-      <div className="sf-composer-box">
+      <div className={composerStyles.composerBox}>
         {images.previews}
         {draft.uncertain && !blank && (
-          <div className="sf-draft-issue" data-tone="warning" role="status">
+          <div className={composerStyles.draftIssue} data-tone="warning" role="status">
             {duplicateWorkWarning}
           </div>
         )}
         {/* Draft validation belongs to the main input, not its neighboring queue. */}
         {!failed && action.issue && (
-          <div role="alert" className="sf-draft-issue">
+          <div role="alert" className={composerStyles.draftIssue}>
             {action.issue}
           </div>
         )}
-        <div className="sf-composer-body">
+        <div className={composerStyles.composerBody}>
           {work.ready && (
             <DraftEditor
               task={work.live ? id : undefined}
@@ -358,7 +360,7 @@ export function Composer({
           )}
         </div>
         <SettingsAlerts alerts={settingsAlerts} />
-        <div ref={toolbarRef} className="sf-toolbar">
+        <div ref={toolbarRef} className={composerStyles.toolbar}>
           {limits && (
             <input
               hidden
@@ -403,7 +405,7 @@ export function Composer({
               refresh={settingsRefresh}
             />
           )}
-          <div className="sf-submit">
+          <div className={composerStyles.submit}>
             {chat?.context_usage ? (
               <ContextUsageRing
                 usage={chat.context_usage}
@@ -420,7 +422,7 @@ export function Composer({
               intent={action.intent}
               source={draft}
               type="primary"
-              className={compactSubmit ? 'sf-submit-compact' : undefined}
+              className={compactSubmit ? composerStyles.submitCompact : undefined}
               icon={compactSubmit ? <SubmitIcon kind={action.kind} /> : undefined}
               aria-label={compactSubmit ? action.label : undefined}
               title={compactSubmit ? `${action.label}${submitEnterSuffix}` : undefined}

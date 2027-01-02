@@ -27,6 +27,7 @@ import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
 import { SET_STAGE_LABEL } from '../workstages/workStageMeta';
 import { checkoutLaunchLabel, taskCheckoutLaunchPreset } from './checkoutLaunchPreset';
+import menuStyles from './TaskLifecycleMenu.module.css';
 import {
   canOfferWorktreeRemoval,
   itemHasActiveWork,
@@ -271,7 +272,7 @@ export function TaskLifecycleMenu({
   return (
     <div
       ref={actions}
-      className="sf-card-actions"
+      className="sf-card-actions sf-nested-actions"
       data-open={open || deleting || pickingStage || undefined}
     >
       <Popover
@@ -429,7 +430,7 @@ export function ProjectLifecycleMenu({
       key: 'retry',
       icon: <ReloadOutlined aria-hidden />,
       label: (
-        <span className="sf-project-menu-detail">
+        <span className={menuStyles.menuDetail}>
           Retry project actions{summary.error === manual.failure && `: ${summary.error.message}`}
         </span>
       ),
@@ -444,7 +445,7 @@ export function ProjectLifecycleMenu({
       key: 'delete',
       icon: <DeleteOutlined aria-hidden />,
       label: (
-        <span className="sf-project-menu-detail">
+        <span className={menuStyles.menuDetail}>
           {active || archivedCount ? DELETE_PROJECT : REMOVE_PROJECT}
           {managed > 0 && <small>{managedWorktreesBlock(managed)}</small>}
         </span>

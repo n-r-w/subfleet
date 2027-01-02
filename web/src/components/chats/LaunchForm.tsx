@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 import { type launchOptions, resolveWorkspace } from '../../api/client';
 import type { Project } from '../../api/types';
 import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
+import launchStyles from './LaunchDialog.module.css';
 import { LaunchWorkspace } from './LaunchWorkspace';
 import type { LaunchProvision } from './useLaunchProvision';
 import { useLaunchWorkspace } from './useLaunchWorkspace';
@@ -173,7 +174,7 @@ export function LaunchForm({
   const [orchestrator, feedback, workflowControl, refreshControl] = children;
   return (
     <>
-      <div className="sf-launch-body">
+      <div className={launchStyles.body}>
         {orchestrator}
         <LaunchWorkspace
           workspace={workspace}
@@ -184,10 +185,10 @@ export function LaunchForm({
         />
         {feedback}
       </div>
-      <div className="sf-project-footer sf-launch-actions">
+      <div className={`sf-project-footer ${launchStyles.actions}`}>
         {workflowControl}
         {refreshControl}
-        <span className="sf-launch-spacer" />
+        <span className={launchStyles.spacer} />
         <Button size="small" onClick={close} disabled={busy}>
           {cancelLabel}
         </Button>

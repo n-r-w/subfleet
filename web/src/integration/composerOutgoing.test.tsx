@@ -207,7 +207,10 @@ it('keeps Steering and Queue disclosures independent through a correction handof
   const queue = screen.getByRole('region', { name: 'Queue' });
   // Act by collapsing Queue and holding the correction before changing it.
   fireEvent.click(within(queue).getByRole('button', { name: /Queue 2/ }));
-  expect(within(group).getByRole('button', { name: 'Withdraw' })).toBeVisible();
+  expect(within(group).getByRole('button', { name: /Steering 1/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   fireEvent.click(within(group).getByRole('button', { name: 'Edit' }));
   typeText(
     await within(group).findByRole('textbox', { name: 'Steering message' }),
@@ -242,11 +245,11 @@ it('keeps Steering and Queue disclosures independent through a correction handof
   sending = true;
   revision++;
   changed();
-  // Assert the timestamp remains and controls are replaced by one persistent non-button pill without an empty action wrapper.
+  // Assert the timestamp remains and controls are replaced by one persistent non-button pill.
   expect(await within(group).findByText('Sending')).toBeVisible();
   expect(within(group).queryByRole('button', { name: 'Sending' })).toBeNull();
   expect(within(group).queryByRole('button', { name: 'Withdraw' })).toBeNull();
-  expect(group.querySelector('.sf-queue-actions')).toBeNull();
+  expect(within(group).queryByRole('button', { name: 'Edit' })).toBeNull();
   expect(group.querySelector('time')).toHaveAttribute('datetime', PRIOR_DAY_ISO);
   // Act on a placement arriving ahead of refreshed controls.
   act(() =>

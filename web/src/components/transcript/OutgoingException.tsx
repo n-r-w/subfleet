@@ -1,6 +1,7 @@
 import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { Activity, ImagePart } from '../../api/types';
 import { formatFullDateTime, formatTime } from '../../utils/time';
+import outgoingStyles from '../composer/Outgoing.module.css';
 
 /** A durable delivery issue independent of reply failure. */
 type MessageException = NonNullable<NonNullable<Activity['outgoing']>['exception']>;
@@ -35,7 +36,7 @@ export const exceptionLabel: Record<MessageException['status'], string> = {
 /** Acceptance metadata omits the clock for old rows with no recorded time. */
 export function AcceptanceTime({ at }: { at?: string }) {
   return at ? (
-    <time className="sf-outgoing-time" dateTime={at} title={formatFullDateTime(at)}>
+    <time className={outgoingStyles.outgoingTime} dateTime={at} title={formatFullDateTime(at)}>
       {formatTime(at)}
     </time>
   ) : null;
@@ -94,7 +95,7 @@ export function OutgoingException({
     }
   }
   return (
-    <div ref={target} className="sf-outgoing-exception">
+    <div ref={target} className={outgoingStyles.outgoingException}>
       <div className="sf-message-status">
         <button
           type="button"
@@ -106,7 +107,11 @@ export function OutgoingException({
           {exceptionLabel[exception.status]}
         </button>
         {restore && (
-          <button type="button" className="sf-outgoing-link" onClick={() => void recover()}>
+          <button
+            type="button"
+            className={outgoingStyles.outgoingLink}
+            onClick={() => void recover()}
+          >
             {restoreDraftLabel}
           </button>
         )}

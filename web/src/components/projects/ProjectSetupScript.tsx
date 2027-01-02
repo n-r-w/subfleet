@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { getProject, updateProjectSetupScript } from '../../api/client';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { ReadIssue } from '../ui/ReadIssue';
+import projectStyles from './ProjectDialogs.module.css';
 import { useProjectDraft } from './projectDrafts';
 
 /** Values supplied by Subfleet when it runs project setup. */
@@ -71,7 +72,7 @@ export function ProjectSetupScript({
       aria-labelledby="sf-project-setup-tab"
       hidden={!active}
     >
-      <div className="sf-project-slot sf-project-setup">
+      <div className={`${projectStyles.slot} ${projectStyles.setup}`}>
         <label htmlFor="sf-project-setup">Default setup script</label>
         <small>Runs in newly created managed worktrees.</small>
         <Input.TextArea
@@ -88,7 +89,7 @@ export function ProjectSetupScript({
             );
           }}
         />
-        <dl className="sf-project-env">
+        <dl className={projectStyles.env}>
           {SETUP_ENV.map(([name, description]) => (
             <div key={name}>
               <dt>
@@ -98,7 +99,7 @@ export function ProjectSetupScript({
             </div>
           ))}
         </dl>
-        <div className="sf-project-message">
+        <div className={projectStyles.message}>
           {error ? (
             <div role="alert">{error.message}</div>
           ) : project.error ? (

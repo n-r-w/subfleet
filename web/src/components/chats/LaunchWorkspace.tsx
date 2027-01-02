@@ -4,10 +4,12 @@ import { useEffect, useRef } from 'react';
 import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
+import projectStyles from '../projects/ProjectDialogs.module.css';
 import { WorktreeLabel } from '../ui/EntityIcon';
 import { ReadIssue } from '../ui/ReadIssue';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
+import launchStyles from './LaunchDialog.module.css';
 import type { LaunchProvision } from './useLaunchProvision';
 import type { LaunchMode, LaunchWorkspaceState } from './useLaunchWorkspace';
 
@@ -107,7 +109,7 @@ function ExistingPicker({
     workspace.counts.isFetching && !workspace.counts.data ? loadingCheckouts : undefined,
   );
   return (
-    <div className="sf-launch-existing">
+    <div className={launchStyles.existing}>
       <Input
         size="small"
         placeholder={searchWorktrees}
@@ -115,7 +117,10 @@ function ExistingPicker({
         value={search}
         onChange={(event) => workspace.searchWorktrees(event.target.value)}
       />
-      <section className="sf-project-list sf-existing-list" aria-label={existingLabel(0)}>
+      <section
+        className={`${projectStyles.list} ${launchStyles.existingList}`}
+        aria-label={existingLabel(0)}
+      >
         {progress && <small role="status">{progress}</small>}
         <ReadIssue query={workspace.counts} />
         {workspace.counts.isSuccess && !matches.length && (
@@ -124,20 +129,20 @@ function ExistingPicker({
         {matches.map(
           ({ id, branch, path, ownership, chat_count, running_count }) =>
             id && (
-              <div className="sf-project-worktree-row" key={id}>
+              <div className={projectStyles.worktreeRow} key={id}>
                 <button
                   type="button"
-                  className="sf-project-pick sf-launch-worktree"
+                  className={`${projectStyles.pick} ${projectStyles.launchWorktree}`}
                   ref={selectedId === id ? selected : undefined}
                   aria-pressed={selectedId === id}
                   onClick={() => workspace.selectWorktree(id)}
                 >
-                  <span className="sf-checkout-label">
+                  <span className={launchStyles.checkoutLabel}>
                     <strong title={branch}>
                       <WorktreeLabel>{branch || detachedCheckoutLabel}</WorktreeLabel>
                     </strong>
                     {ownership === 'external' && <small className="sf-pill">{externalLabel}</small>}
-                    <small className="sf-launch-worktree-counts">
+                    <small className={launchStyles.worktreeCounts}>
                       {checkoutCounts(chat_count, running_count)}
                     </small>
                     {selectedId === id && <CheckOutlined aria-hidden="true" />}
@@ -163,13 +168,13 @@ function ProvisionStatus({
   const operation = provision.operation;
   if (provision.lost)
     return (
-      <div role="alert" className="sf-launch-diagnostic">
+      <div role="alert" className={launchStyles.diagnostic}>
         {lostOperation}
       </div>
     );
   if (provision.running)
     return (
-      <div className="sf-project-toolbar sf-launch-progress">
+      <div className={`sf-project-toolbar ${launchStyles.progress}`}>
         <span role="status">{phases[operation?.phase ?? 'creating']}</span>
         {operation && (
           <Button
@@ -200,7 +205,7 @@ function ProvisionStatus({
       {operation.status === 'canceled' ? (
         <small role="status">{canceledLabel}</small>
       ) : (
-        <div className="sf-launch-diagnostic" role="alert">
+        <div className={launchStyles.diagnostic} role="alert">
           {operation.error || phases.failed}
         </div>
       )}
@@ -220,7 +225,7 @@ function ProvisionStatus({
             </Button>
           </div>
         ) : (
-          <pre className="sf-launch-diagnostic">{provision.output.data}</pre>
+          <pre className={launchStyles.diagnostic}>{provision.output.data}</pre>
         ))}
     </div>
   );
@@ -264,7 +269,7 @@ export function LaunchWorkspace({
   return (
     <>
       {project?.is_git && (
-        <fieldset className="sf-launch-modes" aria-label={workspaceLabel}>
+        <fieldset className={launchStyles.modes} aria-label={workspaceLabel}>
           {modes.map(([choice, label]) => (
             <Button
               key={choice}
@@ -283,9 +288,9 @@ export function LaunchWorkspace({
           ))}
         </fieldset>
       )}
-      <div className="sf-launch-space">
+      <div className={launchStyles.space}>
         {project && mode === 'main' && (
-          <div className="sf-checkout-label sf-launch-summary">
+          <div className={`${launchStyles.checkoutLabel} ${launchStyles.summary}`}>
             {workspace.mainBranch && (
               <strong title={workspace.mainBranch}>{workspace.mainBranch}</strong>
             )}
@@ -349,15 +354,15 @@ export function LaunchWorkspace({
               )}
               <ReadIssue query={workspace.refs} />
               {workspace.refresh.error && (
-                <div className="sf-launch-feedback" role="alert">
-                  <div className="sf-launch-diagnostic">{workspace.refresh.error.message}</div>
+                <div className={launchStyles.feedback} role="alert">
+                  <div className={launchStyles.diagnostic}>{workspace.refresh.error.message}</div>
                   {workspace.useCachedRefs && <small>{cachedBranches}</small>}
                   <Button size="small" type="text" onClick={workspace.fetchRefs}>
                     {retryLabel}
                   </Button>
                 </div>
               )}
-              <label className="sf-launch-field" htmlFor="sf-launch-branch-name">
+              <label className={launchStyles.field} htmlFor="sf-launch-branch-name">
                 {branchNameLabel}
                 <Input
                   id="sf-launch-branch-name"
@@ -417,7 +422,7 @@ export function LaunchWorkspace({
                 </div>
               )}
               {upstream && (
-                <div className="sf-launch-feedback">
+                <div className={launchStyles.feedback}>
                   <small>{staleWarning(ref?.behind_count ?? 0)}</small>
                   <Button
                     size="small"
@@ -433,7 +438,7 @@ export function LaunchWorkspace({
                 </div>
               )}
               {(workspace.allowDirect || project?.has_setup_script) && (
-                <div className="sf-launch-checks">
+                <div className={launchStyles.checks}>
                   {project?.has_setup_script && (
                     <label>
                       <input
@@ -460,7 +465,7 @@ export function LaunchWorkspace({
                 </div>
               )}
               {occupied ? (
-                <div className="sf-launch-feedback">
+                <div className={launchStyles.feedback}>
                   <div>
                     {occupied.prunable ? staleOccupancy : branchOccupied}
                     <code className="sf-checkout-path-wrap" title={occupied.path}>
@@ -470,7 +475,7 @@ export function LaunchWorkspace({
                   {!occupied.prunable && occupied.kind === 'external_worktree' && (
                     <small>{importGuidance}</small>
                   )}
-                  <div className="sf-project-toolbar sf-launch-conflict-actions">
+                  <div className={`sf-project-toolbar ${launchStyles.conflictActions}`}>
                     {!occupied.prunable && occupied.kind === 'main_checkout' && (
                       <Button
                         size="small"
@@ -514,7 +519,7 @@ export function LaunchWorkspace({
                 localExists && <small>{localExistsGuidance(short)}</small>
               )}
               {provision.rejection && !occupied && !localExists && !nameConflict && (
-                <div className="sf-launch-diagnostic" role="alert">
+                <div className={launchStyles.diagnostic} role="alert">
                   {provision.rejection.message}
                 </div>
               )}

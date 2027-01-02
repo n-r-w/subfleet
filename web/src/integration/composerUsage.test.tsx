@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Chat, WebContextUsage, WebSessionUsage } from '../api/types';
+import composerStyles from '../components/composer/Composer.module.css';
 import { changed, controls, working } from '../test/composer';
 import { browse } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
@@ -48,8 +49,15 @@ async function browseTouchChat() {
   browse('/tasks/orch-alpha');
   await connect();
   const meter = await screen.findByRole('meter', { name: 'Context window' });
-  const ring = meter.closest('.sf-context-ring') ?? meter;
+  const ring = contextRing(meter);
   return { ring, mutations };
+}
+
+// Require the interaction wrapper rather than dispatching events on the meter.
+function contextRing(meter: HTMLElement) {
+  const ring = meter.closest<HTMLElement>(`.${composerStyles.contextRing}`);
+  if (!ring) throw new Error('Missing context ring around usage meter');
+  return ring;
 }
 
 // Dispatch the pointer and click portions of a touch tap in order.
@@ -208,7 +216,7 @@ it('omits unsupported pointer controls and abandons a confirmation when availabi
   const meter = await screen.findByRole('meter', { name: 'Context window' });
 
   // Act: tap the non-focusable indicator.
-  const ring = meter.closest('.sf-context-ring') ?? meter;
+  const ring = contextRing(meter);
   fireEvent.click(ring);
   // Assert usage opens without showing a compaction control or confirmation.
   expect(ring).not.toHaveAttribute('tabindex');
@@ -271,7 +279,7 @@ it.each(['idle', 'busy'])(
     const field = await screen.findByLabelText('Instruction');
     typeText(field, 'Unsent follow-up');
     const meter = await screen.findByRole('meter', { name: 'Context window' });
-    const ring = meter.closest('.sf-context-ring') ?? meter;
+    const ring = contextRing(meter);
 
     // Act: hover the ring, then click the distinct compaction trigger.
     fireEvent.mouseEnter(ring);
@@ -335,7 +343,7 @@ it.each(['idle', 'busy'])(
     expect(screen.queryByRole('button', { name: 'Compact context' })).not.toBeInTheDocument();
 
     // Act and assert: opening the cleared ring still surfaces the known limit and compaction control.
-    fireEvent.click(meter);
+    fireEvent.click(ring);
     await waitFor(() => expect(screen.getByText('–/200,000')).toBeVisible());
     expect(screen.getByText('Updates after next reply')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Compact context' })).toBeVisible();
@@ -347,7 +355,7 @@ it.each(['idle', 'busy'])(
     changed();
     await waitFor(() => expect(meter).toHaveProperty('value', 41));
     expect(screen.queryByRole('button', { name: 'Compact context' })).not.toBeInTheDocument();
-    fireEvent.click(meter);
+    fireEvent.click(ring);
     fireEvent.click(await screen.findByRole('button', { name: 'Compact context' }));
     const reopened = await screen.findByText('Compact context?');
     await waitFor(() => expect(reopened).toBeVisible());
@@ -388,12 +396,13 @@ it('folds main chat cumulative usage into the context ring popover and falls bac
   await connect();
 
   // Assert only the context ring renders visibly inline while preserving the closed accessible cumulative summary.
-  const ring = await screen.findByRole('meter', { name: 'Context window' });
-  const submitBar = ring.closest('.sf-submit') as HTMLElement;
+  const meter = await screen.findByRole('meter', { name: 'Context window' });
+  const ring = contextRing(meter);
+  const submitBar = ring.closest(`.${composerStyles.submit}`) as HTMLElement;
   expect(submitBar.querySelector('.sf-session-usage')).toBeNull();
   const ringSr = within(submitBar).getByText('Session usage: 184K tokens · $0.42');
   expect(ringSr).toHaveClass('sf-sr-only');
-  expect(ring.closest('.sf-context-ring')).not.toHaveAttribute('tabindex');
+  expect(ring).not.toHaveAttribute('tabindex');
 
   fireEvent.mouseEnter(ring);
   await waitFor(() => expect(screen.getByText('156,400/200,000 (78%)')).toBeVisible());

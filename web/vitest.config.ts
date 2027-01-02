@@ -11,6 +11,9 @@ export default defineConfig({
     globals: true,
     testTimeout: TEST_TIMEOUT_MS,
     setupFiles: ['./src/test/setup.ts'],
-    css: { include: [/\.css\?inline$/] },
+    css: {
+      include: [/\.css\?inline$/, /\.module\.css$/],
+      modules: { classNameStrategy: 'scoped' },
+    },
   },
 });

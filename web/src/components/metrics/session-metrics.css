@@ -14,12 +14,6 @@
   clip-path: inset(50%);
 }
 
-/* Allow the Composer Thinking selector to shrink alongside cumulative usage at narrow widths. */
-.sf-toolbar:has(.sf-session-usage) .sf-thinking-select {
-  flex: 0 1 auto;
-  max-width: min(45%, 20ch);
-}
-
 /* Inline read-only cumulative usage fallback trigger shared across surfaces without context telemetry. */
 .sf-session-usage {
   display: inline-flex;

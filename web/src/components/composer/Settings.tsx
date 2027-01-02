@@ -12,6 +12,7 @@ import { type ScopedRefreshState, useScopedRefresh } from '../../state/useScoped
 import type { Workbench } from '../../state/useWorkbench';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
+import composerStyles from './Composer.module.css';
 
 // Stable composer model/thinking labels and recovery guidance copy.
 const modelLabel = 'Model';
@@ -114,7 +115,7 @@ export interface SettingsAlertsProps {
 export function SettingsAlerts({ alerts }: SettingsAlertsProps) {
   if (!alerts.length) return null;
   return (
-    <div className="sf-settings-alerts">
+    <div className={composerStyles.settingsAlerts}>
       {alerts.map((message) => (
         <small key={message} role="alert" className="sf-settings-missing">
           {message}
@@ -195,7 +196,7 @@ export function Settings({
     const showStatic = !!saved || status === 'starting' || !!controls.can_refresh_models;
     if (!showStatic) return null;
     return (
-      <div className="sf-settings">
+      <div className={composerStyles.settings}>
         <span className="sf-settings-static">{formatSelection(saved) || defaultModelLabel}</span>
         {refreshButton}
       </div>
@@ -227,9 +228,9 @@ export function Settings({
   }
 
   return (
-    <div className="sf-settings">
+    <div className={composerStyles.settings}>
       <SearchSelect
-        className="sf-model-select"
+        className={composerStyles.modelSelect}
         size="small"
         aria-label={modelLabel}
         searchPlaceholder={filterModelsLabel}
@@ -261,7 +262,7 @@ export function Settings({
       />
       {(!!levels.length || !!thinking) && model && (
         <SearchSelect
-          className="sf-thinking-select"
+          className={composerStyles.thinkingSelect}
           size="small"
           aria-label={thinkingLabel}
           searchable={false}
