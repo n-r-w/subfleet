@@ -61,7 +61,7 @@ type ReplaceRequest struct {
 	MapError func(error) error
 }
 
-// WriteHostFile enforces host path policy across symlink hops, validates target eligibility and expectedHash,
+// WriteHostFile validates target eligibility and expectedHash,
 // and atomically replaces the resolved regular target file.
 func (s *Service) WriteHostFile(
 	ctx context.Context,
@@ -186,14 +186,16 @@ func (s *Service) commitInRoot(
 	}
 
 	// Validate bounded target bytes before comparing expectedHash so ineligible files never report conflict.
-	currentHash, err := readAndHashEligibleTarget(req.Root, target, req.Policy.MaxTargetBytes, req.MapError)
+	currentHash, currentPerm, err := readAndHashEligibleTarget(
+		req.Root, target, req.Policy.MaxTargetBytes, req.MapError,
+	)
 	if err != nil {
 		return "", err
 	}
 	if currentHash != req.ExpectedHash || target.MovedDir {
 		return "", &webfile.ConflictError{CurrentHash: currentHash}
 	}
-	if currentPerm := target.Info.Mode().Perm(); currentPerm != req.InitialPerm {
+	if currentPerm != req.InitialPerm {
 		if chmodErr := req.Root.Chmod(tmpRel, currentPerm); chmodErr != nil {
 			return "", req.MapError(chmodErr)
 		}
@@ -206,46 +208,46 @@ func (s *Service) commitInRoot(
 }
 
 // readAndHashEligibleTarget opens the verified regular file without following a swapped leaf,
-// reads at most limit+1 bytes, rejects oversized or non-UTF-8/NUL targets, and returns its SHA-256 digest.
+// reads at most limit+1 bytes, rejects oversized or non-UTF-8/NUL targets, and returns the digest
+// and permissions from the same descriptor.
 func readAndHashEligibleTarget(
 	root *os.Root,
 	target VerifiedTarget,
 	limit int64,
 	mapErr func(error) error,
-) (string, error) {
+) (hash string, perm os.FileMode, err error) {
 	const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	var f *os.File
-	var err error
 	if target.MovedDir {
 		f, err = os.OpenFile(target.ResolvedPath, flags, 0)
 	} else {
 		f, err = root.OpenFile(target.RelPath, flags, 0)
 	}
 	if err != nil {
-		return "", mapErr(err)
+		return "", 0, mapErr(err)
 	}
 	info, statErr := f.Stat()
 	if statErr != nil {
-		return "", mapErr(errors.Join(statErr, f.Close()))
+		return "", 0, mapErr(errors.Join(statErr, f.Close()))
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.Join(webfile.ErrNonRegular, f.Close())
+		return "", 0, errors.Join(webfile.ErrNonRegular, f.Close())
 	}
 	if info.Size() > limit {
-		return "", errors.Join(webfile.ErrFileTooLarge, f.Close())
+		return "", 0, errors.Join(webfile.ErrFileTooLarge, f.Close())
 	}
 	data, readErr := io.ReadAll(io.LimitReader(f, limit+1))
 	closeErr := f.Close()
 	if joinErr := errors.Join(readErr, closeErr); joinErr != nil {
-		return "", mapErr(joinErr)
+		return "", 0, mapErr(joinErr)
 	}
 	if int64(len(data)) > limit {
-		return "", webfile.ErrFileTooLarge
+		return "", 0, webfile.ErrFileTooLarge
 	}
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-		return "", webfile.ErrBinaryFile
+		return "", 0, webfile.ErrBinaryFile
 	}
-	return filerevision.Hash(data), nil
+	return filerevision.Hash(data), info.Mode().Perm(), nil
 }
 
 // stageRootTempFile creates and writes a unique sibling temp file inside root preserving exact permissions.

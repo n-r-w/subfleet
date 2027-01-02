@@ -98,7 +98,6 @@ func TestSaveWebFileRoutesAndErrors(t *testing.T) {
 	}{
 		{ErrFileInvalidContent, http.StatusBadRequest, ""},
 		{ErrBinaryFile, http.StatusBadRequest, ""},
-		{ErrFileProtectedPath, http.StatusForbidden, "protected_path"},
 		{ErrFilePermissionDenied, http.StatusForbidden, "permission_denied"},
 		{ErrFileGrantInvalid, http.StatusNotFound, "grant_invalid"},
 		{review.ErrUnknownSession, http.StatusNotFound, "unknown_session"},
@@ -203,7 +202,6 @@ func TestSaveDiffFileRoutesAndErrors(t *testing.T) {
 	}{
 		{ErrFileInvalidContent, http.StatusBadRequest, "", ""},
 		{ErrBinaryFile, http.StatusBadRequest, "", ""},
-		{review.ErrProtected, http.StatusForbidden, "protected", ""},
 		{ErrFilePermissionDenied, http.StatusForbidden, "permission_denied", ""},
 		{review.ErrUnknownTask, http.StatusNotFound, "unknown_task", ""},
 		{review.ErrUnknownSession, http.StatusNotFound, "unknown_session", ""},

@@ -71,9 +71,8 @@ func TestFileDecorationBatches(t *testing.T) {
 
 			// Arrange a result with independent path markers and batch diagnostics.
 			browser.EXPECT().FileDecorations(gomock.Any(), tc.target, []string{"file"}).Return(FileDecorations{
-				Entries:    map[string]FileDecoration{"file": {Status: "M", FolderStatus: "", Ignored: true}},
-				Restricted: true,
-				Error:      "partial result",
+				Entries: map[string]FileDecoration{"file": {Status: "M", FolderStatus: "", Ignored: true}},
+				Error:   "partial result",
 			}, nil).Times(2)
 			demand.EXPECT().
 				ReadAutomaticGit(gomock.Any(), fileDecorationTarget(tc.target), gomock.Any(), gomock.Any()).
@@ -92,7 +91,7 @@ func TestFileDecorationBatches(t *testing.T) {
 			require.Equal(t, http.StatusOK, manual.Code)
 			require.Equal(t, http.StatusOK, automatic.Code)
 			require.JSONEq(t, `{"entries":{"file":{"status":"M","ignored":true}},`+
-				`"restricted":true,"error":"partial result"}`, manual.Body.String())
+				`"error":"partial result"}`, manual.Body.String())
 			require.JSONEq(t, manual.Body.String(), automatic.Body.String())
 		})
 	}

@@ -32,17 +32,15 @@ func (s *Browser) DecorateProjectFiles(
 	paths []string,
 ) (_ filebrowser.Decorations, err error) {
 	result := filebrowser.Decorations{
-		Entries:    make(map[string]filebrowser.Decoration),
-		Restricted: false,
-		Error:      "",
+		Entries: make(map[string]filebrowser.Decoration),
+		Error:   "",
 	}
-	base, err := s.openProject(root)
+	base, err := openProject(root)
 	if err != nil {
 		return result, err
 	}
 	defer func() { err = errors.Join(err, base.root.Close()) }()
-	entries, restricted, err := base.decorationEntries(paths)
-	result.Restricted = restricted
+	entries, err := base.decorationEntries(paths)
 	if err != nil || len(entries) == 0 {
 		return result, err
 	}
@@ -59,12 +57,11 @@ func (s *Browser) DecorateProjectFiles(
 		result.Error = review.ErrStale.Error()
 		return result, nil
 	}
-	status, _, _, err := adapter.readStatus(ctx, checkout, mo.None[string](), false)
+	status, _, _, err := readStatus(ctx, checkout, mo.None[string](), false)
 	if err != nil {
 		result.Error = err.Error()
 		return result, ctx.Err()
 	}
-	result.Restricted = result.Restricted || status.Restricted
 	if ignoreErr := base.markIgnored(ctx, entries); ignoreErr != nil {
 		result.Error = ignoreErr.Error()
 		if ctx.Err() != nil {
@@ -75,25 +72,24 @@ func (s *Browser) DecorateProjectFiles(
 }
 
 // decorationEntries admits only existing visible files and directories under the Files policy.
-func (p projectRoot) decorationEntries(paths []string) (entries []filebrowser.Entry, restricted bool, err error) {
+func (p projectRoot) decorationEntries(paths []string) (entries []filebrowser.Entry, err error) {
 	entries = make([]filebrowser.Entry, 0, len(paths))
 	for _, rel := range paths {
 		if !validProjectPath(rel) {
-			return nil, restricted, filebrowser.ErrInvalidPath
+			return nil, filebrowser.ErrInvalidPath
 		}
 		info, statErr := p.stat(rel)
 		if unavailableEntry(statErr) {
-			restricted = restricted || errors.Is(statErr, filebrowser.ErrProtected)
 			continue
 		}
 		if statErr != nil {
-			return nil, restricted, statErr
+			return nil, statErr
 		}
 		if info.IsDir() || info.Mode().IsRegular() {
 			entries = append(entries, browserEntry(info.Name(), rel, filepath.Join(p.root.Name(), rel), info))
 		}
 	}
-	return entries, restricted, nil
+	return entries, nil
 }
 
 // fillDecorations folds porcelain sides and rename sources without sizing objects or reading patch text.

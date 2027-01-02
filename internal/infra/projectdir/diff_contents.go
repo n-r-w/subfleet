@@ -35,7 +35,7 @@ func (s *Review) Diff(
 	if dirErr := s.directory(root); dirErr != nil {
 		return review.Diff{}, dirErr
 	}
-	status, _, meta, err := s.readStatus(ctx, root, mo.Some(path), false)
+	status, _, meta, err := readStatus(ctx, root, mo.Some(path), false)
 	if err != nil {
 		return review.Diff{}, err
 	}
@@ -100,7 +100,8 @@ type localDiffReader struct {
 // buildSection builds one exclusive text, metadata, or unavailable section for staged or unstaged changes.
 func (r *localDiffReader) buildSection(ctx context.Context, staged bool) (review.ComparisonSection, error) {
 	layerName, layerStatus, oldMode, newMode := localLayerMeta(r.file, r.meta.modes, staged)
-	if r.file.Preview == review.Conflict || r.file.Preview == review.Submodule {
+	if r.file.Preview == review.Conflict || r.file.Preview == review.Submodule ||
+		!staged && r.file.Preview == review.Directory {
 		return review.UnavailableSection(layerName, r.file.Preview, r.file.Diagnostic), nil
 	}
 	if layerStatus == typeChange || oldMode == symlinkMode || newMode == symlinkMode {

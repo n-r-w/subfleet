@@ -321,7 +321,6 @@ func encodeSourceError(err error) (status int, payload []byte, marshalErr error)
 		payload, marshalErr = json.Marshal(webapi.ErrorDetail{Error: err.Error()})
 		return http.StatusBadRequest, payload, marshalErr
 	case errors.Is(err, ErrFileGrantInvalid),
-		errors.Is(err, ErrFileProtectedPath),
 		errors.Is(err, ErrFilePayloadTooLarge),
 		errors.Is(err, ErrFileTooLarge),
 		errors.Is(err, ErrFileNotFound),

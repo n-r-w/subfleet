@@ -42,7 +42,7 @@ const (
 // errOutputLimit indicates that Git output exceeded the configured byte cap.
 var errOutputLimit = errors.New("exceeded Git output limit")
 
-// Review applies the same host policy as the transcript viewer.
+// Review reads checkout changes and resolves mention candidates.
 type Review struct{ browser *Browser }
 
 // Review supplies guarded discovery and bounded review reads.
@@ -63,9 +63,6 @@ func (s *Review) directory(cwd string) error {
 		return review.ErrUnknownDirectory
 	}
 	actual, info, err := s.browser.files.ResolvePath(cwd)
-	if hostfile.IsProtected(err) {
-		return errors.Join(review.ErrProtected, err)
-	}
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Join(review.ErrMissingDirectory, err)
 	}

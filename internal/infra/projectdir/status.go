@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -18,22 +15,23 @@ import (
 
 // Git status porcelain v2 flags, headers, markers, and blob-inspection arguments.
 const (
-	statusCommand = "status"
-	porcelain     = "--porcelain=v2"
-	branchFlag    = "--branch"
-	untrackedAll  = "--untracked-files=all"
-	findRenames   = "--find-renames"
-	branchHeader  = "# branch.head "
-	unbornHeader  = "# branch.oid (initial)"
-	detached      = "(detached)"
-	untracked     = "?"
-	deleted       = "D"
-	typeChange    = "T"
-	unchanged     = "."
-	gitlink       = "160000"
-	symlinkMode   = "120000"
-	catFile       = "cat-file"
-	batchSize     = "--batch-check=%(objectname) %(objectsize)"
+	statusCommand   = "status"
+	porcelain       = "--porcelain=v2"
+	branchFlag      = "--branch"
+	untrackedAll    = "--untracked-files=all"
+	findRenames     = "--find-renames"
+	branchHeader    = "# branch.head "
+	unbornHeader    = "# branch.oid (initial)"
+	detached        = "(detached)"
+	untracked       = "?"
+	directorySuffix = "/"
+	deleted         = "D"
+	typeChange      = "T"
+	unchanged       = "."
+	gitlink         = "160000"
+	symlinkMode     = "120000"
+	catFile         = "cat-file"
+	batchSize       = "--batch-check=%(objectname) %(objectsize)"
 )
 
 // statusModes retains Git octal modes from one porcelain v2 status record.
@@ -62,7 +60,7 @@ func (s *Review) Status(ctx context.Context, root string) (_ review.Status, err 
 	if dirErr := s.directory(root); dirErr != nil {
 		return review.Status{}, dirErr
 	}
-	status, blobs, _, err := s.readStatus(ctx, root, mo.None[string](), true)
+	status, blobs, _, err := readStatus(ctx, root, mo.None[string](), true)
 	if err != nil {
 		return review.Status{}, err
 	}
@@ -88,45 +86,20 @@ func (s *Review) Status(ctx context.Context, root string) (_ review.Status, err 
 	return status, nil
 }
 
-// readStatus runs git status with protected-path exclusions and parses porcelain v2 output.
+// readStatus runs git status and parses porcelain v2 output.
 // When only is set, meta returns the single admitted path's metadata; blobs is built only when indexBlobs is true.
-func (s *Review) readStatus(
+func readStatus(
 	ctx context.Context,
 	root string,
 	only mo.Option[string],
 	indexBlobs bool,
 ) (status review.Status, blobs map[string][]int, meta statusMeta, err error) {
-	if path, ok := only.Get(); ok && fs.ValidPath(path) && s.browser.files.IsDenied(filepath.Join(root, path)) {
-		return review.Status{}, nil, statusMeta{}, review.ErrProtected
-	}
-	excluded, err := s.exclusions(ctx, root)
-	if err != nil {
-		return review.Status{}, nil, statusMeta{}, err
-	}
 	args := []string{statusCommand, porcelain, zeroTerminated, branchFlag, untrackedAll, findRenames, endOptions}
-	out, err := gitOutput(ctx, root, nil, maxGitOutput, append(args, excluded...)...)
+	out, err := gitOutput(ctx, root, nil, maxGitOutput, args...)
 	if err != nil {
 		return review.Status{}, nil, statusMeta{}, err
 	}
-	status, blobs, meta, err = s.parseStatus(root, string(out), only, indexBlobs)
-	status.Restricted = status.Restricted || len(excluded) > 0
-	return status, blobs, meta, err
-}
-
-// Git may read tracked content even during status (for example to run a
-// clean filter). Exclude protected names from the index before that comparison.
-func (s *Review) exclusions(ctx context.Context, root string) ([]string, error) {
-	const literalExclude = ":(exclude,literal)"
-	var paths []string
-	err := readGit(ctx, root, nil, func(r io.Reader) error {
-		return scanPaths(r, func(path string) error {
-			if s.blocked(root, path) {
-				paths = append(paths, literalExclude+path)
-			}
-			return nil
-		})
-	}, listFiles, zeroTerminated, cached)
-	return paths, err
+	return parseStatus(root, string(out), only, indexBlobs)
 }
 
 // parseHeader updates branch and unborn metadata from a porcelain v2 header line.
@@ -141,7 +114,7 @@ func parseHeader(status *review.Status, record string) {
 
 // Porcelain and numstat both encode the second half of a rename as a
 // separate NUL record. Never trim, unquote or split a path on whitespace.
-func (s *Review) parseStatus(
+func parseStatus(
 	root, raw string,
 	only mo.Option[string],
 	indexBlobs bool,
@@ -162,19 +135,21 @@ func (s *Review) parseStatus(
 		if parseErr != nil {
 			return review.Status{}, nil, statusMeta{}, parseErr
 		}
-		if path, selected := only.Get(); selected && path != file.Path {
-			continue
+		// A selected diff also depends on a complete status snapshot.
+		original, renamed := file.Original.Get()
+		if !validProjectPath(file.Path) || renamed && !validProjectPath(original) {
+			pathErr := fmt.Errorf("invalid Git status paths: %q, original %q", file.Path, original)
+			return review.Status{}, nil, statusMeta{}, pathErr
 		}
-		if s.blocked(root, file.Path) || file.Original.IsSome() && s.blocked(root, file.Original.OrEmpty()) {
-			if only.IsSome() {
-				return review.Status{}, nil, statusMeta{}, review.ErrProtected
-			}
-			status.Restricted = true
+		if path, selected := only.Get(); selected && path != file.Path {
 			continue
 		}
 		// A staged deletion may have a new, untracked replacement at the same path.
 		if i, ok := positions[file.Path]; ok {
 			status.Files[i].Worktree = file.Worktree
+			if file.Preview == review.Directory {
+				status.Files[i].Preview = review.Directory
+			}
 			continue
 		}
 		positions[file.Path] = len(status.Files)
@@ -200,22 +175,21 @@ func indexEntryBlobs(blobs map[string][]int, entryMeta statusMeta, preview revie
 	}
 }
 
-// blocked reports whether path is invalid, the checkout root, or denied by hostfile policy.
-func (s *Review) blocked(root, path string) bool {
-	return !fs.ValidPath(path) || path == "." || s.browser.files.IsDenied(filepath.Join(root, path))
-}
-
 // parseEntry decodes one porcelain v2 status record and any following rename source path.
 func parseEntry(record string, remaining *string) (review.Change, statusMeta, error) {
 	var file review.Change
 	file.Preview = review.Text
-	kind, _, _ := strings.Cut(record, " ")
+	kind, payload, _ := strings.Cut(record, " ")
 	const ordinary, renamed, unmerged = "1", "2", "u"
 	const normalFields, renameFields, conflictFields = 9, 10, 11
 	var count int
 	switch kind {
 	case untracked:
-		file.Path = strings.TrimPrefix(record, "? ")
+		var directory bool
+		file.Path, directory = strings.CutSuffix(payload, directorySuffix)
+		if directory {
+			file.Preview = review.Directory
+		}
 		file.Worktree.Status = untracked
 		return file, statusMeta{}, nil
 	case ordinary:
@@ -242,25 +216,22 @@ func parseEntry(record string, remaining *string) (review.Change, statusMeta, er
 		file.Original = mo.Some(original)
 		*remaining = rest
 	}
-	var entryMeta statusMeta
-	if kind == ordinary || kind == renamed {
-		entryMeta = statusMeta{
-			modes: statusModes{
-				head:     fields[3],
-				index:    fields[4],
-				worktree: fields[5],
-			},
-			headOID:  fields[6],
-			indexOID: fields[7],
-		}
-	}
-	switch {
-	case kind == unmerged:
+	if kind == unmerged {
 		file.Preview = review.Conflict
-	case strings.HasPrefix(fields[2], "S") || fields[3] == gitlink || fields[4] == gitlink:
+		return file, statusMeta{}, nil
+	}
+	if strings.HasPrefix(fields[2], "S") || fields[3] == gitlink || fields[4] == gitlink {
 		file.Preview = review.Submodule
 	}
-	return file, entryMeta, nil
+	return file, statusMeta{
+		modes: statusModes{
+			head:     fields[3],
+			index:    fields[4],
+			worktree: fields[5],
+		},
+		headOID:  fields[6],
+		indexOID: fields[7],
+	}, nil
 }
 
 // Check stored objects too: deleting a huge file leaves no worktree file to stat.
@@ -285,7 +256,9 @@ func checkBlobSizes(ctx context.Context, root string, files []review.Change, blo
 		}
 		if size > maxContent {
 			for _, i := range blobs[id] {
-				files[i].Preview = review.Oversized
+				if files[i].Preview == review.Text {
+					files[i].Preview = review.Oversized
+				}
 			}
 		}
 	}

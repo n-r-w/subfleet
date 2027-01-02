@@ -242,9 +242,9 @@ Default `Committed` comparisons match the operator's local workflow on branches 
 
 ---
 
-## NRQ.01: Host path boundary enforcement and non-destructive external protection
+## NRQ.01: Repository membership enforcement and non-destructive external protection
 
-Unregistered checkout inspection strictly enforces repository membership and host path protections and never deletes external directories or branches.
+Unregistered checkout inspection strictly enforces repository membership and never deletes external directories or branches.
 
 ### Scenario
 
@@ -252,17 +252,17 @@ Unregistered checkout inspection strictly enforces repository membership and hos
 
 **Pre-conditions:**
 - WHILE a chat or registered project is associated with Git repository `R1`.
-- WHILE another Git repository `R2`, an arbitrary non-Git directory `/tmp/other`, a protected host directory, and a bare/prunable worktree exist on the host.
+- WHILE another Git repository `R2`, an arbitrary non-Git directory `/tmp/other`, a symlink to `R2`, and a bare/prunable worktree exist on the host.
 
 **Triggers:**
 - WHEN a client sends **Changes**, **Diff**, **Save**, **Git operations**, **Files**, **Code navigation**, **Terminal**, or **Live monitoring** requests targeting a path outside `R1`'s live linked worktree inventory, or attempts a worktree removal endpoint against an unregistered worktree.
 
 **Shall:**
-- The daemon SHALL reject any target directory that is not a verified live linked Git worktree sharing `R1`'s Git common directory (or authorized root/subagent origin) or that fails host-directory protection checks.
+- The daemon SHALL reject any target directory that is not a verified live linked Git worktree sharing `R1`'s Git common directory (or authorized root/subagent origin).
 - The daemon and UI SHALL provide no disk-removal or Git-worktree-unregistration path for unregistered or imported external worktrees.
 
 ### How to test
-- Send API requests for `Changes`, `Files`, `Terminal`, `GitOps`, and live monitor demand against `R1` supplying paths to `R2`, `/tmp/other`, a symlink escaping to a protected path, and a prunable worktree path; verify every request is rejected with structured errors and zero file/shell access.
+- Send API requests for `Changes`, `Files`, `Terminal`, `GitOps`, and live monitor demand against `R1` supplying paths to `R2`, `/tmp/other`, the symlink to `R2`, and a prunable worktree path; verify every request is rejected with structured errors and zero file/shell access.
 - Verify no delete/remove action is rendered or accepted for unregistered worktrees.
 
 ### Examples

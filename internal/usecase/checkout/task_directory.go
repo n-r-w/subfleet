@@ -137,15 +137,13 @@ func (s *Service) recordedTaskDirectory(ctx context.Context, id string) (TaskChe
 	}
 }
 
-// verifyRecordedDirectory applies canonical host policy before checkout identity checks.
+// verifyRecordedDirectory verifies the canonical directory before checkout identity checks.
 func (s *Service) verifyRecordedDirectory(cwd string, removed bool) (string, error) {
 	if cwd == "" {
 		return "", workspace.ErrNoWorkingDirectory
 	}
 	physical, err := s.dirs.ResolveWorkingDirectory(cwd)
 	switch {
-	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return "", err
 	case removed:
 		return "", errors.Join(workspace.ErrMissingWorkingDirectory, err)
 	case err != nil:
@@ -160,8 +158,6 @@ func (s *Service) verifyRecordedDirectory(cwd string, removed bool) (string, err
 // checkoutDirectoryError classifies unavailable directories without losing the underlying cause.
 func checkoutDirectoryError(err error) error {
 	switch {
-	case errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return err
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, workspace.ErrWorktreeRemoved),
 		errors.Is(err, workspace.ErrWorktreeNotFound), errors.Is(err, workspace.ErrWorktreeBusy):
 		return errors.Join(workspace.ErrMissingWorkingDirectory, err)

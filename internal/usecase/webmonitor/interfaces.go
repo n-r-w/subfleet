@@ -456,7 +456,7 @@ func parseCutRevision(raw string) (int64, bool) {
 // LaunchReader extracts saved model and thinking selections without performing I/O.
 type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
 
-// FileGrantIssuer returns an opaque grant or an empty string for denied paths.
+// FileGrantIssuer associates a nonempty host file reference with its origin.
 type FileGrantIssuer interface {
 	IssueGrant(origin web.FileOrigin, resolvedPath string) string
 }

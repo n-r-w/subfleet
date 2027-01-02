@@ -513,7 +513,6 @@ func checkTaskChangesOnHistoryFailure(t *testing.T, hostUser mo.Option[string]) 
 				Lines:  mo.None[review.Lines](),
 			}, Preview: review.Text, Diagnostic: "",
 		}},
-		Restricted: false,
 	}
 	state := gitops.CheckoutState{
 		HeadOID:         "commit",

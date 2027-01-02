@@ -122,11 +122,11 @@ func TestWebTerminalIO(t *testing.T) {
 
 // TestWebTerminalUnavailableAndOrigin covers dedicated loopback Origin checks and retained tabs after removal.
 func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
-	// Arrange an actual linked checkout and a synthetic protected directory.
+	// Arrange an actual linked checkout and a synthetic provider directory.
 	t.Setenv("SHELL", "/bin/sh")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	protected := t.TempDir()
+	providerHome := t.TempDir()
 	yaml := fmt.Sprintf(`server:
   port: 0
   state_dir: state
@@ -134,7 +134,7 @@ func TestWebTerminalUnavailableAndOrigin(t *testing.T) {
   web: {host: 127.0.0.1, port: 0}
 backends:
   fixture: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}
-`, protected)
+`, providerHome)
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
 	defer stop()
 	require.Equal(t, config.WebModeLocal, daemon.WebMode())
@@ -161,7 +161,7 @@ backends:
 	checkout, err = filepath.EvalSymlinks(checkout)
 	require.NoError(t, err)
 	seedTerminalTask(t, daemon, "removed-chat", checkout)
-	seedTerminalTask(t, daemon, "protected-chat", protected)
+	seedTerminalTask(t, daemon, "provider-chat", providerHome)
 	root, err = filepath.EvalSymlinks(root)
 	require.NoError(t, err)
 	seedTerminalTask(t, daemon, "main-chat", root)
@@ -186,19 +186,15 @@ backends:
 	require.NotNil(t, live.JSON200, string(live.Body))
 	require.Len(t, live.JSON200.Sessions, 1)
 	require.Equal(t, term.Id, live.JSON200.Sessions[0].Id)
-	for _, tc := range []struct {
-		path   string
-		status int
-	}{{protected, http.StatusForbidden}, {t.TempDir(), http.StatusConflict}} {
-		// Act on a protected directory or a directory outside the live inventory.
-		denied, denyErr := client.ListWebTerminalsWithResponse(ctx, "main-chat", &operator.ListWebTerminalsParams{
-			WorktreePath: &tc.path,
-			SessionId:    nil,
-		})
-		// Assert no session data is exposed.
-		require.NoError(t, denyErr)
-		require.Equal(t, tc.status, denied.StatusCode(), string(denied.Body))
-	}
+	// Act on a configured provider directory outside the main chat's live inventory.
+	denied, err := client.ListWebTerminalsWithResponse(ctx, "main-chat", &operator.ListWebTerminalsParams{
+		WorktreePath: &providerHome,
+		SessionId:    nil,
+	})
+	// Assert checkout membership is still required.
+	require.NoError(t, err)
+	require.NotNil(t, denied.JSON409, string(denied.Body))
+	require.Equal(t, operator.WebTerminalErrorCodeStaleCheckout, denied.JSON409.Code)
 
 	// Act with a cross-origin handshake on the dedicated loopback listener.
 	options := websocket.DialOptions{
@@ -241,11 +237,11 @@ backends:
 	require.NoError(t, err)
 	require.Equal(t, http.StatusNoContent, closed.StatusCode())
 
-	// Act and assert the synthetic protected directory cannot launch a terminal.
-	forbidden, err := client.CreateWebTerminalWithResponse(ctx, "protected-chat", operator.WebTerminalCreateRequest{})
+	// Act through the chat rooted in the same provider directory.
+	shell, err := client.CreateWebTerminalWithResponse(ctx, "provider-chat", operator.WebTerminalCreateRequest{})
+	// Assert its own working directory is usable.
 	require.NoError(t, err)
-	require.NotNil(t, forbidden.JSON403)
-	require.Equal(t, operator.WebTerminalErrorCodeProtectedPath, forbidden.JSON403.Code)
+	require.NotNil(t, shell.JSON201, string(shell.Body))
 }
 
 // TestWebTerminalCleanup verifies permanent deletion and daemon shutdown reap active shells.

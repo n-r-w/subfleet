@@ -26,8 +26,7 @@ func TestBlamePorcelain(t *testing.T) {
 		oid, oid, uncommitted,
 	)
 	// Act on the verified disk snapshot, including its non-terminated last line.
-	result, err := parseBlamePorcelain(strings.NewReader(raw), "new.txt", []byte("first\r\nsecond\r\nlast"),
-		func(path string) bool { return path == "old\tnameé.txt" })
+	result, err := parseBlamePorcelain(strings.NewReader(raw), "new.txt", []byte("first\r\nsecond\r\nlast"))
 	// Assert that commit metadata and inclusive rendered rows represent the same snapshot.
 	require.NoError(t, err)
 	require.Equal(t, 3, result.LineCount)
@@ -41,31 +40,19 @@ func TestBlamePorcelain(t *testing.T) {
 	}, result.Blocks)
 }
 
-// TestBlamePorcelainHistoricalPath omits unauthorized or ambiguous historical path hints.
+// TestBlamePorcelainHistoricalPath omits ambiguous historical path hints.
 func TestBlamePorcelainHistoricalPath(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name, next string
-		allowed    bool
-	}{
-		{"denied", "", false},
-		{"ambiguous", "filename current\n", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Arrange rows from one commit with the selected path-policy or ambiguity condition.
-			oid := strings.Repeat("a", 40)
-			raw := fmt.Sprintf("%s 1 1 1\nauthor Alice\nauthor-time 123\nsummary Rename\nfilename old\n\tfirst\n"+
-				"%s 2 2 1\n%s\tsecond\n", oid, oid, tc.next)
-			// Act by parsing the commit's attributions.
-			result, err := parseBlamePorcelain(strings.NewReader(raw), "current", []byte("first\nsecond"),
-				func(string) bool { return tc.allowed })
-			// Assert the metadata remains deduplicated and the path hint is absent.
-			require.NoError(t, err)
-			require.Len(t, result.Commits, 1)
-			require.True(t, result.Commits[0].PreviousPath.IsNone())
-		})
-	}
+	// Arrange conflicting path hints from one commit.
+	oid := strings.Repeat("a", 40)
+	raw := fmt.Sprintf("%s 1 1 1\nauthor Alice\nauthor-time 123\nsummary Rename\nfilename old\n\tfirst\n"+
+		"%s 2 2 1\nfilename current\n\tsecond\n", oid, oid)
+	// Act by parsing the commit's attributions.
+	result, err := parseBlamePorcelain(strings.NewReader(raw), "current", []byte("first\nsecond"))
+	// Assert the metadata remains deduplicated and the path hint is absent.
+	require.NoError(t, err)
+	require.Len(t, result.Commits, 1)
+	require.True(t, result.Commits[0].PreviousPath.IsNone())
 }
 
 // TestBlamePorcelainLargeSource accepts very long rows and high line counts under the source byte limit.
@@ -81,7 +68,7 @@ func TestBlamePorcelainLargeSource(t *testing.T) {
 	}
 	source := long + "\n" + strings.Repeat("x\n", shortLines)
 	// Act on the full expanded stream.
-	result, err := parseBlamePorcelain(strings.NewReader(raw.String()), "app", []byte(source), nil)
+	result, err := parseBlamePorcelain(strings.NewReader(raw.String()), "app", []byte(source))
 	// Assert every row is verified and compacted into one range.
 	require.NoError(t, err)
 	require.Equal(t, shortLines+1, result.LineCount)
@@ -99,7 +86,7 @@ func TestBlamePorcelainMetadataBudget(t *testing.T) {
 	oid := strings.Repeat("0", 40)
 	fields := strings.Repeat("extra "+strings.Repeat("a", 32<<10)+"\n", 512)
 	// Act before the large metadata can reach an echoed source row.
-	_, err := parseBlamePorcelain(strings.NewReader(oid+" 1 1 1\n"+fields+"\tx\n"), "app", []byte("x"), nil)
+	_, err := parseBlamePorcelain(strings.NewReader(oid+" 1 1 1\n"+fields+"\tx\n"), "app", []byte("x"))
 	// Assert failure comes from the cumulative limit and not source text size.
 	require.ErrorContains(t, err, "metadata exceeds")
 }
@@ -123,7 +110,7 @@ func TestBlamePorcelainRejectsInconsistentStream(t *testing.T) {
 			// Arrange the selected inconsistent stream.
 			reader := strings.NewReader(tc.raw)
 			// Act by decoding it against the exact source.
-			result, err := parseBlamePorcelain(reader, "app", []byte(tc.content), nil)
+			result, err := parseBlamePorcelain(reader, "app", []byte(tc.content))
 			// Assert no partial attribution escapes and content failures remain distinguishable.
 			require.Error(t, err)
 			require.Empty(t, result)

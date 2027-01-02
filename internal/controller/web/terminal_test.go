@@ -85,15 +85,15 @@ func TestWebTerminalREST(t *testing.T) {
 	require.Equal(t, "/removed", *list.Cwd)
 	require.NotNil(t, list.Sessions)
 
-	// Arrange a protected checkout with an underlying path-policy diagnostic.
-	cause := errors.New("checkout overlaps private data")
+	// Arrange a stale checkout with an underlying diagnostic.
+	cause := errors.New("checkout moved")
 	uc.EXPECT().CreateTerminal(gomock.Any(), CreateTerminalRequest{
 		Target: target,
 		Size: TerminalSize{
 			Cols: 99,
 			Rows: 0,
 		},
-	}).Return(TerminalSession{}, errors.Join(workspace.ErrWorkingDirectoryProtected, cause))
+	}).Return(TerminalSession{}, errors.Join(workspace.ErrStaleCheckout, cause))
 
 	// Act by creating a terminal in the same scope.
 	response = httptest.NewRecorder()
@@ -102,12 +102,12 @@ func TestWebTerminalREST(t *testing.T) {
 	req.Header.Set(contentTypeHeader, jsonMedia)
 	svc.ServeHTTP(response, req)
 
-	// Assert the protected path preserves its public error category and complete diagnostic.
-	require.Equal(t, http.StatusForbidden, response.Code)
+	// Assert the stale checkout preserves its public error category and complete diagnostic.
+	require.Equal(t, http.StatusConflict, response.Code)
 	var detail webapi.WebTerminalError
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &detail))
-	require.Equal(t, webapi.WebTerminalErrorCodeProtectedPath, detail.Code)
-	require.Equal(t, "protected path\nprotected working directory\ncheckout overlaps private data", detail.Error)
+	require.Equal(t, webapi.WebTerminalErrorCodeStaleCheckout, detail.Code)
+	require.Equal(t, workspace.ErrStaleCheckout.Error()+"\ncheckout moved", detail.Error)
 
 	// Arrange and Act by closing a retained tab by ID.
 	uc.EXPECT().CloseTerminal(gomock.Any(), "tab").Return(nil)

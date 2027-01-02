@@ -61,6 +61,18 @@ func TestWriteHostFileAtomicAndModePreservation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, updated, stillBytes)
 
+	// Arrange a same-content replacement after re-verification but before opening the retry target.
+	other := filepath.Join(root, "other.sh")
+	require.NoError(t, os.WriteFile(other, updated, 0o600))
+	checks := 0
+	policy.AllowTarget = func(resolved string) bool {
+		checks++
+		if checks == 2 {
+			require.NoError(t, os.Rename(other, resolved))
+		}
+		return true
+	}
+
 	// Act by retrying against conflict.CurrentHash.
 	finalBytes := []byte("resolved\n")
 	retryOutcome, err := svc.WriteHostFile(t.Context(), target, finalBytes, conflict.CurrentHash, policy)
@@ -71,13 +83,16 @@ func TestWriteHostFileAtomicAndModePreservation(t *testing.T) {
 	finalOnDisk, err := os.ReadFile(target)
 	require.NoError(t, err)
 	require.Equal(t, finalBytes, finalOnDisk)
+	finalInfo, err := os.Stat(target)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), finalInfo.Mode().Perm())
 }
 
 // TestWriteHostFileSymlinkPolicyAndErrors checks symlink target preservation, dangling links,
-// missing files, and policy denial.
+// missing files and special files.
 func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 	t.Parallel()
-	// Arrange admitted and denied targets, symlinks, a dangling link, a directory, and a FIFO.
+	// Arrange a symlink, dangling link, directory and FIFO.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	realFile := filepath.Join(root, "real.txt")
@@ -88,15 +103,9 @@ func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 	require.NoError(t, os.Symlink(realFile, linkPath))
 	dangling := filepath.Join(root, "dangling.txt")
 	require.NoError(t, os.Symlink(filepath.Join(root, "absent.txt"), dangling))
-	protectedDir := filepath.Join(root, "private")
-	require.NoError(t, os.Mkdir(protectedDir, 0o700))
-	protectedFile := filepath.Join(protectedDir, "secret.txt")
-	require.NoError(t, os.WriteFile(protectedFile, []byte("secret"), 0o600))
-	deniedLink := filepath.Join(root, "denied-link.txt")
-	require.NoError(t, os.Symlink(protectedFile, deniedLink))
 	fifo := filepath.Join(root, "pipe")
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
-	svc := New(func(path string) bool { return strings.HasPrefix(path, protectedDir) })
+	svc := New()
 	policy := webfile.WriteTargetPolicy{
 		MaxTargetBytes: 2 << 20,
 		AllowTarget:    nil,
@@ -117,7 +126,7 @@ func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, next, targetBytes)
 
-	// Act and assert missing files, dangling symlinks, denied paths, and non-regular files fail cleanly.
+	// Act and assert missing files, dangling symlinks, and non-regular files fail cleanly.
 	missing := filepath.Join(root, "missing.txt")
 	_, err = svc.WriteHostFile(t.Context(), missing, []byte("nope"), filerevision.Hash(nil), policy)
 	require.ErrorIs(t, err, webfile.ErrNotFound)
@@ -126,11 +135,6 @@ func TestWriteHostFileSymlinkPolicyAndErrors(t *testing.T) {
 
 	_, err = svc.WriteHostFile(t.Context(), dangling, []byte("nope"), filerevision.Hash(nil), policy)
 	require.ErrorIs(t, err, webfile.ErrNotFound)
-
-	for _, denied := range []string{protectedFile, deniedLink} {
-		_, err = svc.WriteHostFile(t.Context(), denied, []byte("nope"), filerevision.Hash([]byte("secret")), policy)
-		require.ErrorIs(t, err, webfile.ErrDenied, denied)
-	}
 
 	for _, nonRegular := range []string{root, fifo} {
 		_, err = svc.WriteHostFile(t.Context(), nonRegular, []byte("nope"), filerevision.Hash(nil), policy)

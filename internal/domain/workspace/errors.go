@@ -89,8 +89,6 @@ func (ProjectHasManagedWorktreesError) Unwrap() error { return ErrProjectHasMana
 
 // Workspace errors classify project, checkout, and provisioning outcomes.
 var (
-	// ErrWorkingDirectoryProtected means the host path policy rejected a directory.
-	ErrWorkingDirectoryProtected = errors.New("protected working directory")
 	// ErrNoWorkingDirectory means there is no recorded directory.
 	ErrNoWorkingDirectory = errors.New("no registered working directory")
 	// ErrMissingWorkingDirectory means the recorded directory is unavailable.

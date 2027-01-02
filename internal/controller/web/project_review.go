@@ -38,8 +38,6 @@ func (s *Service) GetProjectChanges(
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetProjectChanges404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetProjectChanges403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetProjectChanges409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
@@ -81,8 +79,6 @@ func (s *Service) GetProjectDiff(
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetProjectDiff404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetProjectDiff403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetProjectDiff409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:

@@ -113,21 +113,8 @@ func defaultDocument() document {
 	}
 }
 
-// rejectObsoletePolicies rejects legacy keys even when set to null.
-func (d document) rejectObsoletePolicies() error {
-	for _, key := range []string{"callers", "strict_callers", "default_caller"} {
-		if _, ok := d.Extra[key]; ok {
-			return fmt.Errorf("%s is not supported; configure orchestrator or role grants", key)
-		}
-	}
-	return nil
-}
-
 // validate resolves startup settings, installations, agents and grants.
 func (d document) validate(base string, adapters decoders) (policy.Config, error) {
-	if err := d.rejectObsoletePolicies(); err != nil {
-		return policy.Config{}, err
-	}
 	if d.Server.Host != policy.Loopback {
 		return policy.Config{}, fmt.Errorf("server.host must be %s", policy.Loopback)
 	}

@@ -99,13 +99,6 @@ func TestGitCommandFailures(t *testing.T) {
 			code:     webapi.WebGitErrorCodeInvalidRef,
 		},
 		{
-			name:     "protected",
-			cause:    review.ErrProtected,
-			upstream: false,
-			status:   403,
-			code:     webapi.WebGitErrorCodeProtected,
-		},
-		{
 			name:     "unknown task",
 			cause:    review.ErrUnknownTask,
 			upstream: false,

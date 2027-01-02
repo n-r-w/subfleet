@@ -63,7 +63,6 @@ const errorTitles: Record<WebFileErrorCode | 'conflict' | 'unreachable', string>
   grant_invalid: 'Expired or invalid file link',
   file_not_found: 'File not found on the host',
   permission_denied: 'Permission denied on the host',
-  protected_path: 'Protected path on the host',
   non_regular_file: 'Not a regular file',
   payload_too_large: 'File exceeds size limit',
   internal_error: openFailureTitle,

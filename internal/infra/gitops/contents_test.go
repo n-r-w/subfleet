@@ -36,7 +36,7 @@ func TestHistoricalDiffSections(t *testing.T) {
 	fixtureGit(t, root, "commit", "-qm", "change")
 	svc := adapter(t)
 
-	// Act and assert both historical scopes use the admitted rename pair with companion metadata note.
+	// Act and assert both historical scopes use the original rename pair with companion metadata note.
 	file, got, err := svc.CommittedDiff(t.Context(), root, base, renamed)
 	require.NoError(t, err)
 	require.Equal(t, review.Text, file.Preview)
@@ -77,10 +77,6 @@ func TestHistoricalDiffSections(t *testing.T) {
 		require.True(t, opaque.NewContent.IsNone())
 		require.True(t, opaque.Diagnostic.IsSome())
 	}
-	// Act and assert a denied rename source prevents reading through its destination.
-	restricted := adapter(t, func(path string) bool { return filepath.Base(path) == "app" })
-	_, _, err = restricted.CommitFileDiff(t.Context(), root, "HEAD", renamed)
-	require.ErrorIs(t, err, review.ErrProtected)
 }
 
 // TestHistoricalDiffDirectoryReplacement rejects selections that include additional paths.

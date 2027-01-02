@@ -557,9 +557,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/WebFileErrorDetail'
-                  - $ref: '#/components/schemas/WebReviewError'
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -634,9 +632,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/WebFileErrorDetail'
-                  - $ref: '#/components/schemas/WebReviewError'
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -1348,12 +1344,6 @@ paths:
                 $ref: '#/components/schemas/WebWritingBackendsResponse'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -2307,12 +2297,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -2492,12 +2476,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -2558,9 +2536,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/WebReviewError'
-                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3038,12 +3014,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3106,12 +3076,6 @@ paths:
                 $ref: '#/components/schemas/WebGitCommitResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3182,12 +3146,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3250,12 +3208,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3326,12 +3278,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3394,12 +3340,6 @@ paths:
                 $ref: '#/components/schemas/WebGitDraftReviewResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3470,12 +3410,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3538,12 +3472,6 @@ paths:
                 $ref: '#/components/schemas/WebGitPullResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3614,12 +3542,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3682,12 +3604,6 @@ paths:
                 $ref: '#/components/schemas/WebGitCreateReviewResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3793,12 +3709,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -3855,12 +3765,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -3927,12 +3831,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -4300,12 +4198,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -4353,12 +4245,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -5341,12 +5227,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -5409,12 +5289,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebTaskWorktree'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -5463,12 +5337,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebTaskCheckouts'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -5618,12 +5486,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -5684,9 +5546,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/WebReviewError'
-                  - $ref: '#/components/schemas/WebFileErrorDetail'
+                $ref: '#/components/schemas/WebFileErrorDetail'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6020,12 +5880,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6088,12 +5942,6 @@ paths:
                 $ref: '#/components/schemas/WebGitCommitResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6164,12 +6012,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6232,12 +6074,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6308,12 +6144,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6376,12 +6206,6 @@ paths:
                 $ref: '#/components/schemas/WebGitDraftReviewResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6452,12 +6276,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6520,12 +6338,6 @@ paths:
                 $ref: '#/components/schemas/WebGitPullResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6596,12 +6408,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6664,12 +6470,6 @@ paths:
                 $ref: '#/components/schemas/WebGitCreateReviewResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6775,12 +6575,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -6837,12 +6631,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -6909,12 +6697,6 @@ paths:
                 $ref: '#/components/schemas/WebGitActionResult'
         '400':
           description: The server could not understand the request due to invalid syntax.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebGitError'
-        '403':
-          description: Access is forbidden.
           content:
             application/json:
               schema:
@@ -7036,12 +6818,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebMentions'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebReviewError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -7921,12 +7697,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -7974,12 +7744,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorDetail'
-        '403':
-          description: Access is forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WebTerminalError'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -10151,6 +9915,7 @@ components:
             - oversized
             - conflict
             - submodule
+            - directory
             - inaccessible
         diagnostic:
           type: string
@@ -10168,7 +9933,6 @@ components:
       required:
         - root
         - unborn
-        - restricted
         - files
       properties:
         host_user:
@@ -10180,9 +9944,6 @@ components:
           type: string
         unborn:
           type: boolean
-        restricted:
-          type: boolean
-          description: Some changes were excluded by host policy. Empty files need not mean clean.
         files:
           type: array
           items:
@@ -10568,6 +10329,7 @@ components:
             - oversized
             - conflict
             - submodule
+            - directory
             - inaccessible
         diagnostic:
           type: string
@@ -11223,7 +10985,6 @@ components:
         - no_working_directory
         - missing_directory
         - stale_checkout
-        - protected_path
         - permission_denied
         - not_directory
         - internal_error
@@ -11237,7 +10998,6 @@ components:
         - WebFileBrowserErrorNoWorkingDirectory
         - WebFileBrowserErrorMissingDirectory
         - WebFileBrowserErrorStaleCheckout
-        - WebFileBrowserErrorProtectedPath
         - WebFileBrowserErrorPermissionDenied
         - WebFileBrowserErrorNotDirectory
         - WebFileBrowserErrorInternalError
@@ -11298,8 +11058,6 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/WebFileDecoration'
-        restricted:
-          type: boolean
         error:
           type: string
       description: Decorations keyed by admitted input path; no entries for a non-Git folder.
@@ -11318,7 +11076,6 @@ components:
         - grant_invalid
         - file_not_found
         - permission_denied
-        - protected_path
         - non_regular_file
         - payload_too_large
         - internal_error
@@ -11334,7 +11091,6 @@ components:
         - WebFileErrorGrantInvalid
         - WebFileErrorFileNotFound
         - WebFileErrorPermissionDenied
-        - WebFileErrorProtectedPath
         - WebFileErrorNonRegularFile
         - WebFileErrorPayloadTooLarge
         - WebFileErrorInternalError
@@ -11797,7 +11553,6 @@ components:
         - missing_directory
         - not_repository
         - git_unavailable
-        - protected
         - stale
         - command_failed
     WebGitFetch:
@@ -13626,7 +13381,6 @@ components:
             - git_unavailable
             - not_repository
             - stale
-            - protected
             - read_error
         error:
           type: string
@@ -14998,7 +14752,6 @@ components:
         - unknown_terminal
         - no_working_directory
         - missing_directory
-        - protected_path
         - stale_checkout
         - limit_reached
         - invalid_input

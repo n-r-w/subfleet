@@ -440,29 +440,29 @@ func checkReview(
 	require.NotNil(t, diff.JSON200.Sections[1].NewContent)
 	require.Contains(t, *diff.JSON200.Sections[1].NewContent, "edited")
 	require.NotNil(t, diff.JSON200.Sections[1].ContentHash)
-	// Act by protecting the synthetic reports directory on reload, without changing the file.
+	// Act by configuring the synthetic reports directory as a provider home on reload, without changing the file.
 	data, err := os.ReadFile(config)
 	require.NoError(t, err)
 	replacement := fmt.Appendf(
 		nil,
-		"backends:\n  protected: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}\n",
+		"backends:\n  fixture_home: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}\n",
 		folder,
 	)
 	require.NoError(t, os.WriteFile(config, bytes.Replace(data, []byte("backends:\n"), replacement, 1), 0o600))
 	reload, err := client.PostReloadWithResponse(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, reload.JSON200, string(reload.Body))
-	// Assert all three reads honor the new policy, even for the previously selected path.
-	denied, err := client.GetDiffWithResponse(ctx, id, params)
+	// Assert reloading leaves the selected diff, mention and both Git layers visible.
+	reloaded, err := client.GetDiffWithResponse(ctx, id, params)
 	require.NoError(t, err)
-	require.NotNil(t, denied.JSON403, string(denied.Body))
-	require.NotContains(t, string(denied.Body), "edited")
-	matches, err = client.GetMentionsWithResponse(ctx, id, query)
+	require.NotNil(t, reloaded.JSON200, string(reloaded.Body))
+	require.Equal(t, diff.JSON200.Sections, reloaded.JSON200.Sections)
+	found, err := client.GetMentionsWithResponse(ctx, id, query)
 	require.NoError(t, err)
-	require.NotNil(t, matches.JSON200.Items)
-	require.Empty(t, matches.JSON200.Items)
+	require.NotNil(t, found.JSON200, string(found.Body))
+	require.Equal(t, matches.JSON200.Items, found.JSON200.Items)
 	changes, err = client.GetChangesWithResponse(ctx, id, selected)
 	require.NoError(t, err)
-	require.True(t, changes.JSON200.Restricted)
-	require.Empty(t, changes.JSON200.Files)
+	require.NotNil(t, changes.JSON200, string(changes.Body))
+	require.Equal(t, status.Files, changes.JSON200.Files)
 }

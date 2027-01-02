@@ -451,6 +451,7 @@ func (e WebBranchOccupancyKind) Valid() bool {
 const (
 	WebChangePreviewBinary       WebChangePreview = "binary"
 	WebChangePreviewConflict     WebChangePreview = "conflict"
+	WebChangePreviewDirectory    WebChangePreview = "directory"
 	WebChangePreviewInaccessible WebChangePreview = "inaccessible"
 	WebChangePreviewOversized    WebChangePreview = "oversized"
 	WebChangePreviewSubmodule    WebChangePreview = "submodule"
@@ -463,6 +464,8 @@ func (e WebChangePreview) Valid() bool {
 	case WebChangePreviewBinary:
 		return true
 	case WebChangePreviewConflict:
+		return true
+	case WebChangePreviewDirectory:
 		return true
 	case WebChangePreviewInaccessible:
 		return true
@@ -499,6 +502,7 @@ func (e WebCodeNavigationResponseStatus) Valid() bool {
 const (
 	WebCommittedFilePreviewBinary       WebCommittedFilePreview = "binary"
 	WebCommittedFilePreviewConflict     WebCommittedFilePreview = "conflict"
+	WebCommittedFilePreviewDirectory    WebCommittedFilePreview = "directory"
 	WebCommittedFilePreviewInaccessible WebCommittedFilePreview = "inaccessible"
 	WebCommittedFilePreviewOversized    WebCommittedFilePreview = "oversized"
 	WebCommittedFilePreviewSubmodule    WebCommittedFilePreview = "submodule"
@@ -511,6 +515,8 @@ func (e WebCommittedFilePreview) Valid() bool {
 	case WebCommittedFilePreviewBinary:
 		return true
 	case WebCommittedFilePreviewConflict:
+		return true
+	case WebCommittedFilePreviewDirectory:
 		return true
 	case WebCommittedFilePreviewInaccessible:
 		return true
@@ -656,7 +662,6 @@ const (
 	WebFileBrowserErrorNotDirectory       WebFileBrowserErrorCode = "not_directory"
 	WebFileBrowserErrorNotFound           WebFileBrowserErrorCode = "not_found"
 	WebFileBrowserErrorPermissionDenied   WebFileBrowserErrorCode = "permission_denied"
-	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
 	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
 	WebFileBrowserErrorUnknownProject     WebFileBrowserErrorCode = "unknown_project"
 	WebFileBrowserErrorUnknownSession     WebFileBrowserErrorCode = "unknown_session"
@@ -678,8 +683,6 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	case WebFileBrowserErrorNotFound:
 		return true
 	case WebFileBrowserErrorPermissionDenied:
-		return true
-	case WebFileBrowserErrorProtectedPath:
 		return true
 	case WebFileBrowserErrorStaleCheckout:
 		return true
@@ -766,7 +769,6 @@ const (
 	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
 	WebFileErrorPayloadTooLarge    WebFileErrorCode = "payload_too_large"
 	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
-	WebFileErrorProtectedPath      WebFileErrorCode = "protected_path"
 	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
 	WebFileErrorUnknownProject     WebFileErrorCode = "unknown_project"
 	WebFileErrorUnknownSession     WebFileErrorCode = "unknown_session"
@@ -792,8 +794,6 @@ func (e WebFileErrorCode) Valid() bool {
 	case WebFileErrorPayloadTooLarge:
 		return true
 	case WebFileErrorPermissionDenied:
-		return true
-	case WebFileErrorProtectedPath:
 		return true
 	case WebFileErrorStaleCheckout:
 		return true
@@ -931,7 +931,6 @@ const (
 	WebGitErrorCodeNotUntracked        WebGitErrorCode = "not_untracked"
 	WebGitErrorCodeNothingStaged       WebGitErrorCode = "nothing_staged"
 	WebGitErrorCodeNothingToDiscard    WebGitErrorCode = "nothing_to_discard"
-	WebGitErrorCodeProtected           WebGitErrorCode = "protected"
 	WebGitErrorCodeReviewNotReady      WebGitErrorCode = "review_not_ready"
 	WebGitErrorCodeSameBranch          WebGitErrorCode = "same_branch"
 	WebGitErrorCodeStale               WebGitErrorCode = "stale"
@@ -981,8 +980,6 @@ func (e WebGitErrorCode) Valid() bool {
 	case WebGitErrorCodeNothingStaged:
 		return true
 	case WebGitErrorCodeNothingToDiscard:
-		return true
-	case WebGitErrorCodeProtected:
 		return true
 	case WebGitErrorCodeReviewNotReady:
 		return true
@@ -1565,7 +1562,6 @@ const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
 	WebReviewErrorCodeMissingDirectory WebReviewErrorCode = "missing_directory"
 	WebReviewErrorCodeNotRepository    WebReviewErrorCode = "not_repository"
-	WebReviewErrorCodeProtected        WebReviewErrorCode = "protected"
 	WebReviewErrorCodeReadError        WebReviewErrorCode = "read_error"
 	WebReviewErrorCodeStale            WebReviewErrorCode = "stale"
 	WebReviewErrorCodeUnknownDirectory WebReviewErrorCode = "unknown_directory"
@@ -1583,8 +1579,6 @@ func (e WebReviewErrorCode) Valid() bool {
 	case WebReviewErrorCodeMissingDirectory:
 		return true
 	case WebReviewErrorCodeNotRepository:
-		return true
-	case WebReviewErrorCodeProtected:
 		return true
 	case WebReviewErrorCodeReadError:
 		return true
@@ -1610,7 +1604,6 @@ const (
 	WebReviewProblemCodeGitUnavailable   WebReviewProblemCode = "git_unavailable"
 	WebReviewProblemCodeMissingDirectory WebReviewProblemCode = "missing_directory"
 	WebReviewProblemCodeNotRepository    WebReviewProblemCode = "not_repository"
-	WebReviewProblemCodeProtected        WebReviewProblemCode = "protected"
 	WebReviewProblemCodeReadError        WebReviewProblemCode = "read_error"
 	WebReviewProblemCodeStale            WebReviewProblemCode = "stale"
 	WebReviewProblemCodeUnknownDirectory WebReviewProblemCode = "unknown_directory"
@@ -1628,8 +1621,6 @@ func (e WebReviewProblemCode) Valid() bool {
 	case WebReviewProblemCodeMissingDirectory:
 		return true
 	case WebReviewProblemCodeNotRepository:
-		return true
-	case WebReviewProblemCodeProtected:
 		return true
 	case WebReviewProblemCodeReadError:
 		return true
@@ -1912,7 +1903,6 @@ const (
 	WebTerminalErrorCodeLimitReached       WebTerminalErrorCode = "limit_reached"
 	WebTerminalErrorCodeMissingDirectory   WebTerminalErrorCode = "missing_directory"
 	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
-	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
 	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
 	WebTerminalErrorCodeUnknownProject     WebTerminalErrorCode = "unknown_project"
 	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
@@ -1933,8 +1923,6 @@ func (e WebTerminalErrorCode) Valid() bool {
 	case WebTerminalErrorCodeMissingDirectory:
 		return true
 	case WebTerminalErrorCodeNoWorkingDirectory:
-		return true
-	case WebTerminalErrorCodeProtectedPath:
 		return true
 	case WebTerminalErrorCodeStaleCheckout:
 		return true
@@ -2943,12 +2931,9 @@ type WebChanges struct {
 	InitialGitError *string                `json:"initial_git_error,omitempty"`
 	ProjectKey      *string                `json:"project_key,omitempty"`
 	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
-
-	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted     bool                `json:"restricted"`
-	Root           string              `json:"root"`
-	SelectedCommit *WebGitCommitDetail `json:"selected_commit,omitempty"`
-	Unborn         bool                `json:"unborn"`
+	Root            string                 `json:"root"`
+	SelectedCommit  *WebGitCommitDetail    `json:"selected_commit,omitempty"`
+	Unborn          bool                   `json:"unborn"`
 }
 
 // WebChat defines model for WebChat.
@@ -3504,9 +3489,8 @@ type WebFileDecorationStatus string
 
 // WebFileDecorations Decorations keyed by admitted input path; no entries for a non-Git folder.
 type WebFileDecorations struct {
-	Entries    map[string]WebFileDecoration `json:"entries"`
-	Error      *string                      `json:"error,omitempty"`
-	Restricted *bool                        `json:"restricted,omitempty"`
+	Entries map[string]WebFileDecoration `json:"entries"`
+	Error   *string                      `json:"error,omitempty"`
 }
 
 // WebFileEntryKind Kind of file browser or composer entry.
@@ -5963,11 +5947,6 @@ type GetBoardParams struct {
 	LaneOffset *int `form:"lane_offset,omitempty" json:"lane_offset,omitempty"`
 }
 
-// FindWebCodeDefinition403JSONResponseBody defines the 403 response body for FindWebCodeDefinition for application/json ContentType.
-type FindWebCodeDefinition403JSONResponseBody struct {
-	union json.RawMessage
-}
-
 // FindWebCodeDefinition404JSONResponseBody defines the 404 response body for FindWebCodeDefinition for application/json ContentType.
 type FindWebCodeDefinition404JSONResponseBody struct {
 	union json.RawMessage
@@ -5980,11 +5959,6 @@ type FindWebCodeDefinition409JSONResponseBody struct {
 
 // FindWebCodeDefinition422JSONResponseBody defines the 422 response body for FindWebCodeDefinition for application/json ContentType.
 type FindWebCodeDefinition422JSONResponseBody struct {
-	union json.RawMessage
-}
-
-// FindWebCodeReferences403JSONResponseBody defines the 403 response body for FindWebCodeReferences for application/json ContentType.
-type FindWebCodeReferences403JSONResponseBody struct {
 	union json.RawMessage
 }
 
@@ -6125,11 +6099,6 @@ type GetProjectDiffParams struct {
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
-}
-
-// SaveProjectDiffFile403JSONResponseBody defines the 403 response body for SaveProjectDiffFile for application/json ContentType.
-type SaveProjectDiffFile403JSONResponseBody struct {
-	union json.RawMessage
 }
 
 // SaveProjectDiffFile404JSONResponseBody defines the 404 response body for SaveProjectDiffFile for application/json ContentType.
@@ -6318,11 +6287,6 @@ type GetDiffParams struct {
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
-}
-
-// SaveTaskDiffFile403JSONResponseBody defines the 403 response body for SaveTaskDiffFile for application/json ContentType.
-type SaveTaskDiffFile403JSONResponseBody struct {
-	union json.RawMessage
 }
 
 // SaveTaskDiffFile404JSONResponseBody defines the 404 response body for SaveTaskDiffFile for application/json ContentType.
@@ -6697,68 +6661,6 @@ type ResolveWorkspaceJSONRequestBody = WebWorkspace
 // CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
 type CreateWorktreeJSONRequestBody = WebCreateWorktree
 
-// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebFileErrorDetail
-func (t FindWebCodeDefinition403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebFileErrorDetail
-func (t *FindWebCodeDefinition403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebReviewError returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebReviewError
-func (t FindWebCodeDefinition403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebReviewError
-func (t *FindWebCodeDefinition403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebReviewError
-func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t FindWebCodeDefinition403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *FindWebCodeDefinition403JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition404JSONResponseBody as a WebFileErrorDetail
 func (t FindWebCodeDefinition404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
 	var body WebFileErrorDetail
@@ -6967,68 +6869,6 @@ func (t FindWebCodeDefinition422JSONResponseBody) MarshalJSON() ([]byte, error) 
 }
 
 func (t *FindWebCodeDefinition422JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebFileErrorDetail
-func (t FindWebCodeReferences403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebFileErrorDetail
-func (t *FindWebCodeReferences403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *FindWebCodeReferences403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebReviewError returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebReviewError
-func (t FindWebCodeReferences403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebReviewError
-func (t *FindWebCodeReferences403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebReviewError
-func (t *FindWebCodeReferences403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t FindWebCodeReferences403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *FindWebCodeReferences403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -7365,68 +7205,6 @@ func (t DeleteProject409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *DeleteProject409JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebReviewError returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebReviewError
-func (t SaveProjectDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebReviewError
-func (t *SaveProjectDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebReviewError
-func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebFileErrorDetail
-func (t SaveProjectDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebFileErrorDetail
-func (t *SaveProjectDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t SaveProjectDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *SaveProjectDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -7799,68 +7577,6 @@ func (t CompactTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CompactTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebReviewError returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebReviewError
-func (t SaveTaskDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebReviewError
-func (t *SaveTaskDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebReviewError
-func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebFileErrorDetail
-func (t SaveTaskDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebFileErrorDetail
-func (t *SaveTaskDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t SaveTaskDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *SaveTaskDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -15393,7 +15109,7 @@ func (response FindWebCodeDefinition400JSONResponse) VisitFindWebCodeDefinitionR
 	return err
 }
 
-type FindWebCodeDefinition403JSONResponse = FindWebCodeDefinition403JSONResponseBody
+type FindWebCodeDefinition403JSONResponse WebFileErrorDetail
 
 func (response FindWebCodeDefinition403JSONResponse) VisitFindWebCodeDefinitionResponse(w http.ResponseWriter) error {
 
@@ -15527,7 +15243,7 @@ func (response FindWebCodeReferences400JSONResponse) VisitFindWebCodeReferencesR
 	return err
 }
 
-type FindWebCodeReferences403JSONResponse = FindWebCodeReferences403JSONResponseBody
+type FindWebCodeReferences403JSONResponse WebFileErrorDetail
 
 func (response FindWebCodeReferences403JSONResponse) VisitFindWebCodeReferencesResponse(w http.ResponseWriter) error {
 
@@ -16549,20 +16265,6 @@ func (response GitWritingBackends400JSONResponse) VisitGitWritingBackendsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitWritingBackends403JSONResponse WebGitError
-
-func (response GitWritingBackends403JSONResponse) VisitGitWritingBackendsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17934,20 +17636,6 @@ func (response GetProjectChanges400JSONResponse) VisitGetProjectChangesResponse(
 	return err
 }
 
-type GetProjectChanges403JSONResponse WebReviewError
-
-func (response GetProjectChanges403JSONResponse) VisitGetProjectChangesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetProjectChanges404JSONResponse WebReviewError
 
 func (response GetProjectChanges404JSONResponse) VisitGetProjectChangesResponse(w http.ResponseWriter) error {
@@ -18162,20 +17850,6 @@ func (response GetProjectDiff400JSONResponse) VisitGetProjectDiffResponse(w http
 	return err
 }
 
-type GetProjectDiff403JSONResponse WebReviewError
-
-func (response GetProjectDiff403JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetProjectDiff404JSONResponse WebReviewError
 
 func (response GetProjectDiff404JSONResponse) VisitGetProjectDiffResponse(w http.ResponseWriter) error {
@@ -18283,7 +17957,7 @@ func (response SaveProjectDiffFile400JSONResponse) VisitSaveProjectDiffFileRespo
 	return err
 }
 
-type SaveProjectDiffFile403JSONResponse = SaveProjectDiffFile403JSONResponseBody
+type SaveProjectDiffFile403JSONResponse WebFileErrorDetail
 
 func (response SaveProjectDiffFile403JSONResponse) VisitSaveProjectDiffFileResponse(w http.ResponseWriter) error {
 
@@ -18990,20 +18664,6 @@ func (response ProjectGitCheckout400JSONResponse) VisitProjectGitCheckoutRespons
 	return err
 }
 
-type ProjectGitCheckout403JSONResponse WebGitError
-
-func (response ProjectGitCheckout403JSONResponse) VisitProjectGitCheckoutResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitCheckout404JSONResponse WebGitError
 
 func (response ProjectGitCheckout404JSONResponse) VisitProjectGitCheckoutResponse(w http.ResponseWriter) error {
@@ -19121,20 +18781,6 @@ func (response ProjectGitCommit400JSONResponse) VisitProjectGitCommitResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitCommit403JSONResponse WebGitError
-
-func (response ProjectGitCommit403JSONResponse) VisitProjectGitCommitResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -19260,20 +18906,6 @@ func (response ProjectGitDeleteUntracked400JSONResponse) VisitProjectGitDeleteUn
 	return err
 }
 
-type ProjectGitDeleteUntracked403JSONResponse WebGitError
-
-func (response ProjectGitDeleteUntracked403JSONResponse) VisitProjectGitDeleteUntrackedResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitDeleteUntracked404JSONResponse WebGitError
 
 func (response ProjectGitDeleteUntracked404JSONResponse) VisitProjectGitDeleteUntrackedResponse(w http.ResponseWriter) error {
@@ -19391,20 +19023,6 @@ func (response ProjectGitDiscard400JSONResponse) VisitProjectGitDiscardResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitDiscard403JSONResponse WebGitError
-
-func (response ProjectGitDiscard403JSONResponse) VisitProjectGitDiscardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -19530,20 +19148,6 @@ func (response ProjectGitDraftCommit400JSONResponse) VisitProjectGitDraftCommitR
 	return err
 }
 
-type ProjectGitDraftCommit403JSONResponse WebGitError
-
-func (response ProjectGitDraftCommit403JSONResponse) VisitProjectGitDraftCommitResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitDraftCommit404JSONResponse WebGitError
 
 func (response ProjectGitDraftCommit404JSONResponse) VisitProjectGitDraftCommitResponse(w http.ResponseWriter) error {
@@ -19661,20 +19265,6 @@ func (response ProjectGitDraftReview400JSONResponse) VisitProjectGitDraftReviewR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitDraftReview403JSONResponse WebGitError
-
-func (response ProjectGitDraftReview403JSONResponse) VisitProjectGitDraftReviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -19800,20 +19390,6 @@ func (response ProjectGitFetch400JSONResponse) VisitProjectGitFetchResponse(w ht
 	return err
 }
 
-type ProjectGitFetch403JSONResponse WebGitError
-
-func (response ProjectGitFetch403JSONResponse) VisitProjectGitFetchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitFetch404JSONResponse WebGitError
 
 func (response ProjectGitFetch404JSONResponse) VisitProjectGitFetchResponse(w http.ResponseWriter) error {
@@ -19931,20 +19507,6 @@ func (response ProjectGitPull400JSONResponse) VisitProjectGitPullResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitPull403JSONResponse WebGitError
-
-func (response ProjectGitPull403JSONResponse) VisitProjectGitPullResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -20070,20 +19632,6 @@ func (response ProjectGitPush400JSONResponse) VisitProjectGitPushResponse(w http
 	return err
 }
 
-type ProjectGitPush403JSONResponse WebGitError
-
-func (response ProjectGitPush403JSONResponse) VisitProjectGitPushResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitPush404JSONResponse WebGitError
 
 func (response ProjectGitPush404JSONResponse) VisitProjectGitPushResponse(w http.ResponseWriter) error {
@@ -20201,20 +19749,6 @@ func (response ProjectGitReviewStatus400JSONResponse) VisitProjectGitReviewStatu
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitReviewStatus403JSONResponse WebGitError
-
-func (response ProjectGitReviewStatus403JSONResponse) VisitProjectGitReviewStatusResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -20340,20 +19874,6 @@ func (response ProjectGitCreateReview400JSONResponse) VisitProjectGitCreateRevie
 	return err
 }
 
-type ProjectGitCreateReview403JSONResponse WebGitError
-
-func (response ProjectGitCreateReview403JSONResponse) VisitProjectGitCreateReviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitCreateReview404JSONResponse WebGitError
 
 func (response ProjectGitCreateReview404JSONResponse) VisitProjectGitCreateReviewResponse(w http.ResponseWriter) error {
@@ -20475,20 +19995,6 @@ func (response ProjectGitStage400JSONResponse) VisitProjectGitStageResponse(w ht
 	return err
 }
 
-type ProjectGitStage403JSONResponse WebGitError
-
-func (response ProjectGitStage403JSONResponse) VisitProjectGitStageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ProjectGitStage404JSONResponse WebGitError
 
 func (response ProjectGitStage404JSONResponse) VisitProjectGitStageResponse(w http.ResponseWriter) error {
@@ -20606,20 +20112,6 @@ func (response ProjectGitUnstage400JSONResponse) VisitProjectGitUnstageResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProjectGitUnstage403JSONResponse WebGitError
-
-func (response ProjectGitUnstage403JSONResponse) VisitProjectGitUnstageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21186,20 +20678,6 @@ func (response ListWebProjectTerminals400JSONResponse) VisitListWebProjectTermin
 	return err
 }
 
-type ListWebProjectTerminals403JSONResponse WebTerminalError
-
-func (response ListWebProjectTerminals403JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListWebProjectTerminals404JSONResponse WebTerminalError
 
 func (response ListWebProjectTerminals404JSONResponse) VisitListWebProjectTerminalsResponse(w http.ResponseWriter) error {
@@ -21289,20 +20767,6 @@ func (response CreateWebProjectTerminal400JSONResponse) VisitCreateWebProjectTer
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateWebProjectTerminal403JSONResponse WebTerminalError
-
-func (response CreateWebProjectTerminal403JSONResponse) VisitCreateWebProjectTerminalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22485,20 +21949,6 @@ func (response GetChanges400JSONResponse) VisitGetChangesResponse(w http.Respons
 	return err
 }
 
-type GetChanges403JSONResponse WebReviewError
-
-func (response GetChanges403JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetChanges404JSONResponse WebReviewError
 
 func (response GetChanges404JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
@@ -22592,20 +22042,6 @@ func (response GetCheckoutObservation200JSONResponse) VisitGetCheckoutObservatio
 	return err
 }
 
-type GetCheckoutObservation403JSONResponse WebReviewError
-
-func (response GetCheckoutObservation403JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetCheckoutObservation404JSONResponse WebReviewError
 
 func (response GetCheckoutObservation404JSONResponse) VisitGetCheckoutObservationResponse(w http.ResponseWriter) error {
@@ -22694,20 +22130,6 @@ func (response GetTaskCheckouts200JSONResponse) VisitGetTaskCheckoutsResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskCheckouts403JSONResponse WebReviewError
-
-func (response GetTaskCheckouts403JSONResponse) VisitGetTaskCheckoutsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22884,20 +22306,6 @@ func (response GetDiff400JSONResponse) VisitGetDiffResponse(w http.ResponseWrite
 	return err
 }
 
-type GetDiff403JSONResponse WebReviewError
-
-func (response GetDiff403JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetDiff404JSONResponse WebReviewError
 
 func (response GetDiff404JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
@@ -23005,7 +22413,7 @@ func (response SaveTaskDiffFile400JSONResponse) VisitSaveTaskDiffFileResponse(w 
 	return err
 }
 
-type SaveTaskDiffFile403JSONResponse = SaveTaskDiffFile403JSONResponseBody
+type SaveTaskDiffFile403JSONResponse WebFileErrorDetail
 
 func (response SaveTaskDiffFile403JSONResponse) VisitSaveTaskDiffFileResponse(w http.ResponseWriter) error {
 
@@ -23462,20 +22870,6 @@ func (response GitCheckout400JSONResponse) VisitGitCheckoutResponse(w http.Respo
 	return err
 }
 
-type GitCheckout403JSONResponse WebGitError
-
-func (response GitCheckout403JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitCheckout404JSONResponse WebGitError
 
 func (response GitCheckout404JSONResponse) VisitGitCheckoutResponse(w http.ResponseWriter) error {
@@ -23593,20 +22987,6 @@ func (response GitCommit400JSONResponse) VisitGitCommitResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitCommit403JSONResponse WebGitError
-
-func (response GitCommit403JSONResponse) VisitGitCommitResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -23732,20 +23112,6 @@ func (response GitDeleteUntracked400JSONResponse) VisitGitDeleteUntrackedRespons
 	return err
 }
 
-type GitDeleteUntracked403JSONResponse WebGitError
-
-func (response GitDeleteUntracked403JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitDeleteUntracked404JSONResponse WebGitError
 
 func (response GitDeleteUntracked404JSONResponse) VisitGitDeleteUntrackedResponse(w http.ResponseWriter) error {
@@ -23863,20 +23229,6 @@ func (response GitDiscard400JSONResponse) VisitGitDiscardResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitDiscard403JSONResponse WebGitError
-
-func (response GitDiscard403JSONResponse) VisitGitDiscardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24002,20 +23354,6 @@ func (response GitDraftCommit400JSONResponse) VisitGitDraftCommitResponse(w http
 	return err
 }
 
-type GitDraftCommit403JSONResponse WebGitError
-
-func (response GitDraftCommit403JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitDraftCommit404JSONResponse WebGitError
 
 func (response GitDraftCommit404JSONResponse) VisitGitDraftCommitResponse(w http.ResponseWriter) error {
@@ -24133,20 +23471,6 @@ func (response GitDraftReview400JSONResponse) VisitGitDraftReviewResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitDraftReview403JSONResponse WebGitError
-
-func (response GitDraftReview403JSONResponse) VisitGitDraftReviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24272,20 +23596,6 @@ func (response GitFetch400JSONResponse) VisitGitFetchResponse(w http.ResponseWri
 	return err
 }
 
-type GitFetch403JSONResponse WebGitError
-
-func (response GitFetch403JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitFetch404JSONResponse WebGitError
 
 func (response GitFetch404JSONResponse) VisitGitFetchResponse(w http.ResponseWriter) error {
@@ -24403,20 +23713,6 @@ func (response GitPull400JSONResponse) VisitGitPullResponse(w http.ResponseWrite
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitPull403JSONResponse WebGitError
-
-func (response GitPull403JSONResponse) VisitGitPullResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24542,20 +23838,6 @@ func (response GitPush400JSONResponse) VisitGitPushResponse(w http.ResponseWrite
 	return err
 }
 
-type GitPush403JSONResponse WebGitError
-
-func (response GitPush403JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitPush404JSONResponse WebGitError
 
 func (response GitPush404JSONResponse) VisitGitPushResponse(w http.ResponseWriter) error {
@@ -24673,20 +23955,6 @@ func (response GitReviewStatus400JSONResponse) VisitGitReviewStatusResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitReviewStatus403JSONResponse WebGitError
-
-func (response GitReviewStatus403JSONResponse) VisitGitReviewStatusResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24812,20 +24080,6 @@ func (response GitCreateReview400JSONResponse) VisitGitCreateReviewResponse(w ht
 	return err
 }
 
-type GitCreateReview403JSONResponse WebGitError
-
-func (response GitCreateReview403JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitCreateReview404JSONResponse WebGitError
 
 func (response GitCreateReview404JSONResponse) VisitGitCreateReviewResponse(w http.ResponseWriter) error {
@@ -24947,20 +24201,6 @@ func (response GitStage400JSONResponse) VisitGitStageResponse(w http.ResponseWri
 	return err
 }
 
-type GitStage403JSONResponse WebGitError
-
-func (response GitStage403JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GitStage404JSONResponse WebGitError
 
 func (response GitStage404JSONResponse) VisitGitStageResponse(w http.ResponseWriter) error {
@@ -25078,20 +24318,6 @@ func (response GitUnstage400JSONResponse) VisitGitUnstageResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GitUnstage403JSONResponse WebGitError
-
-func (response GitUnstage403JSONResponse) VisitGitUnstageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -25277,20 +24503,6 @@ func (response GetMentions200JSONResponse) VisitGetMentionsResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMentions403JSONResponse WebReviewError
-
-func (response GetMentions403JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -26561,20 +25773,6 @@ func (response ListWebTerminals400JSONResponse) VisitListWebTerminalsResponse(w 
 	return err
 }
 
-type ListWebTerminals403JSONResponse WebTerminalError
-
-func (response ListWebTerminals403JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListWebTerminals404JSONResponse WebTerminalError
 
 func (response ListWebTerminals404JSONResponse) VisitListWebTerminalsResponse(w http.ResponseWriter) error {
@@ -26664,20 +25862,6 @@ func (response CreateWebTerminal400JSONResponse) VisitCreateWebTerminalResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateWebTerminal403JSONResponse WebTerminalError
-
-func (response CreateWebTerminal403JSONResponse) VisitCreateWebTerminalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -9,15 +9,12 @@ import (
 	"io"
 	"io/fs"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/gitops"
-	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
-	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	gituc "github.com/n-r-w/subfleet/internal/usecase/gitops"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
@@ -25,7 +22,6 @@ import (
 
 // Service operates on a checkout authorized by the calling use case.
 type Service struct {
-	files     *hostfile.Service
 	worktrees *gitworktree.Service
 }
 
@@ -36,29 +32,27 @@ var (
 	_ webfile.FileBlameReader = (*Service)(nil)
 )
 
-// New builds the Git adapter with the host file policy and shared worktree operations.
-func New(files *hostfile.Service, worktrees *gitworktree.Service) *Service {
+// New builds the Git adapter with shared worktree operations.
+func New(worktrees *gitworktree.Service) *Service {
 	return &Service{
-		files:     files,
 		worktrees: worktrees,
 	}
 }
 
 // Git command options and output limits used by checkout operations.
 const (
-	gitBinary      = "git"
-	endOptions     = "--"
-	zero           = "-z"
-	heads          = "refs/heads/"
-	head           = "HEAD"
-	noRenames      = "--no-renames"
-	noExternal     = "--no-ext-diff"
-	noTextconv     = "--no-textconv"
-	maxOutput      = 8 << 20
-	readTimeout    = 5 * time.Second
-	writeTimeout   = 30 * time.Second
-	pipeDrain      = 250 * time.Millisecond
-	literalExclude = ":(exclude,literal)"
+	gitBinary    = "git"
+	endOptions   = "--"
+	zero         = "-z"
+	heads        = "refs/heads/"
+	head         = "HEAD"
+	noRenames    = "--no-renames"
+	noExternal   = "--no-ext-diff"
+	noTextconv   = "--no-textconv"
+	maxOutput    = 8 << 20
+	readTimeout  = 5 * time.Second
+	writeTimeout = 30 * time.Second
+	pipeDrain    = 250 * time.Millisecond
 )
 
 // commandMode controls index locks and how Git interprets path arguments.
@@ -176,13 +170,10 @@ func validPath(path string) bool {
 	return true
 }
 
-// pathError checks a Git path against the same lexical policy used for local checkout diffs.
-func (s *Service) pathError(root, path string) error {
+// pathError checks a Git path for checkout-relative addressing.
+func pathError(path string) error {
 	if !validPath(path) {
 		return fmt.Errorf("%w: %q", gitops.ErrInvalidPath, path)
-	}
-	if s.files.IsDenied(filepath.Join(root, path)) {
-		return fmt.Errorf("%w: %q", review.ErrProtected, path)
 	}
 	return nil
 }
@@ -193,12 +184,12 @@ func selected(path string, paths []string, all bool) bool {
 }
 
 // validateSelection checks each explicit selector before resolving its contents.
-func (s *Service) validateSelection(root string, paths []string, all bool) error {
+func validateSelection(paths []string, all bool) error {
 	if !all && len(paths) == 0 {
 		return gitops.ErrInvalidPath
 	}
 	for _, path := range paths {
-		if err := s.pathError(root, path); err != nil {
+		if err := pathError(path); err != nil {
 			return err
 		}
 	}

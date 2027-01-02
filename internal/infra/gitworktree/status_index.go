@@ -24,7 +24,7 @@ const (
 )
 
 // inspectStatusIndex validates tracked paths before status and detects edits Git's index flags can hide.
-func (s *Service) inspectStatusIndex(ctx context.Context, root string) (map[string]struct{}, error) {
+func inspectStatusIndex(ctx context.Context, root string) (map[string]struct{}, error) {
 	out, err := gitAt(ctx, localTimeout, root, listFiles, zeroTerminated, indexFlags, indexStage, endOptions)
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func (s *Service) inspectStatusIndex(ctx context.Context, root string) (map[stri
 			continue
 		}
 		meta, path, ok := strings.Cut(record, "\t")
-		if !ok || s.statusPathDenied(root, path) {
+		if !ok || invalidStatusPath(path) {
 			return nil, workspace.ErrWorktreeStatusRestricted
 		}
 		fields := strings.Fields(meta)
@@ -49,7 +49,7 @@ func (s *Service) inspectStatusIndex(ctx context.Context, root string) (map[stri
 		if !skip && !unicode.IsLower(flag) {
 			continue
 		}
-		changed, compareErr := s.hiddenTrackedChange(ctx, root, path, fields[1], fields[2])
+		changed, compareErr := hiddenTrackedChange(ctx, root, path, fields[1], fields[2])
 		if errors.Is(compareErr, fs.ErrNotExist) {
 			if skip {
 				missingSkipped = append(missingSkipped, path)
@@ -68,7 +68,7 @@ func (s *Service) inspectStatusIndex(ctx context.Context, root string) (map[stri
 }
 
 // hiddenTrackedChange compares the live file to the index using Git's checkout filters for ordinary files.
-func (s *Service) hiddenTrackedChange(
+func hiddenTrackedChange(
 	ctx context.Context, root, path, mode, indexedOID string,
 ) (bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -79,12 +79,12 @@ func (s *Service) hiddenTrackedChange(
 	if err != nil {
 		return false, err
 	}
-	// Never read through an intermediate link or a newly denied physical path.
+	// Never read through an intermediate link.
 	parent, err := filepath.EvalSymlinks(filepath.Dir(full))
 	if err != nil {
 		return false, err
 	}
-	if parent != filepath.Dir(full) || s.files.IsDenied(filepath.Join(parent, filepath.Base(full))) {
+	if parent != filepath.Dir(full) {
 		return false, workspace.ErrWorktreeStatusRestricted
 	}
 	return compareFlaggedBlob(ctx, root, path, mode, indexedOID, info.Mode())

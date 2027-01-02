@@ -174,12 +174,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/checkouts'))
         return Response.json({ workspaces: joined ? workspaces : workspaces.slice(0, 1) });
       if (url.pathname.endsWith('/changes') && revoked)
-        return Response.json({ code: 'protected', error: 'Checkout unavailable' }, { status: 403 });
+        return Response.json(
+          { code: 'missing_directory', error: 'Directory not found' },
+          { status: 422 },
+        );
       if (url.pathname.endsWith('/changes'))
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
             ? { root, branch, files }
-            : { root: '/main', branch: 'trunk', restricted: true, files: [] },
+            : { root: '/main', branch: 'trunk', files: [] },
         );
       if (url.pathname.endsWith('/diff')) {
         expect(url.searchParams.get('root')).toBe(root);
@@ -206,8 +209,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse('/tasks/orch-alpha');
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     // Assert the initial checkout metadata and diff state.
-    expect(await screen.findByText(/restricted/i)).toBeVisible();
-    expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
+    expect(await screen.findByText(/no local changes/i)).toBeVisible();
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' })).getByText('/main'),
     ).toBeVisible();
@@ -286,7 +288,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     revoked = true;
     fireEvent.click(binaryDiff.getByLabelText('Refresh diff'));
     await waitFor(() => expect(binaryDiff.queryByText('Preview unavailable: binary')).toBeNull());
-    expect(within(inspector).getByRole('alert')).toHaveTextContent('Checkout unavailable');
+    expect(within(inspector).getByRole('alert')).toHaveTextContent('Directory not found');
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
     expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
@@ -428,7 +430,6 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           branch: 'main',
 
           unborn: false,
-          restricted: false,
           files: [{ path: 'changed.md', preview: 'text', index: {}, worktree: { status: 'M' } }],
         });
       if (url.pathname.endsWith('/outcomes'))

@@ -25,6 +25,7 @@ export const previews = {
   oversized: 'Too large',
   conflict: 'Conflict',
   submodule: 'Submodule',
+  directory: 'Directory',
   inaccessible: 'Cannot read',
 };
 
@@ -81,7 +82,6 @@ const unavailableMessages = new Map([
   ['missing_directory', 'Directory not found'],
   ['unknown_directory', 'Unknown directory'],
   ['not_repository', 'Not a Git repository'],
-  ['protected', 'Checkout unavailable'],
   ['stale', 'Checkout changed. Refresh changes.'],
 ]);
 /** Other review failures can also appear in the diff viewer. */

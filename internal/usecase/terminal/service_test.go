@@ -774,15 +774,15 @@ func TestLiveProjectTerminalScope(t *testing.T) {
 	}
 	dirs.EXPECT().
 		ResolveProjectCheckoutDirectory(gomock.Any(), "p", target.WorktreeID, target.WorktreePath).
-		Return("", workspace.ErrWorkingDirectoryProtected).
+		Return("", workspace.ErrStaleCheckout).
 		Times(2)
 	// Act on the same path for discovery and launch.
 	list, listErr := svc.ListTerminals(t.Context(), target)
 	_, createErr := svc.CreateTerminal(t.Context(), defaultTerminalRequest(target))
 	// Assert neither operation falls back to main.
-	require.ErrorIs(t, listErr, workspace.ErrWorkingDirectoryProtected)
+	require.ErrorIs(t, listErr, workspace.ErrStaleCheckout)
 	require.Empty(t, list.Sessions)
-	require.ErrorIs(t, createErr, workspace.ErrWorkingDirectoryProtected)
+	require.ErrorIs(t, createErr, workspace.ErrStaleCheckout)
 }
 
 // TestLiveTerminalScope refuses stale listings and rechecks the bound directory before launch.

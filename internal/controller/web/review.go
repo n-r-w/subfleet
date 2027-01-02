@@ -41,8 +41,6 @@ func (s *Service) GetMentions(
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetMentions404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetMentions403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetMentions409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
@@ -72,8 +70,6 @@ func (s *Service) GetTaskCheckouts(
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetTaskCheckouts404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetTaskCheckouts403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetTaskCheckouts409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
@@ -116,8 +112,6 @@ func taskChangesFailure(v Changes, err error) webapi.GetChangesResponseObject {
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetChanges404JSONResponse(detail)
-	case http.StatusForbidden:
-		return webapi.GetChanges403JSONResponse(detail)
 	case http.StatusConflict:
 		return webapi.GetChanges409JSONResponse(detail)
 	case http.StatusUnprocessableEntity:
@@ -178,7 +172,6 @@ func mapChanges(v Changes) webapi.WebChanges {
 		Root:            v.Root,
 		Branch:          v.Branch.ToPointer(),
 		Unborn:          v.Unborn,
-		Restricted:      v.Restricted,
 		Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
 		InitialGitError: v.InitialGitError.ToPointer(),
 		ProjectKey:      v.ProjectKey.ToPointer(),
@@ -221,8 +214,6 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetDiff404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetDiff403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetDiff409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
@@ -320,8 +311,6 @@ func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
 	case errors.Is(err, review.ErrUnknownSession), errors.Is(err, ErrUnknownSession):
 		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
-	case errors.Is(err, review.ErrProtected):
-		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden
 	case errors.Is(err, review.ErrStale), errors.Is(err, workspace.ErrStaleCheckout):
 		return webapi.WebReviewErrorCodeStale, http.StatusConflict
 	case errors.Is(err, review.ErrUnknownDirectory), errors.Is(err, workspace.ErrNoWorkingDirectory):

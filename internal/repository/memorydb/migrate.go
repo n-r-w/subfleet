@@ -32,8 +32,11 @@ func migrate(ctx context.Context, writer *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("read derived index schema version: %w", err)
 	}
-	if current > target {
-		return fmt.Errorf("unsupported derived index schema version %d (this binary supports %d)", current, target)
+	// Only fresh files and versions covered by the compatible migration chain can be opened.
+	baseline := provider.ListSources()[0].Version
+	if current != 0 && (current < baseline || current > target) {
+		return fmt.Errorf("unsupported derived index schema version %d (supported %d–%d); rebuild the memory index",
+			current, baseline, target)
 	}
 	if _, err = provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply derived index schema migrations: %w", err)

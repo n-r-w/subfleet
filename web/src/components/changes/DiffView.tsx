@@ -84,6 +84,7 @@ import {
 } from '../ui/ViewHeader';
 import {
   diffFiles,
+  directoryPreview,
   formatRefLabel,
   knownDeletedPaths,
   matchesPath,
@@ -209,7 +210,7 @@ function accessLost(error: unknown) {
 function isSaveAccessLoss(error: unknown): error is ApiError {
   if (!(error instanceof ApiError)) return false;
   if (error instanceof WebFileApiError) {
-    if (error.code === 'protected_path' || error.code === 'grant_invalid') return true;
+    if (error.code === 'grant_invalid') return true;
     if (error.code === 'permission_denied' || error.code === 'file_not_found') return false;
   }
   return [403, 404, 422].includes(error.status);
@@ -451,8 +452,7 @@ function SelectedDiff({
   const directLoss =
     saveLostError ||
     (accessLost(checkoutError) && checkoutError) ||
-    (accessLost(patch.error) && patch.error) ||
-    (confirmed && data.restricted && !present ? Error(unavailable) : undefined);
+    (accessLost(patch.error) && patch.error);
   const needsBindingCheck =
     !!(patch.data ?? retained) && !directLoss && (bindingMismatch || isStale(patch.error));
   const checking = binding === 'checking' || (needsBindingCheck && !binding);
@@ -471,24 +471,10 @@ function SelectedDiff({
     setBinding('checking');
     // One recheck per ambiguous incident; a repeated stale response must not loop.
     void refetch().then((result) => {
-      const valid =
-        result.isSuccess &&
-        !result.isPlaceholderData &&
-        result.data.root === root &&
-        (!result.data.restricted || listedFiles(result.data).some(selectedFile));
+      const valid = result.isSuccess && !result.isPlaceholderData && result.data.root === root;
       setBinding(valid ? 'valid' : 'lost');
     });
-  }, [
-    visible,
-    exposed,
-    binding,
-    needsBindingCheck,
-    refetch,
-    root,
-    listedFiles,
-    selectedFile,
-    checkout.isFetching,
-  ]);
+  }, [visible, exposed, binding, needsBindingCheck, refetch, root, checkout.isFetching]);
 
   useEffect(() => {
     if (patch.isSuccess && generation === dataUpdatedAt && !checking && binding === 'valid')
@@ -732,10 +718,7 @@ function SelectedDiff({
         );
         return;
       }
-      if (
-        checkoutResult.data.root !== root ||
-        (checkoutResult.data.restricted && !listedFiles(checkoutResult.data).some(selectedFile))
-      ) {
+      if (checkoutResult.data.root !== root) {
         setReloadError(undefined);
         setBinding('lost');
         return;
@@ -884,15 +867,19 @@ function SelectedDiff({
     result?.file.worktree.status === '?' &&
     !result.file.index.status &&
     !data?.files.some((entry) => entry.path === path);
-  const editorPath = live && !deleted ? reference?.absPath : undefined;
-  const showTarget = onShowInFiles
-    ? reference && !absentUntracked
-      ? projectFileTarget({ absPath: reference.absPath, baseDir, deleted })
-      : {
-          disabledReason: showInFilesLabels.unavailable,
-          shortReason: showInFilesLabels.unavailableShort,
-        }
-    : undefined;
+  const directory =
+    data?.files.some((entry) => entry.path === path && entry.preview === directoryPreview) ||
+    result?.file.preview === directoryPreview;
+  const editorPath = live && !deleted && !directory ? reference?.absPath : undefined;
+  const showTarget =
+    onShowInFiles && !directory
+      ? reference && !absentUntracked
+        ? projectFileTarget({ absPath: reference.absPath, baseDir, deleted })
+        : {
+            disabledReason: showInFilesLabels.unavailable,
+            shortReason: showInFilesLabels.unavailableShort,
+          }
+      : undefined;
 
   const focus = useRef<HTMLElement>(null);
   const closeOverflow = useRef<(() => void) | null>(null);
@@ -1347,7 +1334,7 @@ function SelectedDiff({
         lifecycle={changesToggle || undefined}
         heading={
           <>
-            <FileTypeIcon kind="file" name={filename} size={16} />
+            <FileTypeIcon kind={directory ? 'dir' : 'file'} name={filename} size={16} />
             <FilePathTitle
               path={path}
               absPath={reference?.absPath}

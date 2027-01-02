@@ -28,7 +28,7 @@ func (s *Browser) WriteProjectFile(
 	if !validProjectPath(relPath) {
 		return webfile.WriteOutcome{}, webfile.ErrInvalidPath
 	}
-	dir, err := s.openProject(root)
+	dir, err := openProject(root)
 	if err != nil {
 		return webfile.WriteOutcome{}, projectFileError(err)
 	}
@@ -72,8 +72,6 @@ func (s *Browser) WriteProjectFile(
 func projectFileError(err error) error {
 	var kind error
 	switch {
-	case errors.Is(err, filebrowser.ErrProtected), errors.Is(err, webfile.ErrDenied):
-		kind = webfile.ErrDenied
 	case errors.Is(err, filebrowser.ErrInvalidPath), errors.Is(err, webfile.ErrInvalidPath):
 		kind = webfile.ErrInvalidPath
 	case errors.Is(err, filebrowser.ErrNotRegular),

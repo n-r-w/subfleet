@@ -442,6 +442,7 @@ func (e WebBranchOccupancyKind) Valid() bool {
 const (
 	WebChangePreviewBinary       WebChangePreview = "binary"
 	WebChangePreviewConflict     WebChangePreview = "conflict"
+	WebChangePreviewDirectory    WebChangePreview = "directory"
 	WebChangePreviewInaccessible WebChangePreview = "inaccessible"
 	WebChangePreviewOversized    WebChangePreview = "oversized"
 	WebChangePreviewSubmodule    WebChangePreview = "submodule"
@@ -454,6 +455,8 @@ func (e WebChangePreview) Valid() bool {
 	case WebChangePreviewBinary:
 		return true
 	case WebChangePreviewConflict:
+		return true
+	case WebChangePreviewDirectory:
 		return true
 	case WebChangePreviewInaccessible:
 		return true
@@ -490,6 +493,7 @@ func (e WebCodeNavigationResponseStatus) Valid() bool {
 const (
 	WebCommittedFilePreviewBinary       WebCommittedFilePreview = "binary"
 	WebCommittedFilePreviewConflict     WebCommittedFilePreview = "conflict"
+	WebCommittedFilePreviewDirectory    WebCommittedFilePreview = "directory"
 	WebCommittedFilePreviewInaccessible WebCommittedFilePreview = "inaccessible"
 	WebCommittedFilePreviewOversized    WebCommittedFilePreview = "oversized"
 	WebCommittedFilePreviewSubmodule    WebCommittedFilePreview = "submodule"
@@ -502,6 +506,8 @@ func (e WebCommittedFilePreview) Valid() bool {
 	case WebCommittedFilePreviewBinary:
 		return true
 	case WebCommittedFilePreviewConflict:
+		return true
+	case WebCommittedFilePreviewDirectory:
 		return true
 	case WebCommittedFilePreviewInaccessible:
 		return true
@@ -647,7 +653,6 @@ const (
 	WebFileBrowserErrorNotDirectory       WebFileBrowserErrorCode = "not_directory"
 	WebFileBrowserErrorNotFound           WebFileBrowserErrorCode = "not_found"
 	WebFileBrowserErrorPermissionDenied   WebFileBrowserErrorCode = "permission_denied"
-	WebFileBrowserErrorProtectedPath      WebFileBrowserErrorCode = "protected_path"
 	WebFileBrowserErrorStaleCheckout      WebFileBrowserErrorCode = "stale_checkout"
 	WebFileBrowserErrorUnknownProject     WebFileBrowserErrorCode = "unknown_project"
 	WebFileBrowserErrorUnknownSession     WebFileBrowserErrorCode = "unknown_session"
@@ -669,8 +674,6 @@ func (e WebFileBrowserErrorCode) Valid() bool {
 	case WebFileBrowserErrorNotFound:
 		return true
 	case WebFileBrowserErrorPermissionDenied:
-		return true
-	case WebFileBrowserErrorProtectedPath:
 		return true
 	case WebFileBrowserErrorStaleCheckout:
 		return true
@@ -757,7 +760,6 @@ const (
 	WebFileErrorNonRegularFile     WebFileErrorCode = "non_regular_file"
 	WebFileErrorPayloadTooLarge    WebFileErrorCode = "payload_too_large"
 	WebFileErrorPermissionDenied   WebFileErrorCode = "permission_denied"
-	WebFileErrorProtectedPath      WebFileErrorCode = "protected_path"
 	WebFileErrorStaleCheckout      WebFileErrorCode = "stale_checkout"
 	WebFileErrorUnknownProject     WebFileErrorCode = "unknown_project"
 	WebFileErrorUnknownSession     WebFileErrorCode = "unknown_session"
@@ -783,8 +785,6 @@ func (e WebFileErrorCode) Valid() bool {
 	case WebFileErrorPayloadTooLarge:
 		return true
 	case WebFileErrorPermissionDenied:
-		return true
-	case WebFileErrorProtectedPath:
 		return true
 	case WebFileErrorStaleCheckout:
 		return true
@@ -922,7 +922,6 @@ const (
 	WebGitErrorCodeNotUntracked        WebGitErrorCode = "not_untracked"
 	WebGitErrorCodeNothingStaged       WebGitErrorCode = "nothing_staged"
 	WebGitErrorCodeNothingToDiscard    WebGitErrorCode = "nothing_to_discard"
-	WebGitErrorCodeProtected           WebGitErrorCode = "protected"
 	WebGitErrorCodeReviewNotReady      WebGitErrorCode = "review_not_ready"
 	WebGitErrorCodeSameBranch          WebGitErrorCode = "same_branch"
 	WebGitErrorCodeStale               WebGitErrorCode = "stale"
@@ -972,8 +971,6 @@ func (e WebGitErrorCode) Valid() bool {
 	case WebGitErrorCodeNothingStaged:
 		return true
 	case WebGitErrorCodeNothingToDiscard:
-		return true
-	case WebGitErrorCodeProtected:
 		return true
 	case WebGitErrorCodeReviewNotReady:
 		return true
@@ -1556,7 +1553,6 @@ const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
 	WebReviewErrorCodeMissingDirectory WebReviewErrorCode = "missing_directory"
 	WebReviewErrorCodeNotRepository    WebReviewErrorCode = "not_repository"
-	WebReviewErrorCodeProtected        WebReviewErrorCode = "protected"
 	WebReviewErrorCodeReadError        WebReviewErrorCode = "read_error"
 	WebReviewErrorCodeStale            WebReviewErrorCode = "stale"
 	WebReviewErrorCodeUnknownDirectory WebReviewErrorCode = "unknown_directory"
@@ -1574,8 +1570,6 @@ func (e WebReviewErrorCode) Valid() bool {
 	case WebReviewErrorCodeMissingDirectory:
 		return true
 	case WebReviewErrorCodeNotRepository:
-		return true
-	case WebReviewErrorCodeProtected:
 		return true
 	case WebReviewErrorCodeReadError:
 		return true
@@ -1601,7 +1595,6 @@ const (
 	WebReviewProblemCodeGitUnavailable   WebReviewProblemCode = "git_unavailable"
 	WebReviewProblemCodeMissingDirectory WebReviewProblemCode = "missing_directory"
 	WebReviewProblemCodeNotRepository    WebReviewProblemCode = "not_repository"
-	WebReviewProblemCodeProtected        WebReviewProblemCode = "protected"
 	WebReviewProblemCodeReadError        WebReviewProblemCode = "read_error"
 	WebReviewProblemCodeStale            WebReviewProblemCode = "stale"
 	WebReviewProblemCodeUnknownDirectory WebReviewProblemCode = "unknown_directory"
@@ -1619,8 +1612,6 @@ func (e WebReviewProblemCode) Valid() bool {
 	case WebReviewProblemCodeMissingDirectory:
 		return true
 	case WebReviewProblemCodeNotRepository:
-		return true
-	case WebReviewProblemCodeProtected:
 		return true
 	case WebReviewProblemCodeReadError:
 		return true
@@ -1903,7 +1894,6 @@ const (
 	WebTerminalErrorCodeLimitReached       WebTerminalErrorCode = "limit_reached"
 	WebTerminalErrorCodeMissingDirectory   WebTerminalErrorCode = "missing_directory"
 	WebTerminalErrorCodeNoWorkingDirectory WebTerminalErrorCode = "no_working_directory"
-	WebTerminalErrorCodeProtectedPath      WebTerminalErrorCode = "protected_path"
 	WebTerminalErrorCodeStaleCheckout      WebTerminalErrorCode = "stale_checkout"
 	WebTerminalErrorCodeUnknownProject     WebTerminalErrorCode = "unknown_project"
 	WebTerminalErrorCodeUnknownSession     WebTerminalErrorCode = "unknown_session"
@@ -1924,8 +1914,6 @@ func (e WebTerminalErrorCode) Valid() bool {
 	case WebTerminalErrorCodeMissingDirectory:
 		return true
 	case WebTerminalErrorCodeNoWorkingDirectory:
-		return true
-	case WebTerminalErrorCodeProtectedPath:
 		return true
 	case WebTerminalErrorCodeStaleCheckout:
 		return true
@@ -2934,12 +2922,9 @@ type WebChanges struct {
 	InitialGitError *string                `json:"initial_git_error,omitempty"`
 	ProjectKey      *string                `json:"project_key,omitempty"`
 	RecentCommits   *[]WebGitCommitSummary `json:"recent_commits,omitempty"`
-
-	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
-	Restricted     bool                `json:"restricted"`
-	Root           string              `json:"root"`
-	SelectedCommit *WebGitCommitDetail `json:"selected_commit,omitempty"`
-	Unborn         bool                `json:"unborn"`
+	Root            string                 `json:"root"`
+	SelectedCommit  *WebGitCommitDetail    `json:"selected_commit,omitempty"`
+	Unborn          bool                   `json:"unborn"`
 }
 
 // WebChat defines model for WebChat.
@@ -3495,9 +3480,8 @@ type WebFileDecorationStatus string
 
 // WebFileDecorations Decorations keyed by admitted input path; no entries for a non-Git folder.
 type WebFileDecorations struct {
-	Entries    map[string]WebFileDecoration `json:"entries"`
-	Error      *string                      `json:"error,omitempty"`
-	Restricted *bool                        `json:"restricted,omitempty"`
+	Entries map[string]WebFileDecoration `json:"entries"`
+	Error   *string                      `json:"error,omitempty"`
 }
 
 // WebFileEntryKind Kind of file browser or composer entry.
@@ -5976,11 +5960,6 @@ type GetBoardParams struct {
 	LaneOffset *int `form:"lane_offset,omitempty" json:"lane_offset,omitempty"`
 }
 
-// FindWebCodeDefinition403JSONResponseBody defines the 403 response body for FindWebCodeDefinition for application/json ContentType.
-type FindWebCodeDefinition403JSONResponseBody struct {
-	union json.RawMessage
-}
-
 // FindWebCodeDefinition404JSONResponseBody defines the 404 response body for FindWebCodeDefinition for application/json ContentType.
 type FindWebCodeDefinition404JSONResponseBody struct {
 	union json.RawMessage
@@ -5993,11 +5972,6 @@ type FindWebCodeDefinition409JSONResponseBody struct {
 
 // FindWebCodeDefinition422JSONResponseBody defines the 422 response body for FindWebCodeDefinition for application/json ContentType.
 type FindWebCodeDefinition422JSONResponseBody struct {
-	union json.RawMessage
-}
-
-// FindWebCodeReferences403JSONResponseBody defines the 403 response body for FindWebCodeReferences for application/json ContentType.
-type FindWebCodeReferences403JSONResponseBody struct {
 	union json.RawMessage
 }
 
@@ -6143,11 +6117,6 @@ type GetProjectDiffParams struct {
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
-}
-
-// SaveProjectDiffFile403JSONResponseBody defines the 403 response body for SaveProjectDiffFile for application/json ContentType.
-type SaveProjectDiffFile403JSONResponseBody struct {
-	union json.RawMessage
 }
 
 // SaveProjectDiffFile404JSONResponseBody defines the 404 response body for SaveProjectDiffFile for application/json ContentType.
@@ -6359,11 +6328,6 @@ type GetDiffParams struct {
 
 	// Automatic Apply the background Git read budget.
 	Automatic *bool `form:"automatic,omitempty" json:"automatic,omitempty"`
-}
-
-// SaveTaskDiffFile403JSONResponseBody defines the 403 response body for SaveTaskDiffFile for application/json ContentType.
-type SaveTaskDiffFile403JSONResponseBody struct {
-	union json.RawMessage
 }
 
 // SaveTaskDiffFile404JSONResponseBody defines the 404 response body for SaveTaskDiffFile for application/json ContentType.
@@ -6766,68 +6730,6 @@ type ResolveWorkspaceJSONRequestBody = WebWorkspace
 // CreateWorktreeJSONRequestBody defines body for CreateWorktree for application/json ContentType.
 type CreateWorktreeJSONRequestBody = WebCreateWorktree
 
-// AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebFileErrorDetail
-func (t FindWebCodeDefinition403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebFileErrorDetail
-func (t *FindWebCodeDefinition403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebReviewError returns the union data inside the FindWebCodeDefinition403JSONResponseBody as a WebReviewError
-func (t FindWebCodeDefinition403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the FindWebCodeDefinition403JSONResponseBody as the provided WebReviewError
-func (t *FindWebCodeDefinition403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the FindWebCodeDefinition403JSONResponseBody, using the provided WebReviewError
-func (t *FindWebCodeDefinition403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t FindWebCodeDefinition403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *FindWebCodeDefinition403JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsWebFileErrorDetail returns the union data inside the FindWebCodeDefinition404JSONResponseBody as a WebFileErrorDetail
 func (t FindWebCodeDefinition404JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
 	var body WebFileErrorDetail
@@ -7036,68 +6938,6 @@ func (t FindWebCodeDefinition422JSONResponseBody) MarshalJSON() ([]byte, error) 
 }
 
 func (t *FindWebCodeDefinition422JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebFileErrorDetail
-func (t FindWebCodeReferences403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebFileErrorDetail
-func (t *FindWebCodeReferences403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *FindWebCodeReferences403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebReviewError returns the union data inside the FindWebCodeReferences403JSONResponseBody as a WebReviewError
-func (t FindWebCodeReferences403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the FindWebCodeReferences403JSONResponseBody as the provided WebReviewError
-func (t *FindWebCodeReferences403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the FindWebCodeReferences403JSONResponseBody, using the provided WebReviewError
-func (t *FindWebCodeReferences403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t FindWebCodeReferences403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *FindWebCodeReferences403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -7434,68 +7274,6 @@ func (t DeleteProject409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *DeleteProject409JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebReviewError returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebReviewError
-func (t SaveProjectDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebReviewError
-func (t *SaveProjectDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebReviewError
-func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the SaveProjectDiffFile403JSONResponseBody as a WebFileErrorDetail
-func (t SaveProjectDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the SaveProjectDiffFile403JSONResponseBody as the provided WebFileErrorDetail
-func (t *SaveProjectDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the SaveProjectDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *SaveProjectDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t SaveProjectDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *SaveProjectDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -7868,68 +7646,6 @@ func (t CompactTask409JSONResponseBody) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CompactTask409JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsWebReviewError returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebReviewError
-func (t SaveTaskDiffFile403JSONResponseBody) AsWebReviewError() (WebReviewError, error) {
-	var body WebReviewError
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebReviewError overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebReviewError
-func (t *SaveTaskDiffFile403JSONResponseBody) FromWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebReviewError performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebReviewError
-func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebReviewError(v WebReviewError) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWebFileErrorDetail returns the union data inside the SaveTaskDiffFile403JSONResponseBody as a WebFileErrorDetail
-func (t SaveTaskDiffFile403JSONResponseBody) AsWebFileErrorDetail() (WebFileErrorDetail, error) {
-	var body WebFileErrorDetail
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWebFileErrorDetail overwrites any union data inside the SaveTaskDiffFile403JSONResponseBody as the provided WebFileErrorDetail
-func (t *SaveTaskDiffFile403JSONResponseBody) FromWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWebFileErrorDetail performs a merge with any union data inside the SaveTaskDiffFile403JSONResponseBody, using the provided WebFileErrorDetail
-func (t *SaveTaskDiffFile403JSONResponseBody) MergeWebFileErrorDetail(v WebFileErrorDetail) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t SaveTaskDiffFile403JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *SaveTaskDiffFile403JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

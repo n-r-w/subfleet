@@ -263,10 +263,10 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.NotNil(t, projectTerminals.Post)
 	require.ElementsMatch(
 		t,
-		[]string{"200", "400", "403", "404", "409", "422", "500"},
+		[]string{"200", "400", "404", "409", "422", "500"},
 		slices.Collect(maps.Keys(projectTerminals.Get.Responses)),
 	)
-	require.ElementsMatch(t, []string{"201", "400", "403", "404", "409", "422", "500"},
+	require.ElementsMatch(t, []string{"201", "400", "404", "409", "422", "500"},
 		slices.Collect(maps.Keys(projectTerminals.Post.Responses)))
 	require.Equal(t, "#/components/schemas/WebProjectTerminalCreateRequest",
 		projectTerminals.Post.RequestBody.Content[terminalSocketJSON].Schema.Ref)
@@ -631,7 +631,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 				require.Contains(t, selectors, "session_id", op.OperationID)
 			}
 		}
-		for _, code := range []string{"403", "409", "422"} {
+		for _, code := range []string{"409", "422"} {
 			require.Contains(t, contract.Paths[base+"/terminals"].Get.Responses, code)
 		}
 	}
@@ -822,7 +822,6 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			"WebFileErrorGrantInvalid",
 			"WebFileErrorFileNotFound",
 			"WebFileErrorPermissionDenied",
-			"WebFileErrorProtectedPath",
 			"WebFileErrorNonRegularFile",
 			"WebFileErrorPayloadTooLarge",
 			"WebFileErrorInternalError",
@@ -944,7 +943,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"WebDiffSectionLayer": {"staged", "unstaged", "committed", "commit"},
 		"WebDiffSectionKind":  {"text", "metadata", "unavailable"},
 		"WebFileErrorCode": {
-			"grant_invalid", "file_not_found", "permission_denied", "protected_path", "non_regular_file",
+			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file",
 			"payload_too_large", "internal_error", "unknown_task", "unknown_project", "unknown_worktree",
 			"no_working_directory", "missing_directory", "stale_checkout", "unknown_session",
 		},
@@ -1170,13 +1169,13 @@ func assertFileBrowserContract(t *testing.T, ops map[string]*webOperation, schem
 			"WebFileBrowserErrorCode",
 			[]string{
 				"unknown_task", "unknown_project", "unknown_worktree", "not_found", "no_working_directory",
-				"missing_directory", "stale_checkout", "protected_path", "permission_denied", "not_directory", "internal_error",
+				"missing_directory", "stale_checkout", "permission_denied", "not_directory", "internal_error",
 				"unknown_session",
 			},
 			[]string{
 				"WebFileBrowserErrorUnknownTask", "WebFileBrowserErrorUnknownProject", "WebFileBrowserErrorUnknownWorktree",
 				"WebFileBrowserErrorNotFound", "WebFileBrowserErrorNoWorkingDirectory",
-				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout", "WebFileBrowserErrorProtectedPath",
+				"WebFileBrowserErrorMissingDirectory", "WebFileBrowserErrorStaleCheckout",
 				"WebFileBrowserErrorPermissionDenied", "WebFileBrowserErrorNotDirectory", "WebFileBrowserErrorInternalError",
 				"WebFileBrowserErrorUnknownSession",
 			},

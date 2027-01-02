@@ -13,7 +13,7 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 - Opening the `Terminal` tab from an active chat or a viewed subagent detail view.
 - Running interactive commands, resizing the right Inspector panel, creating additional terminal tabs, and closing tabs.
 - Switching between chats, subagents, and Inspector tabs or reloading the browser while shell sessions stay alive on the daemon.
-- Handling exited shell processes, unavailable/removed/protected working directories, and chat or daemon shutdown cleanup.
+- Handling exited shell processes, unavailable/removed working directories, and chat or daemon shutdown cleanup.
 
 ## Scope and Non-Scope
 
@@ -44,7 +44,7 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 - [ ] FRQ.07 (Decided under delegated authority): Each live terminal tab streams interactive input and ANSI output over a daemon-managed PTY, resizes the PTY automatically as the right Inspector panel or viewport changes size, supports clickable web links, and adapts its color palette to both dark and light Web Workbench themes.
 - [ ] FRQ.08 (Decided under delegated authority): Re-attaching to an existing session after switching Inspector tabs, switching chats and returning, or reloading the page replays the daemon's recent output ring buffer cleanly without dropping subsequent live output.
 - [ ] FRQ.09 (Decided under delegated authority): When a shell process exits on its own (for example, `exit` or a command crash), the tab remains readable with its exit code and offers `New tab` and `Close` actions; closing a tab terminates its PTY process group on the daemon and removes the session.
-- [ ] FRQ.10 (Decided under delegated authority): If a chat or subagent has no working directory, its worktree was removed, or its directory is protected (including Antigravity authentication paths), new session creation is rejected with the error message shown inline without spawning a shell. Any previously created sessions still alive or retained in that chat's scope remain listable and explicitly closable while new creation is unavailable.
+- [ ] FRQ.10 (Decided under delegated authority): If a chat or subagent has no working directory, its worktree was removed, or its directory is inaccessible, new session creation is rejected with the error message shown inline without spawning a shell. Any previously created sessions still alive or retained in that chat's scope remain listable and explicitly closable while new creation is unavailable.
 - [ ] FRQ.11 (Decided under delegated authority): Permanently deleting a chat (or project) and shutting down the daemon both stop new terminal launches for the affected scope and terminate all associated owned shell process groups cleanly (with best-effort hangup to background jobs).
 
 ### Non-Functional Requirements
@@ -56,7 +56,7 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 ## Justification of Requirements
 - `FRQ.01`–`FRQ.05` directly implement the settled placement, width, invocation, control restraint, and scoping decisions, closing `PRM.01` (`PRB.01`–`PRB.03`) without compressing the chat stream under a tall composer.
 - `FRQ.06`–`FRQ.09` deliver practical day-to-day usability (zero-ceremony first shell, responsive resize, scrollback continuity across reloads, readable exit status).
-- `FRQ.10`–`FRQ.11` and `NRQ.01`–`NRQ.04` enforce Subfleet's directory protection rules, LAN/local WebSocket origin boundary, cold-load bundle budget, and clean process teardown.
+- `FRQ.10`–`FRQ.11` and `NRQ.01`–`NRQ.04` enforce Subfleet's working directory validation, LAN/local WebSocket origin boundary, cold-load bundle budget, and clean process teardown.
 - Omitted from the earlier draft proposal (`proposal.md` prior to revision): bottom-docked panel layout, Top Bar `Terminal` layout toggle button, global hotkey, context-menu launcher, and `Maximize` button, replaced by the cleaner right-Inspector tab model.
 
 ## Critical Scenarios
@@ -65,7 +65,7 @@ Provide fast, low-friction, multi-tab interactive shell sessions inside Web Work
 - SCN.03 (Multi-tab & explicit empty state, verifies `FRQ.05`, `FRQ.06`, `FRQ.09`): Click `+` to open a second shell tab, switch between tabs verifying independent output, close one tab with `×`, then close the last remaining tab and verify the empty state (`New terminal`) appears without auto-respawning.
 - SCN.04 (Chat switching, subagent worktree scoping & replay, verifies `FRQ.03`, `FRQ.04`, `FRQ.08`): Run a command in Chat A's terminal, switch to Chat B (different worktree) and verify Chat B gets its own tabs, return to Chat A (or reload the page) and verify Chat A's running tab and prior output replay cleanly; drill into a subagent with its own linked worktree, click `Terminal`, verify the Subagent Detail view stays open and the terminal starts in the subagent's worktree.
 - SCN.05 (Natural process exit, verifies `FRQ.09`): Type `exit 7` inside a terminal tab, verify the output remains visible, the tab displays an exited state with exit code `7`, and the user can close it or start a new tab.
-- SCN.06 (Protected/removed directory rejection, verifies `FRQ.10`): Open a chat whose worktree was removed on disk or points to a protected path, open the `Terminal` tab, and verify session creation fails with a clear inline error and spawns no process.
+- SCN.06 (Unavailable directory rejection, verifies `FRQ.10`): Open a chat whose worktree was removed on disk, open the `Terminal` tab, and verify session creation fails with a clear inline error and spawns no process.
 - SCN.07 (Cleanup & origin boundary, verifies `FRQ.11`, `NRQ.02`): Permanently delete a chat with a running terminal tab and verify the daemon terminates its PTY process; attempt a WebSocket upgrade to `/api/v1/web/terminals/{id}/ws` with a cross-origin `Origin: http://evil.example` header in LAN mode and verify HTTP `403`.
 - `NRQ.01`: verified by `task build-web` startup bundle policy check and chunk isolation tests rather than a separate runtime user scenario.
 - `NRQ.03`, `NRQ.04`: verified by unit and component tests covering bounded ring buffers, session caps, and clipboard key handling.

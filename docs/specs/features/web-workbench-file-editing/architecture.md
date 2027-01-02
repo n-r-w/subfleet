@@ -210,7 +210,7 @@ Authoritative TypeSpec schemas, HTTP error codes, and build-policy patterns are 
 ### Security
 
 - Single-owner local/LAN daemon trust model (`docs/operation.md`).
-- Scope-faithful write admission prevents project-root symlink escapes (`os.OpenRoot` + component `Lstat`) while preserving policy-checked host symlink target replacement without destroying symlinks.
+- Scope-faithful write admission prevents project-root symlink escapes (`os.OpenRoot` + component `Lstat`) while preserving Host symlinks by replacing the verified physical target.
 - Same-directory atomic replacement prevents partial writes and preserves permissions.
 - `HtmlPreviewFrame` remains strictly sandboxed (`sandbox="allow-scripts"`, no `allow-same-origin`).
 

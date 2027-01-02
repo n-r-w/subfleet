@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -76,8 +75,7 @@ func TestReviewScope(t *testing.T) {
  INSERT INTO managed_conversations(owner,settings,git_error,revision,attempt_id,status)
  VALUES('orch-1','{"Choice":{"Backend":"saved-writer"}}','initial discovery failed',1,0,'idle')`, mainDir)
 	require.NoError(t, err)
-	denied := false
-	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
+	files := hostfile.New()
 	gitInspector := gitworktree.New(files, 0)
 	dirs := projectdir.New(files)
 	queries := inspection.New(state.Reader)
@@ -87,7 +85,7 @@ func TestReviewScope(t *testing.T) {
 	viewer := webfile.New(files, files, browser, time.Now, "", mo.None[string](), nil, nil, nil, browser, checkouts)
 	svc := workbench.NewReviewer(
 		reviewFiles,
-		gitopsinfra.New(files, gitInspector),
+		gitopsinfra.New(gitInspector),
 		checkouts,
 		viewer,
 		mo.None[string](),
@@ -218,18 +216,7 @@ func TestReviewScope(t *testing.T) {
 		WorktreeID:   mo.None[string](),
 	}, "")
 	require.ErrorIs(t, err, workspace.ErrNoWorkingDirectory)
-	// Act after a policy change without changing the status row.
-	denied = true
-	diff, err := svc.Diff(ctx, member, linked, "sub/file", gitops.DiffLayerLocal, mo.None[string](), mo.None[string]())
-	// Assert policy is checked again for file contents and mentions.
-	require.ErrorIs(t, err, review.ErrProtected)
-	require.Empty(t, diff.Sections)
-	matches, err = svc.Mentions(ctx, shared, "")
-	require.NoError(t, err)
-	require.Empty(t, matches.Items)
-
 	// Arrange a failing binding reader, independent of the visible member and its live Git root.
-	denied = false
 	_, err = db.ExecContext(ctx, "ALTER TABLE projects RENAME TO inaccessible_projects")
 	require.NoError(t, err)
 

@@ -22,10 +22,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
-// TestResolveTaskDirectory checks policy before durable and live worktree checks.
+// TestResolveTaskDirectory distinguishes unavailable task origins.
 func TestResolveTaskDirectory(t *testing.T) {
 	t.Parallel()
-	// Arrange unavailable roots including a denied path bound to a removed worktree.
+	// Arrange unavailable roots including a removed worktree.
 	m := mockCheckout(t)
 	ctx := t.Context()
 	checkout := TaskCheckout{
@@ -34,8 +34,6 @@ func TestResolveTaskDirectory(t *testing.T) {
 		ProjectKey:  "project",
 		Removed:     true,
 	}
-	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "protected").Return(checkout, nil)
-	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return("", workspace.ErrWorkingDirectoryProtected)
 	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "removed").Return(checkout, nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory(checkout.PhysicalCWD).Return(checkout.PhysicalCWD, nil)
 	checkout.Removed = false
@@ -46,13 +44,11 @@ func TestResolveTaskDirectory(t *testing.T) {
 	m.repo.EXPECT().RegisteredTaskCheckout(ctx, "observed-only").Return(TaskCheckout{}, nil)
 
 	// Act on each unavailable registered origin.
-	_, protected := m.svc.ResolveTaskDirectory(ctx, "protected")
 	_, removed := m.svc.ResolveTaskDirectory(ctx, "removed")
 	_, stale := m.svc.ResolveTaskDirectory(ctx, "stale")
 	_, absent := m.svc.ResolveTaskDirectory(ctx, "observed-only")
 	_, unknown := m.svc.ResolveTaskDirectory(ctx, "invisible")
 	// Assert the distinct outcomes without querying Git for an unfit checkout.
-	require.ErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
 	require.ErrorIs(t, removed, workspace.ErrMissingWorkingDirectory)
 	require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
 	require.ErrorIs(t, absent, workspace.ErrNoWorkingDirectory)
@@ -127,7 +123,7 @@ func TestResolveTaskDirectoryPreservesBoundSubdirectory(t *testing.T) {
 	}
 }
 
-// TestVerifySessionDirectory preserves protection, canonical-path, and Git verification for selected members.
+// TestVerifySessionDirectory preserves canonical-path and Git verification for selected members.
 func TestVerifySessionDirectory(t *testing.T) {
 	t.Parallel()
 	// Arrange recorded member origins with and without Git identity.
@@ -135,21 +131,18 @@ func TestVerifySessionDirectory(t *testing.T) {
 	ctx := t.Context()
 	common := mo.Some("/registered/.git")
 	gitFailure := errors.New("checkout information unavailable")
-	m.dirs.EXPECT().ResolveWorkingDirectory("/protected").Return("", workspace.ErrWorkingDirectoryProtected)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/redirected").Return("/replacement", nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/plain").Return("/plain", nil)
 	m.dirs.EXPECT().ResolveWorkingDirectory("/git-error").Return("/git-error", nil)
 	m.git.EXPECT().InspectCheckout(ctx, "/git-error").Return(workspace.CheckoutInfo{}, gitFailure)
 
 	// Act by checking the differently recorded paths.
-	_, protected := m.svc.VerifySessionDirectory(ctx, "/protected", common)
 	_, replaced := m.svc.VerifySessionDirectory(ctx, "/redirected", common)
 	_, unavailable := m.svc.VerifySessionDirectory(ctx, "/git-error", common)
 	_, empty := m.svc.VerifySessionDirectory(ctx, "", common)
 	plain, err := m.svc.VerifySessionDirectory(ctx, "/plain", mo.None[string]())
 
 	// Assert only a verified canonical directory without a required Git identity can launch.
-	require.ErrorIs(t, protected, workspace.ErrWorkingDirectoryProtected)
 	require.ErrorIs(t, replaced, workspace.ErrStaleCheckout)
 	require.ErrorIs(t, unavailable, gitFailure)
 	require.ErrorIs(t, empty, workspace.ErrNoWorkingDirectory)
@@ -370,7 +363,7 @@ func TestProjectCheckoutDirectoryFailures(t *testing.T) {
 	for _, kind := range []string{"plain", "main", "linked"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			// Arrange missing, denied, and redirected paths for the same registered selection.
+			// Arrange missing and redirected paths for the same registered selection.
 			ctx, m := t.Context(), mockCheckout(t)
 			p := projectFixture()
 			path, id := p.RootPath, mo.None[string]()
@@ -379,22 +372,19 @@ func TestProjectCheckoutDirectoryFailures(t *testing.T) {
 			} else if kind == "linked" {
 				w := treeFixture(p)
 				path, id = w.Path, mo.Some(w.ID)
-				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(2)
 			}
-			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
 			gomock.InOrder(
 				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("", fs.ErrNotExist),
-				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("", workspace.ErrWorkingDirectoryProtected),
 				m.dirs.EXPECT().ResolveWorkingDirectory(path).Return("/replacement", nil),
 			)
 			// Act on each path failure.
 			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
-			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 			// Assert the error retains its category and any underlying cause.
 			require.ErrorIs(t, missing, workspace.ErrMissingWorkingDirectory)
 			require.ErrorIs(t, missing, fs.ErrNotExist)
-			require.ErrorIs(t, denied, workspace.ErrWorkingDirectoryProtected)
 			require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
 		})
 	}
@@ -417,29 +407,24 @@ func TestProjectCheckoutGitFailures(t *testing.T) {
 			if linked {
 				w := treeFixture(p)
 				path, id = w.Path, mo.Some(w.ID)
-				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(3)
+				m.repo.EXPECT().GetWorktree(ctx, w.ID).Return(w, nil).Times(2)
 			}
 			foreign := checkoutFixture(p, path, linked, false)
 			foreign.GitCommonDir = mo.Some("/foreign/.git")
-			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(3)
-			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(3)
+			m.repo.EXPECT().GetProject(ctx, p.Key).Return(p, nil).Times(2)
+			m.dirs.EXPECT().ResolveWorkingDirectory(path).Return(path, nil).Times(2)
 			gomock.InOrder(
 				m.git.EXPECT().InspectCheckout(ctx, path).Return(foreign, nil),
 				m.git.EXPECT().InspectCheckout(ctx, path).Return(workspace.UnavailableCheckout(), nil),
-				m.git.EXPECT().
-					InspectCheckout(ctx, path).
-					Return(workspace.CheckoutInfo{}, workspace.ErrWorkingDirectoryProtected),
 			)
 
 			// Act on each unavailable or invalid checkout observation.
 			_, stale := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 			_, missing := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
-			_, denied := m.svc.ResolveProjectCheckoutDirectory(ctx, p.Key, id, mo.None[string]())
 
-			// Assert repointing and disappearance are classified independently of protection.
+			// Assert repointing and disappearance are classified separately.
 			require.ErrorIs(t, stale, workspace.ErrStaleCheckout)
 			require.ErrorIs(t, missing, workspace.ErrMissingWorkingDirectory)
-			require.ErrorIs(t, denied, workspace.ErrWorkingDirectoryProtected)
 		})
 	}
 }

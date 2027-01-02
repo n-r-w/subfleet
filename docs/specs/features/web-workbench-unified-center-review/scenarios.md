@@ -217,14 +217,14 @@ Textual diffs allow expanding hidden context above, between, and below hunks laz
 **Triggers:**
 - WHEN the diff initially loads; OR
 - WHEN the operator clicks an incremental expand control (above first hunk, between hunks, or below final hunk) or the header `Expand all unmodified lines` toggle; OR
-- WHEN the file is a pure addition, pure deletion, binary/non-text preview, oversized revision, protected path, stale checkout, or the lazy content request fails.
+- WHEN the file is a pure addition, pure deletion, binary/non-text preview, oversized revision, unreadable file, stale checkout, or the lazy content request fails.
 
 **Shall:**
 - Initial diff loading SHALL transfer only patch hunks and SHALL NOT pre-fetch full before/after file contents.
 - On the first expansion action, Web Workbench SHALL fetch full before/after file contents lazily through the Operator API validated against the displayed patch version, reveal the requested unmodified lines (preserving contiguous line numbering), and keep hydrated file contents reusable across `Split | Unified`, `Word wrap`, and unchanged checkout refreshes without refetching.
 - The header expand/collapse toggle SHALL expand all unmodified lines in the displayed file and, when toggled off, collapse all unmodified lines including prior incremental expansions without refetching.
 - Modified renames SHALL resolve before/after contents from their prior and current paths to support context expansion; pure renames, pure additions, pure deletions, binary/non-text previews, and oversized revisions SHALL omit non-functional expansion controls.
-- If the file changed on disk between initial patch load and expansion, if raw unstaged bytes disagree with a `.gitattributes`-filtered Git patch, or if the lazy content request fails (for example, version mismatch / stale checkout, protected path, size limit exceeded, or transient server error), Web Workbench SHALL reject mismatched rows prior to hydration, report the failure inline without losing the already-rendered hunks (while purging content immediately if checkout ownership or access was revoked), and recover cleanly when refreshed.
+- If the file changed on disk between initial patch load and expansion, if raw unstaged bytes disagree with a `.gitattributes`-filtered Git patch, or if the lazy content request fails (for example, version mismatch / stale checkout, permission denied, size limit exceeded, or transient server error), Web Workbench SHALL reject mismatched rows prior to hydration, report the failure inline without losing the already-rendered hunks (while purging content immediately if checkout ownership or access was revoked), and recover cleanly when refreshed.
 
 ### How to test
 - Inspect network traffic when opening a modified multi-hunk file diff in `Staged`, `Unstaged`, `Committed`, and single `Commit` scopes (both task and project targets): verify no full-file contents request runs until an expand control is clicked.
@@ -385,15 +385,15 @@ New and modified Operator API endpoints for on-demand diff contents are defined 
 
 **Triggers:**
 - WHEN a valid request is made for an authorized checkout path; OR
-- WHEN a request targets an unauthorized checkout root, a symlink escaping the checkout, a protected path (such as `.git` or secret files blocked by policy), a stale checkout root, a binary file, or an oversized blob.
+- WHEN a request targets an unauthorized checkout root, a symlink escaping the checkout, Git metadata, a stale checkout root, a binary file, or an oversized blob.
 
 **Shall:**
 - All new or modified Operator API endpoints SHALL be declared in the typed API contract with generated server and client bindings.
-- Both task-scoped and project-scoped endpoints SHALL enforce identical checkout authorization, path containment, protected-path filtering, stale-checkout detection, binary/UTF-8 validation, and blob-size limits through shared backend logic.
+- Both task-scoped and project-scoped endpoints SHALL enforce identical checkout authorization, path containment, `.git` exclusion, stale-checkout detection, binary/UTF-8 validation, and blob-size limits through shared backend logic.
 
 ### How to test
-- Execute end-to-end API tests against both task and project diff-contents endpoints covering valid `staged`, `unstaged`, `committed`, and `commit` reads as well as unauthorized root, symlink escape, protected path, stale root, binary file, and oversized file rejections.
+- Execute end-to-end API tests against both task and project diff-contents endpoints covering valid `staged`, `unstaged`, `committed`, and `commit` reads as well as unauthorized root, symlink escape, Git metadata, stale root, binary file, and oversized file rejections.
 
 ### Examples
 - Valid `GET` diff-contents request for modified `review.go` (`layer=unstaged`, `section=unstaged`, matching `Subfleet-Patch-Version`) -> returns HTTP 200 with exact before/after UTF-8 contents.
-- Request for `.git/config`, protected path, symlink escaping checkout root, binary, or oversized file -> returns no unauthorized or unpreviewable bytes, using identical status/preview classification across both task and project endpoints (`400`/`403`/`409` or `200` non-text preview with omitted content sides).
+- Request for `.git/config`, symlink escaping checkout root, binary, or oversized file -> returns no unauthorized or unpreviewable bytes, using identical status/preview classification across both task and project endpoints (`400`/`409` or `200` non-text preview with omitted content sides).

@@ -86,40 +86,40 @@
     // Arrange a replacement for the registered subdirectory, then request its tree and assert the checkout is stale.
     {"id":"stale","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.docs.response.cwd}}","target":"{{steps.folders.response.cwd}}","undo":false}},
     {"id":"stale-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":409,"body":{"code":"stale_checkout"}}},
-    // Arrange the original directory for the remaining policy checks.
+    // Arrange the original directory for the reload checks.
     {"id":"restore","kind":"prepare","handler":"WorktreeAlias","request":{"path":"{{steps.docs.response.cwd}}","target":"{{steps.folders.response.cwd}}","undo":true}},
 
-    // Arrange two aliases to a folder, with only the intermediate spelling of one child protected.
+    // Arrange two aliases to a folder, using an intermediate child path as a provider home.
     {"id":"host-private","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real/private","alias":"private-alias"}},
     {"id":"host-public","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real/public","alias":"public-alias"}},
     {"id":"host-hop","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-real","alias":"host-hop"}},
     {"id":"host-alias","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"host-hop","alias":"host-alias"}},
-    // Act after a reload denies synthetic directories. Assert pre-probe denial of missing and aliased children.
-    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.docs.response.cwd}}'}}\n  protected-child: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.host-hop.response.alias}}/private'}}\n"}},
+    // Act after reloading synthetic provider homes. Assert tree access and endpoint-specific missing errors.
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  provider-home: {type: acp, profile: antigravity, bin: ./unused-fixture, env: {GEMINI_CLI_HOME: '{{steps.docs.response.cwd}}'}}\n  fixture-child: {type: acp, profile: antigravity, bin: ./unused-fixture, env: {GEMINI_CLI_HOME: '{{steps.host-hop.response.alias}}/private'}}\n"}},
     {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
-    {"id":"protected-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
-    {"id":"protected-missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.alias}}/missing"]}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
-    {"id":"protected-pick","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.linked.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[]}}},
-    {"id":"protected-open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.docs.response.alias}}/missing"}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path"}}},
-    // Assert a protected checkout selector cannot list or launch a shell.
-    {"id":"protected-list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/terminals","query":{"worktree_path":["{{steps.docs.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path","sessions":{"$absent":true}}}},
-    {"id":"protected-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/orch-1/terminals","headers":{"Content-Type":"application/json"},"body":{"worktree_path":"{{steps.docs.response.cwd}}"}},"expect_mode":"partial","expect":{"status":403,"body":{"code":"protected_path","id":{"$absent":true}}}},
+    {"id":"home-root","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-2/files/tree"},"expect_mode":"partial","expect":{"status":200,"body":{"root_path":"{{steps.docs.response.cwd}}","entries":[{"path":"empty"},{"path":".visible"},{"path":"example.txt"}]}}},
+    {"id":"home-missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.docs.response.alias}}/missing"]}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"not_found"}}},
+    {"id":"home-pick","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.linked.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"docs"}]}}}},
+    {"id":"home-open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"host","path":"{{steps.docs.response.alias}}/missing"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"file_not_found"}}},
+    // Assert a subdirectory is not a selectable worktree for terminal listing or launch.
+    {"id":"home-list","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/terminals","query":{"worktree_path":["{{steps.docs.response.cwd}}"]}},"expect_mode":"partial","expect":{"status":409,"body":{"code":"stale_checkout","sessions":{"$absent":true}}}},
+    {"id":"home-create","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks/orch-1/terminals","headers":{"Content-Type":"application/json"},"body":{"worktree_path":"{{steps.docs.response.cwd}}"}},"expect_mode":"partial","expect":{"status":409,"body":{"code":"stale_checkout","id":{"$absent":true}}}},
 
-    // Act through the chained Host alias. Assert all listing routes omit the same protected child.
-    {"id":"alias-entries","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"public"}]}}},
-    {"id":"alias-picker","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"public"}]}}},
-    {"id":"alias-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["{{steps.host-alias.response.alias}}/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":[{"name":"public"}]}}},
+    // Act through the chained Host alias. Assert all listing routes include both children.
+    {"id":"alias-entries","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/fs/entries","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"private"},{"name":"public"}]}}},
+    {"id":"alias-picker","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.host-alias.response.alias}}"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":[{"name":"private"},{"name":"public"}]}}},
+    {"id":"alias-mentions","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1/mentions","query":{"q":["{{steps.host-alias.response.alias}}/"]}},"expect_mode":"partial","expect":{"status":200,"body":{"items":[{"name":"private"},{"name":"public"}]}}},
 
-    // Arrange a visible child and explicitly add the repository before its metadata becomes protected.
+    // Arrange a visible child and explicitly add the repository before reloading.
     {"id":"picker-child","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"repo/picker-child","alias":"picker-child-alias"}},
     {"id":"add-picker-project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.repo.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"explicit":true}}},
     // Act on the project picker with enrichment enabled; assert the child initially inherits the repository identity.
     {"id":"picker-public","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"picker-child","already_added":true}]}}}},
-    // Arrange a reload that denies the synthetic repository's metadata, without hiding the child.
-    {"id":"protect-picker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected-picker: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/.git'}}\n"}},
+    // Arrange a reload that uses the repository metadata directory as a provider home.
+    {"id":"configure-picker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  fixture-picker: {type: acp, profile: antigravity, bin: ./unused-fixture, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/.git'}}\n"}},
     {"id":"reload-picker","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
-    // Act on the same listing; assert unavailable repository identity no longer marks the child as already added.
-    {"id":"picker-denied","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"picker-child","already_added":false}]}}}},
+    // Act on the same listing; assert the child still inherits the repository identity.
+    {"id":"picker-reloaded","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/directories","query":{"path":["{{steps.repo.response.cwd}}"],"check_projects":["true"]}},"expect_mode":"partial","expect":{"status":200,"body":{"entries":{"$contains_items":[{"name":"picker-child","already_added":true}]}}}},
 
     // Remove the registered checkout externally, then assert the project cannot fall back to main.
     {"id":"gone","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.linked.response.cwd}}","name":"","remove":true}},

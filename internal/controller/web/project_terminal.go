@@ -24,8 +24,6 @@ func (s *Service) ListWebProjectTerminals(
 	}
 	detail, status := terminalFailure(err)
 	switch status {
-	case http.StatusForbidden:
-		return webapi.ListWebProjectTerminals403JSONResponse(detail), nil
 	case http.StatusNotFound:
 		return webapi.ListWebProjectTerminals404JSONResponse(detail), nil
 	case http.StatusConflict:
@@ -61,8 +59,6 @@ func (s *Service) CreateWebProjectTerminal(
 	}
 	detail, status := terminalFailure(err)
 	switch status {
-	case http.StatusForbidden:
-		return webapi.CreateWebProjectTerminal403JSONResponse(detail), nil
 	case http.StatusNotFound:
 		return webapi.CreateWebProjectTerminal404JSONResponse(detail), nil
 	case http.StatusConflict:

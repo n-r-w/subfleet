@@ -2,9 +2,6 @@ import type { DiffOptions } from '../../api/client';
 import type { Changes } from '../../api/types';
 import { isStrictChildPath, relativeFilePath } from '../../utils/fileReferences';
 
-/** Notice shown when host policy leaves some paths out of Changes. */
-export const restrictedPathsNotice = 'Restricted paths omitted by host policy.';
-
 /** Labels and disabled reasons shared by Show in Files and Diff Open in Files controls. */
 export const showInFilesLabels = {
   action: 'Show in Files',
@@ -73,6 +70,8 @@ export interface Leaf {
 
 /** Preview kind identifying an unmerged Git conflict entry. */
 export const conflictPreview = 'conflict';
+/** Untracked directory reported as a single non-file entry by Git. */
+export const directoryPreview = 'directory';
 /** Trailing status glyph shared with Project Files for conflicted paths. */
 const conflictMarker = '!';
 /** Group headings shown in ChangesTree. */
@@ -98,7 +97,7 @@ export function countLocalLayers(files: Changes['files']): { staged: number; uns
   for (const file of files) {
     if (isConflictFile(file)) continue;
     if (file.index.status) staged += 1;
-    if (file.worktree.status) unstaged += 1;
+    if (file.worktree.status && file.preview !== directoryPreview) unstaged += 1;
   }
   return { staged, unstaged };
 }

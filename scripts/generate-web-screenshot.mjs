@@ -961,7 +961,6 @@ function buildFixtures() {
     root: webhookWorktreeRoot,
     branch: 'feat/webhook-retries',
     unborn: false,
-    restricted: false,
     workspaces: [
       {
         physical_cwd: webhookWorktreeRoot,

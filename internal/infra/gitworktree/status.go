@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -46,14 +45,14 @@ func (s *Service) InspectWorktreeStatus(
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
-	if root != params.WorktreePath || s.files.IsDenied(root) {
+	if root != params.WorktreePath {
 		return workspace.WorktreeGitStatus{}, workspace.ErrWorktreeStatusRestricted
 	}
 	// Verify the effective root for both main and linked checkouts before scanning status.
 	if verifyErr := s.verifyCheckoutTopLevel(ctx, root, root); verifyErr != nil {
 		return workspace.WorktreeGitStatus{}, verifyErr
 	}
-	hidden, err := s.inspectStatusIndex(ctx, root)
+	hidden, err := inspectStatusIndex(ctx, root)
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
@@ -62,7 +61,7 @@ func (s *Service) InspectWorktreeStatus(
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
-	status, hasUpstream, err := s.parseStatus(root, out, hidden)
+	status, hasUpstream, err := parseStatus(out, hidden)
 	if err != nil {
 		return workspace.WorktreeGitStatus{}, err
 	}
@@ -88,14 +87,14 @@ func (s *Service) InspectWorktreeStatus(
 	return status, nil
 }
 
-// statusPathDenied validates the Git-relative name before applying the shared lexical path policy.
-func (s *Service) statusPathDenied(root, path string) bool {
+// invalidStatusPath rejects noncanonical Git-relative names.
+func invalidStatusPath(path string) bool {
 	path = strings.TrimSuffix(path, "/")
-	return !fs.ValidPath(path) || path == "." || s.files.IsDenied(filepath.Join(root, path))
+	return !fs.ValidPath(path) || path == "."
 }
 
 // parseStatus collects checkout metadata and status counters from one NUL-delimited stream.
-func (s *Service) parseStatus(root, raw string, hidden map[string]struct{}) (workspace.WorktreeGitStatus, bool, error) {
+func parseStatus(raw string, hidden map[string]struct{}) (workspace.WorktreeGitStatus, bool, error) {
 	var status workspace.WorktreeGitStatus
 	var hasUpstream bool
 	for raw != "" {
@@ -114,7 +113,7 @@ func (s *Service) parseStatus(root, raw string, hidden map[string]struct{}) (wor
 		case strings.HasPrefix(record, "# "):
 			// Additional porcelain headers are forward-compatible.
 		default:
-			if err := s.addStatusRecord(root, record, &raw, &status, hidden); err != nil {
+			if err := addStatusRecord(record, &raw, &status, hidden); err != nil {
 				return workspace.WorktreeGitStatus{}, false, err
 			}
 		}
@@ -126,16 +125,16 @@ func (s *Service) parseStatus(root, raw string, hidden map[string]struct{}) (wor
 	return status, hasUpstream, nil
 }
 
-// addStatusRecord accounts for each file once and rejects protected names, including rename sources.
-func (s *Service) addStatusRecord(
-	root, record string, remaining *string, status *workspace.WorktreeGitStatus, hidden map[string]struct{},
+// addStatusRecord accounts for each file once and rejects invalid names, including rename sources.
+func addStatusRecord(
+	record string, remaining *string, status *workspace.WorktreeGitStatus, hidden map[string]struct{},
 ) error {
 	kind, path, ok := strings.Cut(record, " ")
 	if !ok {
 		return errors.New("malformed Git status record")
 	}
 	if kind == untrackedStatus || kind == ignoredStatus {
-		if s.statusPathDenied(root, path) {
+		if invalidStatusPath(path) {
 			return workspace.ErrWorktreeStatusRestricted
 		}
 		if kind == untrackedStatus {
@@ -155,7 +154,7 @@ func (s *Service) addStatusRecord(
 	if len(fields) != count || len(fields[1]) != 2 || len(fields[2]) != 4 {
 		return errors.New("malformed Git tracked status record")
 	}
-	if s.statusPathDenied(root, fields[count-1]) {
+	if invalidStatusPath(fields[count-1]) {
 		return workspace.ErrWorktreeStatusRestricted
 	}
 	if kind == renameStatus {
@@ -163,7 +162,7 @@ func (s *Service) addStatusRecord(
 		if !found {
 			return errors.New("missing rename source in Git status")
 		}
-		if s.statusPathDenied(root, source) {
+		if invalidStatusPath(source) {
 			return workspace.ErrWorktreeStatusRestricted
 		}
 		*remaining = rest

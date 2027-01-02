@@ -50,10 +50,9 @@ func repo(t *testing.T, born bool) string {
 	return root
 }
 
-func adapter(t *testing.T, deniers ...hostfile.PathDenier) *Service {
+func adapter(t *testing.T) *Service {
 	t.Helper()
-	files := hostfile.New(deniers...)
-	return New(files, gitworktree.New(files, 0))
+	return New(gitworktree.New(hostfile.New(), 0))
 }
 
 func observe(t *testing.T, s *Service, root string) gitops.CheckoutState {
@@ -71,18 +70,23 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.Empty(t, observe(t, s, root).IndexHash)
 	put(t, root, "app", "staged fix\n")
 	require.NoError(t, s.Stage(t.Context(), root, []string{"app"}, false))
+	single := observe(t, s, root).IndexHash
+	put(t, root, "second", "additional fix\n")
+	fixtureGit(t, root, "add", "second")
 	before := observe(t, s, root).IndexHash
+	require.NotEqual(t, single, before)
 	require.Regexp(t, `^[a-f0-9]{64}$`, before)
 	// Act by adding a later unstaged edit and drafting from the index.
 	put(t, root, "app", "staged fix\nlater debug\n")
 	diff, hash, cut, err := s.StagedDiffForDraft(t.Context(), root, before, 4096)
-	// Assert the draft and live state describe only the staged fix and include branch context.
+	// Assert the draft and live state describe both staged files and include branch context.
 	require.NoError(t, err)
 	require.False(t, cut)
 	require.Equal(t, before, hash)
 	require.Equal(t, before, observe(t, s, root).IndexHash)
 	require.Contains(t, diff, "Branch: main")
 	require.Contains(t, diff, "+staged fix")
+	require.Contains(t, diff, "+additional fix")
 	require.NotContains(t, diff, "later debug")
 	// Act with a limited draft budget and commit the same snapshot.
 	excerpt, limitedHash, cut, err := s.StagedDiffForDraft(t.Context(), root, before, 11)
@@ -96,6 +100,7 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.True(t, cut)
 	require.Equal(t, before, limitedHash)
 	require.True(t, strings.HasPrefix(oid, short))
+	require.Equal(t, "additional fix", fixtureGit(t, root, "show", "HEAD:second"))
 	require.Equal(t, "staged fix", fixtureGit(t, root, "show", "HEAD:app"))
 	require.Contains(t, fixtureGit(t, root, "diff"), "+later debug")
 	require.Empty(t, observe(t, s, root).IndexHash)
@@ -138,6 +143,29 @@ func TestIndexDraftAndCommit(t *testing.T) {
 	require.Contains(t, fairDraft, "z_fix.go")
 	require.Contains(t, fairDraft, "+// small change")
 	require.Contains(t, fairDraft, "...(diff truncated,")
+}
+
+// TestInvalidStagedPath rejects incomplete snapshots for both additions and deletions.
+func TestInvalidStagedPath(t *testing.T) {
+	t.Parallel()
+	// Arrange a valid staged edit alongside a filename Git can store but JSON cannot represent.
+	s, root := adapter(t), repo(t, true)
+	const invalid = "bad-\xff"
+	put(t, root, "app", "staged\n")
+	fixtureGit(t, root, "add", "app")
+	// Insert directly into the index so the fixture also works on UTF-8-only filesystems.
+	blob := fixtureGit(t, root, "rev-parse", "HEAD:app")
+	fixtureGit(t, root, "update-index", "--add", "--cacheinfo", "100644", blob, invalid)
+	// Act and assert inspection cannot issue a partial fingerprint.
+	_, err := s.InspectState(t.Context(), root, mo.None[string](), mo.None[string]())
+	require.ErrorIs(t, err, gitops.ErrInvalidPath)
+
+	// Arrange a deletion whose name no longer appears in the index.
+	fixtureGit(t, root, "commit", "-qm", "base")
+	fixtureGit(t, root, "rm", "--cached", "--", invalid)
+	// Act and assert the staged status still prevents an incomplete snapshot.
+	_, err = s.InspectState(t.Context(), root, mo.None[string](), mo.None[string]())
+	require.ErrorIs(t, err, gitops.ErrInvalidPath)
 }
 
 // TestDraftRejectsConcurrentStaging injects an external index change between draft sections.
@@ -203,7 +231,7 @@ func TestPathMutations(t *testing.T) {
 	t.Parallel()
 	// Arrange one staged edit with later work, a removed track, and untracked leaves.
 	root := repo(t, true)
-	s := adapter(t, func(path string) bool { return path == filepath.Join(root, "pkg", "protected") })
+	s := adapter(t)
 	put(t, root, "pkg/a*", "original\n")
 	put(t, root, "pkg/abc", "original\n")
 	put(t, root, "pkg/gone", "restore me\n")
@@ -215,18 +243,19 @@ func TestPathMutations(t *testing.T) {
 	require.Equal(t, "pkg/a*", fixtureGit(t, root, "diff", "--cached", "--name-only"))
 	put(t, root, "pkg/a*", "later\n")
 	put(t, root, "pkg/new", "leave me\n")
-	put(t, root, "pkg/protected", "hidden\n")
+	put(t, root, "pkg/another", "another\n")
 	put(t, root, ".gitignore", "ignored\n")
 	put(t, root, "pkg/ignored", "ignored\n")
 	require.NoError(t, os.Remove(filepath.Join(root, "pkg/gone")))
+	// Arrange a nested checkout alongside untracked leaves.
+	fixtureGit(t, root, "init", "nested")
+	put(t, root, "nested/keep", "independent\n")
 	// Act by discarding tracked dirt and trying invalid deletes before the valid exact delete.
 	require.NoError(t, s.DiscardTracked(t.Context(), root, []string{"pkg"}, false))
-	for _, path := range []string{"pkg", "pkg/abc", "pkg/a*", "pkg/ignored"} {
+	for _, path := range []string{"pkg", "pkg/abc", "pkg/a*", "pkg/ignored", "nested"} {
 		_, err := s.DeleteUntracked(t.Context(), root, []string{"pkg/new", path})
 		require.ErrorIs(t, err, gitops.ErrNotUntracked)
 	}
-	_, err := s.DeleteUntracked(t.Context(), root, []string{"pkg/protected"})
-	require.ErrorIs(t, err, review.ErrProtected)
 	require.FileExists(t, filepath.Join(root, "pkg/new"))
 	deleted, err := s.DeleteUntracked(t.Context(), root, []string{"pkg/new"})
 	// Assert only the selected untracked leaf went away, with the index unaltered.
@@ -236,9 +265,12 @@ func TestPathMutations(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(root, "pkg/new"))
 	require.Empty(t, fixtureGit(t, root, "diff", "--", "pkg"))
 	require.Equal(t, "pkg/a*", fixtureGit(t, root, "diff", "--cached", "--name-only"))
-	// Act by staging and unstaging all admitted paths.
+	// Act by staging and unstaging all paths.
 	require.NoError(t, s.Stage(t.Context(), root, nil, true))
-	require.NotContains(t, fixtureGit(t, root, "diff", "--cached", "--name-only"), "pkg/protected")
+	require.Contains(t, fixtureGit(t, root, "diff", "--cached", "--name-only"), "pkg/another")
+	// Assert no gitlink or nested file was added or removed.
+	require.Empty(t, fixtureGit(t, root, "ls-files", "--", "nested"))
+	require.FileExists(t, filepath.Join(root, "nested/keep"))
 	require.NoError(t, s.Unstage(t.Context(), root, nil, true))
 	// Assert the index is clear but the changed working file was not reset.
 	require.Empty(t, observe(t, s, root).IndexHash)
@@ -267,25 +299,25 @@ func TestDiscardObstruction(t *testing.T) {
 	require.Equal(t, "app", fixtureGit(t, root, "diff", "--name-only"))
 }
 
-// TestHistoryAndProtectedDrafts compares the selected source, excludes either side of protected renames,
+// TestHistoryAndDrafts compares the selected source, preserves renames,
 // and retains reviewable single-file patches from commits.
-func TestHistoryAndProtectedDrafts(t *testing.T) {
+func TestHistoryAndDrafts(t *testing.T) {
 	t.Parallel()
-	// Arrange a branch with a normal edit, a binary file, a large file and protected renames.
+	// Arrange a branch with a normal edit, a binary file, a large file and a rename.
 	root := repo(t, true)
-	s := adapter(t, func(path string) bool { return strings.HasSuffix(path, "private") })
-	put(t, root, "private", "sensitive\n")
-	fixtureGit(t, root, "add", "private")
-	fixtureGit(t, root, "commit", "-qm", "private input")
+	s := adapter(t)
+	put(t, root, "original", "original\n")
+	fixtureGit(t, root, "add", "original")
+	fixtureGit(t, root, "commit", "-qm", "rename input")
 	fixtureGit(t, root, "switch", "-qc", "feature")
-	fixtureGit(t, root, "mv", "private", "formerly-private.txt")
+	fixtureGit(t, root, "mv", "original", "renamed.txt")
 	put(t, root, "app", "feature only\n")
 	put(t, root, "binary", "bytes\x00data")
 	put(t, root, "large", strings.Repeat("a", (1<<20)+1))
 	fixtureGit(t, root, "add", "-A")
 	draft, _, _, err := s.StagedDiffForDraft(t.Context(), root, observe(t, s, root).IndexHash, 4096)
 	require.NoError(t, err)
-	require.NotContains(t, draft, "formerly-private.txt")
+	require.Contains(t, draft, "renamed.txt")
 	fixtureGit(t, root, "commit", "-qm", "feature commit")
 	oid := fixtureGit(t, root, "rev-parse", "HEAD")
 	put(t, root, "app", "local edit only\n")
@@ -302,12 +334,13 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.NoError(t, err)
 	_, commitSection, err := s.CommitFileDiff(t.Context(), root, oid, "app")
 	require.NoError(t, err)
-	_, _, err = s.CommitFileDiff(t.Context(), root, oid, "formerly-private.txt")
-	require.ErrorIs(t, err, review.ErrProtected)
+	renamed, _, err := s.CommitFileDiff(t.Context(), root, oid, "renamed.txt")
+	require.NoError(t, err)
+	require.Equal(t, "original", renamed.OldPath.OrEmpty())
 	fixtureGit(t, root, "checkout", "-qf", "main")
 	put(t, root, "app", "local edit only\n")
 	text, cut, err := s.ReviewDiffForDraft(t.Context(), root, "feature", "main", 4096)
-	// Assert all panels and the draft are anchored in committed scope and hide protected content.
+	// Assert all panels and the draft are anchored in committed scope.
 	require.NoError(t, err)
 	require.True(t, cut)
 	require.LessOrEqual(t, len(text), 4096)
@@ -333,7 +366,7 @@ func TestHistoryAndProtectedDrafts(t *testing.T) {
 	require.Contains(t, text, "feature commit")
 	require.Contains(t, section.NewContent.OrEmpty(), "feature only")
 	require.NotContains(t, text, "local edit only")
-	require.NotContains(t, text, "formerly-private.txt")
+	require.Contains(t, text, "renamed.txt")
 	for path, want := range map[string]review.Preview{"binary": review.Binary, "large": review.Oversized} {
 		entry, opaqueSection, patchErr := s.CommitFileDiff(t.Context(), root, oid, path)
 		require.NoError(t, patchErr)

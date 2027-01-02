@@ -21,11 +21,3 @@ func checkoutDiagnostic(err error) string {
 		return err.Error()
 	}
 }
-
-// browserPathDiagnostic includes the path-policy context for a rejected directory.
-func browserPathDiagnostic(err error) string {
-	if errors.Is(err, workspace.ErrWorkingDirectoryProtected) {
-		return errors.Join(ErrBrowserProtectedPath, err).Error()
-	}
-	return checkoutDiagnostic(err)
-}

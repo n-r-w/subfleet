@@ -16,7 +16,7 @@ Create a file outside the UI. Expand the green parent, stage it, modify it again
 ## SCN.02: All permitted files remain discoverable (FRQ.03–06, 11; NRQ.01)
 
 ### Scenario
-**Actor:** developer browsing Project or Host. **Pre-conditions:** tracked, ignored, untracked and protected entries coexist. **Triggers:** generate an artifact, update ignore rules, search, expand a folder or switch to Host. **Shall:** expose permitted ignored entries without an opt-in. Git-only exclusions cannot conceal them. Host observation remains local to requested entries.
+**Actor:** developer browsing Project or Host. **Pre-conditions:** tracked, ignored and untracked entries coexist in a synthetic provider directory. **Triggers:** generate an artifact, update ignore rules, search, expand a folder or switch to Host. **Shall:** expose permitted ignored entries without an opt-in. Git-only exclusions cannot conceal them. Host observation remains local to requested entries.
 
 ### How to test
 Open `dist`, create an ignored file and edit it. Repeat in a collapsed ignored folder during a visible project search. Create a file matching a pre-existing query in a new nested folder. Change a rule to match an already tracked file, remove the rule, and test plain registered folders. Test a capped search separately from reduced watch coverage. Verify no unrelated recursive Host demand and no change to `@` completion defaults.
@@ -82,10 +82,10 @@ Old context cannot mutate the replacement; a version mismatch keeps coherent hun
 ## FRQ.12: Failure and access boundaries
 
 ### Scenario
-**Actor:** an already connected client. **Pre-conditions:** valid and invalid scopes coexist. **Triggers:** duplicate requests, changed ownership, invalid target combinations, denied or expired grant, symlink replacement, invalid path, disconnection or slow receiver. **Shall:** never expand an owner's authority or lose unrelated coverage. No client-provided path establishes a recursive host watch.
+**Actor:** an already connected client. **Pre-conditions:** valid and invalid scopes coexist. **Triggers:** duplicate requests, changed ownership, invalid target combinations, revoked or expired grant, Host symlink retargeting, invalid path, disconnection or slow receiver. **Shall:** never expand an owner's authority or lose unrelated coverage. No client-provided path establishes a recursive host watch.
 
 ### How to test
-Through generated HTTP contracts and a real SSE connection, submit invalid task/project combinations, unknown members, stale worktree identities, protected targets and an over-limit update. Verify current connection registration, no raw path leakage from other interests, no cursor advancement by monitor events, release on close and successful retry with valid demand. Test a client that never opts in.
+Through generated HTTP contracts and a real SSE connection, submit invalid task/project combinations, unknown members, stale worktree identities, revoked file grants and an over-limit update. Verify current connection registration, no raw path leakage from other interests, no cursor advancement by monitor events, release on close and successful retry with valid demand. Test a client that never opts in.
 
 ### Examples
 Redirect `core.worktree` away from a registered project. The row omits status, no redirected target is observed and discard remains stale without touching either edit. A late subscription request for a previous connection cannot change the new one. Host `/` does not cause a recursive volume subscription. An access denial clears retained content. Existing non-monitoring clients keep earlier response and filtering defaults.

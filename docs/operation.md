@@ -71,7 +71,7 @@ If the result matters, ask the agent to wait for the command and report its outc
 
 ### Agent permissions
 
-Use matching versions of the daemon and bridge with a fresh `server.state_dir`. Stop an older installation before reusing its port. Keep its incompatible database separate. Remove client entries and role classifications from `agents`, as well as obsolete policies such as `callers`, `strict_callers` and `default_caller`.
+Use matching daemon, bridge and Operator client versions. Stop the old daemon before restarting with the same `server.state_dir` so existing chats remain available to open and resume. Update the configuration to the current schema; obsolete keys are unknown keys, even when null. Use `agent` for supported Operator filters. An obsolete `caller` query may be ignored and return more results than expected.
 
 Set top-level grants under `orchestrator` and each subagent's own grants under its role. Names are case-sensitive. The role name `orchestrator` is reserved; `Orchestrator` is a different, valid name.
 
@@ -504,6 +504,8 @@ For Antigravity and other ACP chats, see [ACP v1 and background work](#acp-v1-an
 
 Use **Activity** to follow workflows and nested sessions. Open a session to compare its instructions and replies with the actions in the chat. A wait can expire while the work continues. Copy an individual message to preserve its Markdown, or open linked files in the File Viewer.
 
+On both local and trusted LAN listeners, **Host** can browse files accessible to the daemon, including provider directories. Provider installation paths do not hide files from preview, editing or Git review. Check the staged changes before committing and the relevant diff before requesting an AI draft: excerpts may go to the configured backend.
+
 When the backend reports a background command result, Workbench shows the output and success or failure beside the original command, even when identical commands finish out of order. Open the command in chat or session history to see its result; the agent does not need to repeat it. **No result** means the turn ended without a reported outcome for that command.
 
 In new Pi activity, expand `codemode` in Main Chat or Subagent Detail to inspect the commands it launched. Only the script counts toward the step total. Its activity indicator stays on after the script returns if a nested command is still running. Check each command’s result separately: the script can succeed even when a command fails or the session stops before a result arrives. Commands run directly still appear separately.
@@ -703,5 +705,5 @@ The provided templates start Subfleet at login; they do not automatically restar
 - **A delegated task failed or stopped unexpectedly:** Open the session in Web Workbench to inspect its transcript and failure details, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
 - **A delegated agent cannot access its children:** Use the original `orchestrator_token` from the same delegated session. If acceptance is pending, wait briefly and retry the call.
 - **Global search runs in `Full-text` fallback or shows a provider error:** Open **Settings → Memory & Search** to read the full provider status and response detail (up to 64 KiB). Common causes: the local embeddings/reranker server is not running on `base_url`, the environment variable named in `api_key_env` is unset or empty in the daemon's environment (especially under `systemd` or `launchd`), or a model switch changed vector dimensions. Fix the server or environment variable and click **Reload config**; background embedding resumes automatically.
-- **`memory.db` reports a storage error or corrupt index:** Click **Rebuild index** in **Settings → Memory & Search**. Subfleet recreates `<state_dir>/memory.db` from durable `<state_dir>/subfleet.db` history without modifying or losing saved chats.
+- **`memory.db` has an incompatible schema or corrupt index:** Click **Rebuild index** in **Settings → Memory & Search**. Subfleet recreates `<state_dir>/memory.db` from durable `<state_dir>/subfleet.db` history without modifying or losing saved chats or their resume information. For disk or permission errors, fix the storage problem first; do not delete the session database.
 - **An agent does not see `memory_*` tools:** Managed main chats receive them automatically unless `memory.enabled: false` or the chat's root project is excluded in **Project settings → Memory**. Delegated subagents default to `memory_scope: none` and must be granted `current`, `workspace`, or `all` under `agents.<name>.memory_scope` (then **Reload config**). External standalone CLI sessions launched outside Web Workbench do not receive memory tools. In Pi, Antigravity, and Codex, `memory_*` tools are deferred until loaded on demand (for example, via `tool_search` or `codemode` in Pi).

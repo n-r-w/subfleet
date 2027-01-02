@@ -104,8 +104,6 @@ func admissionError(err error) error {
 	switch {
 	case errors.Is(err, ErrInvalidPath):
 		return errors.Join(web.ErrBrowserInvalidInput, err)
-	case errors.Is(err, ErrProtected):
-		return errors.Join(webfile.ErrDenied, err)
 	case errors.Is(err, ErrNotRegular), errors.Is(err, ErrNotDirectory):
 		return errors.Join(webfile.ErrNonRegular, err)
 	default:

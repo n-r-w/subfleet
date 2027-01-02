@@ -486,21 +486,6 @@ it('recovers a stale pin by selecting the fallback row for the same path', async
   expect(new URLSearchParams(location.search).get('base')).toBe('main');
 });
 
-// Partial filtering leaves permitted rows available for review.
-it('shows permitted rows beside the restricted-path notice', async () => {
-  // Arrange a checkout with both permitted and excluded paths.
-  mockComparisons('local.png&layer=unstaged', { restricted: true });
-  // Act by opening the standalone locator.
-  const sidebar = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  // Assert the omission notice, allowed row and its patch all appear.
-  expect(await screen.findByText(/restricted paths omitted/i)).toBeVisible();
-  expect(sidebar.getByRole('button', { name: /local\.png/ })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  expect(await screen.findByText('Preview unavailable: binary')).toBeVisible();
-});
-
 // A narrow resize starts with a clear diff and still offers a dismissible Changes overlay.
 it('closes the sidebar on a narrow resize and allows reopening and dismissal', async () => {
   // Arrange a docked desktop sidebar.
@@ -551,10 +536,7 @@ it('hides the empty Changes sidebar on checkout failure and restores it on refre
 });
 
 /** Opens a binary diff against a controllable Changes response. */
-function mockComparisons(
-  locator: string,
-  status: { restricted?: boolean; failing?: boolean } = {},
-) {
+function mockComparisons(locator: string, status: { failing?: boolean } = {}) {
   const local = {
     path: 'local.png',
     index: { status: '' },
@@ -573,7 +555,6 @@ function mockComparisons(
         branch: 'topic',
         git_state: {},
         files: [local],
-        restricted: status.restricted,
         committed: {
           base_ref: base,
           files:

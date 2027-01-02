@@ -20,7 +20,7 @@ import (
 // and conflict detection.
 func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 	t.Parallel()
-	// Arrange a checkout root with nested regular files, symlinks, protected paths, and an outside target.
+	// Arrange a checkout root with nested regular files, symlinks, and an outside target.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	outside, err := filepath.EvalSymlinks(t.TempDir())
@@ -42,12 +42,7 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 	dirLink := filepath.Join(root, "linked-dir")
 	require.NoError(t, os.Symlink(subDir, dirLink))
 
-	protectedDir := filepath.Join(root, "private")
-	require.NoError(t, os.MkdirAll(protectedDir, 0o700))
-	protectedFile := filepath.Join(protectedDir, "secret.txt")
-	require.NoError(t, os.WriteFile(protectedFile, []byte("secret"), 0o600))
-
-	host := hostfile.New(func(path string) bool { return strings.HasPrefix(path, protectedDir) })
+	host := hostfile.New()
 	browser := NewBrowser(host, "")
 	policy := webfile.WriteTargetPolicy{
 		MaxTargetBytes: 2 << 20,
@@ -85,7 +80,7 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 	require.ErrorAs(t, conflictErr, &conflict)
 	require.Equal(t, outcome.ContentHash, conflict.CurrentHash)
 
-	// Act and assert symlink leaves, symlink components, missing files, invalid paths, and protected paths are rejected.
+	// Act and assert symlink leaves, symlink components, missing files, and invalid paths are rejected.
 	for _, rel := range []string{"sub/leaf-link.go", "sub/escape-link.go", "linked-dir/app.go", "sub"} {
 		_, err = browser.WriteProjectFile(t.Context(), root, rel, []byte("x"), outcome.ContentHash, policy)
 		require.ErrorIs(t, err, webfile.ErrNonRegular, rel)
@@ -100,10 +95,6 @@ func TestWriteProjectFileContainmentModeAndConflict(t *testing.T) {
 		_, err = browser.WriteProjectFile(t.Context(), root, invalid, []byte("x"), outcome.ContentHash, policy)
 		require.ErrorIs(t, err, webfile.ErrInvalidPath, invalid)
 	}
-	_, err = browser.WriteProjectFile(
-		t.Context(), root, "private/secret.txt", []byte("x"), filerevision.Hash([]byte("secret")), policy,
-	)
-	require.ErrorIs(t, err, webfile.ErrDenied)
 }
 
 // TestWriteProjectFileTargetEligibilityLimits verifies 1 MiB diff vs 2 MiB grant limits and binary target rejection.

@@ -26,18 +26,18 @@ const (
 func (s *Service) InspectState(
 	ctx context.Context, root string, requestedBase, worktreeBase mo.Option[string],
 ) (gitops.CheckoutState, error) {
-	index, observed, err := s.readTrackedStatus(ctx, root)
+	index, observed, err := readTrackedStatus(ctx, root)
 	if err != nil {
 		return gitops.CheckoutState{}, err
 	}
-	hash, err := s.indexHash(ctx, root, index, observed)
+	hash, err := indexHash(ctx, root, index, observed)
 	if err != nil {
 		return gitops.CheckoutState{}, err
 	}
 	var state gitops.CheckoutState
 	state.HeadOID, state.Branch = observed.oid, observed.branch
 	state.Detached, state.Unborn = observed.detached, observed.unborn
-	state.HasConflicts, state.ConflictFiles = index.hasConflicts, index.conflicts
+	state.HasConflicts, state.ConflictFiles = len(index.conflicts) != 0, index.conflicts
 	state.IndexHash = hash
 	refs, err := s.worktrees.ObserveRefs(ctx, root)
 	if err == nil {

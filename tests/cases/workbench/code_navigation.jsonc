@@ -1,7 +1,7 @@
 {
   "name": "Workbench code navigation binds revisions and checkout grants",
   "steps": [
-    // Arrange a tracked TypeScript entry point, a local module, a sibling dependency and a protected import.
+    // Arrange a tracked TypeScript entry point, a local module, a sibling dependency and an import inside the provider home.
     {"id":"repo","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"edit-repo","alias":"edit-repo-alias"}},
     {"id":"init-git","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.repo.response.cwd}}","branch":"main"}},
     {"id":"private-dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"edit-repo/private","alias":"edit-repo-private-alias"}},
@@ -13,7 +13,7 @@
     {"id":"commit-initial","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-m","initial"]}},
     {"id":"working","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/main.ts","content":"import { local } from './local';\nimport { shared } from '../shared.ts';\nimport { hidden } from './private/secret';\nlocal + shared + hidden;\n"}},
     {"id":"config","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
-    {"id":"protect-private","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/private'}}\n"}},
+    {"id":"configure-home","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  provider-home: {type: acp, profile: antigravity, bin: ./unused-fixture, env: {GEMINI_CLI_HOME: '{{steps.repo.response.cwd}}/private'}}\n"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"project","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/projects","headers":{"Content-Type":"application/json"},"body":{"path":"{{steps.repo.response.cwd}}"}},"expect_mode":"partial","expect":{"status":201,"body":{"key":{"$not_empty":true}}}},
 
@@ -57,9 +57,11 @@
     // Arrange a task rooted at the same checkout.
     {"id":"options","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"},"expect_mode":"partial","expect":{"status":200,"body":{"revision":{"$not_empty":true}}}},
     {"id":"task","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/tasks","headers":{"Content-Type":"application/json"},"body":{"operation_id":"navigation","configuration":"coding","cwd":"{{steps.repo.response.cwd}}","physical_cwd":"{{steps.repo.response.cwd}}","revision":"{{steps.options.response.body.revision}}"}},"expect_mode":"partial","expect":{"status":202,"body":{"task_id":{"$not_empty":true}}}},
-    // Act on two imports from the task diff. Assert only the admitted dependency resolves.
+    // Act on two imports from the task diff. Assert both resolve within writable checkout scope.
     {"id":"task-local","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"task_id":"{{steps.task.response.body.task_id}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":1}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":"{{steps.repo.response.cwd}}/local.ts","read_only":false}]}}},
-    {"id":"protected","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"task_id":"{{steps.task.response.body.task_id}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":18}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[]}}},
+    {"id":"home-definition","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/code/definition","headers":{"Content-Type":"application/json"},"body":{"task_id":"{{steps.task.response.body.task_id}}","root":"{{steps.repo.response.cwd}}","path":"main.ts","line":3,"expected_hash":"{{steps.diff.response.body.sections.0.content_hash}}","character":18}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"ok","locations":[{"path":"{{steps.repo.response.cwd}}/private/secret.ts","line":0,"character":13,"end_character":19,"read_only":false}]}}},
+    // Act on the definition grant. Assert the task owns the resolved source.
+    {"id":"inspect-definition","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","path_params":{"token":"{{steps.home-definition.response.body.locations.0.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"text":"export const hidden = 3;\n","origin":{"kind":"task","id":"{{steps.task.response.body.task_id}}"}}}},
 
     // Act after the working file changes. Assert a stale clean revision cannot resolve against new bytes.
     {"id":"changed","kind":"prepare","handler":"WriteReloadFile","request":{"path":"edit-repo/main.ts","content":"const replacement = 5;\n"}},

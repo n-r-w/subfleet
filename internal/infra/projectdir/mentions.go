@@ -37,7 +37,7 @@ var errTruncated = errors.New("more file suggestions available")
 
 // search holds per-query state for enumerating and scoring mention candidates within root.
 type search struct {
-	projectRoot                    // Root and policy shared with tree listing and file admission.
+	projectRoot                    // Root shared with tree listing and file admission.
 	includeIgnored bool            // Whether enumeration includes Git-ignored entries.
 	membershipOnly bool            // Whether to omit ignore classification of the selected matches.
 	scanned        int             // Number of candidates examined before early truncation.
@@ -69,7 +69,7 @@ func newSearch(root projectRoot, query string, includeIgnored, membershipOnly bo
 
 // NavigationPaths walks admitted files with local ignore rules without invoking Git or ranking suggestions.
 func (s *Browser) NavigationPaths(ctx context.Context, root string) (_ []string, truncated bool, err error) {
-	dir, err := s.openProject(root)
+	dir, err := openProject(root)
 	if err != nil {
 		return nil, false, err
 	}
@@ -92,7 +92,7 @@ func (s *Browser) SearchProjectFiles(
 ) (_ filebrowser.SearchListing, err error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	root, err := s.openProject(cwd)
+	root, err := openProject(cwd)
 	if err != nil {
 		return filebrowser.SearchListing{}, err
 	}
@@ -250,7 +250,7 @@ func (m *search) recordCandidate(path string) {
 	}
 }
 
-// recordParents emits each unblocked ancestor directory of path once.
+// recordParents emits each ancestor directory of path once.
 func (m *search) recordParents(path string) {
 	for i := range path {
 		if path[i] != '/' {
@@ -261,9 +261,6 @@ func (m *search) recordParents(path string) {
 			continue
 		}
 		m.seenDirs[dir] = true
-		if m.denied(dir) {
-			continue
-		}
 		m.recordCandidate(dir + "/")
 	}
 }
@@ -273,7 +270,7 @@ func (m *search) recordGitPath(path string) (bool, error) {
 	if err := m.scanCandidate(); err != nil {
 		return false, err
 	}
-	if m.seen[path] || !validProjectPath(path) || m.denied(path) {
+	if m.seen[path] || !validProjectPath(path) {
 		return false, nil
 	}
 	// Cached entries may survive replacement of a tracked parent by a symlink.
@@ -391,12 +388,9 @@ func (m *search) walkEntry(
 	return nil
 }
 
-// patterns loads and appends gitignore rules from dir/.gitignore when present and allowed.
+// patterns appends rules when dir/.gitignore is a regular file.
 func (p projectRoot) patterns(dir string, patterns []gitignore.Pattern) ([]gitignore.Pattern, error) {
 	path := filepath.Join(dir, ignoreFile)
-	if p.denied(path) {
-		return patterns, nil
-	}
 	info, err := p.root.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return patterns, nil

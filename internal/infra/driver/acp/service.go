@@ -45,23 +45,6 @@ var (
 	_ textgenuc.EligibilityChecker       = (*Service)(nil)
 )
 
-// ProtectedPaths collects protected roots from the active, validated installations.
-func (s *Service) ProtectedPaths(cfg policy.Config) []string {
-	var roots []string
-	for _, backend := range cfg.Backends {
-		if backend.Driver != driver.ACP {
-			continue
-		}
-		provider, ok := s.profiles[backend.Profile].Profile.(ProtectedPathsProfile)
-		if !ok {
-			continue
-		}
-
-		roots = append(roots, provider.ProtectedRoots(backend.Settings, backend.Env, backend.ExtraArgs)...)
-	}
-	return roots
-}
-
 // New constructs an ACP driver service with the given profile registry and client version.
 func New(profiles map[driver.ProfileKind]ProfileRegistration, clientVersion string) *Service {
 	return &Service{

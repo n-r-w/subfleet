@@ -95,13 +95,19 @@ func TestRedactDiagnosticAndError(t *testing.T) {
 		"inline-sep-secret inline-eq-secret " +
 		"Authorization: Bearer bearer-secret-123 --api-key=flag-secret-1 --api-key flag-secret-2"
 
+	const notice = "MCP HTTP request failed with status 503: "
+	ordinary := errors.Join(errors.New(notice+"upstream unavailable"), context.Canceled)
+	raw += "\n" + notice + `{"X-Custom":["opaque-value` + "\n" + notice + "overloaded; Bearer private-value"
+
 	// Act by redacting diagnostic text and errors.
 	cleaned := RedactDiagnostic(raw, "proof-val", env, extraArgs)
 	redactedErr := RedactError(errors.New(raw), "proof-val", env, extraArgs)
-	unchangedErr := RedactError(context.Canceled, "proof-val", env, extraArgs)
+	unchangedErr := RedactError(ordinary, "proof-val", env, extraArgs)
 
 	// Assert all secrets are scrubbed while non-secret context and unchanged error identity survive.
 	for _, secret := range []string{
+		"opaque-value",
+		"private-value",
 		"proof-val",
 		"env-secret-anthropic-key",
 		"env-secret-token-value",
@@ -116,5 +122,24 @@ func TestRedactDiagnosticAndError(t *testing.T) {
 		require.NotContains(t, redactedErr.Error(), secret)
 	}
 	require.Contains(t, cleaned, "/usr/bin:/bin")
-	require.ErrorIs(t, unchangedErr, context.Canceled)
+	require.Contains(t, cleaned, notice+"overloaded")
+	require.ErrorIs(t, unchangedErr, ordinary)
+
+	// Arrange a truncated scalar followed by a structured diagnostic from another peer.
+	notices := notice + `{"message":"Cookie: sid=opaque-cookie"}` + "\n" +
+		notice + `{"Private-Token":"synthetic-value` + "\r\npeer: " +
+		notice + `{"message":"invalid workspace","errors":["opaque-detail"]}`
+
+	// Act through both diagnostic paths.
+	message := RedactDiagnostic(notices, "", nil, nil)
+	failure := RedactError(errors.Join(errors.New(notices), context.Canceled), "", nil, nil)
+
+	// Assert masking stops at the line boundary and preserves the failure classification.
+	require.ErrorIs(t, failure, context.Canceled)
+	for _, result := range []string{message, failure.Error()} {
+		require.Contains(t, result, "invalid workspace")
+		require.NotContains(t, result, "synthetic-value")
+		require.NotContains(t, result, "opaque-detail")
+		require.NotContains(t, result, "opaque-cookie")
+	}
 }

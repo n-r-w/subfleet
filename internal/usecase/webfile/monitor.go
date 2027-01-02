@@ -21,9 +21,6 @@ func (s *Service) ResolveGrantWatch(ctx context.Context, token string) (livework
 	if !active {
 		return liveworkspace.WatchBinding{}, web.ErrFileGrantInvalid
 	}
-	if s.reader.IsDenied(g.key.path) {
-		return liveworkspace.WatchBinding{}, ErrDenied
-	}
 	owner, err := s.grantCheckout(ctx, g.key, true)
 	if err != nil {
 		return liveworkspace.WatchBinding{}, err

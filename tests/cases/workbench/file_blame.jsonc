@@ -30,6 +30,9 @@
     {"id":"open","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/web/files/open","headers":{"Content-Type":"application/json"},"body":{"task_id":"orch-1","scope":"project","path":"app.go"}},"expect_mode":"partial","expect":{"status":200,"body":{"token":{"$not_empty":true},"text":"package demo\n","content_hash":{"$matches":"^[a-f0-9]{64}$"}}}},
     {"id":"available","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame/status","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"status":"available","head_oid":{"$matches":"^[a-f0-9]{40,64}$"}}}},
     {"id":"blame-initial","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":200,"body":{"content_hash":"{{steps.open.response.body.content_hash}}","line_count":1,"commits":[{"oid":"{{steps.available.response.body.head_oid}}","author":"Git Fixture","authored_at":{"$rfc3339":true}}],"blocks":[{"start_line":1,"end_line":1,"commit_oid":"{{steps.available.response.body.head_oid}}"}]}}},
+    // Arrange a provider home overlapping the checkout after the file grant was issued.
+    {"id":"configure-home","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  provider-home: {type: acp, profile: antigravity, bin: ./unused-fixture, env: {GEMINI_CLI_HOME: '{{steps.linked.response.cwd}}'}}\n"}},
+    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
     // Act by editing, reinspecting, and blaming the same grant.
     // Assert the new hash matches the edited snapshot and only the added line is local.
     {"id":"edit","kind":"prepare","handler":"WriteReloadFile","request":{"path":"repo-linked/app.go","content":"package demo\n// local\n"}},
@@ -74,11 +77,6 @@
     // Act by deleting a file and blaming its existing grant.
     // Assert a missing file retains the authorized path and origin.
     {"id":"remove-file","kind":"prepare","handler":"WorktreeFile","request":{"path":"{{steps.linked.response.cwd}}","name":"app.go","remove":true}},
-    {"id":"missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"file_not_found","path":"{{steps.linked.response.cwd}}/app.go","origin":{"kind":"task","id":"orch-1"}}}},
-    // Act by protecting a previously granted host path and reloading policy.
-    // Assert that access denial invalidates the grant without exposing path or origin.
-    {"id":"deny-path","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: acp, profile: antigravity, bin: ./unused-protected, env: {GEMINI_CLI_HOME: '{{steps.outside.response.cwd}}'}}\n"}},
-    {"id":"reload","kind":"action","handler":"CallHTTP","request":{"method":"POST","path":"/api/v1/reload"},"expect_mode":"partial","expect":{"status":200}},
-    {"id":"denied","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open-nongit.response.body.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"grant_invalid","path":{"$absent":true},"origin":{"$absent":true}}}}
+    {"id":"missing","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}/blame","path_params":{"token":"{{steps.open.response.body.token}}"}},"expect_mode":"partial","expect":{"status":404,"body":{"code":"file_not_found","path":"{{steps.linked.response.cwd}}/app.go","origin":{"kind":"task","id":"orch-1"}}}}
   ]
 }

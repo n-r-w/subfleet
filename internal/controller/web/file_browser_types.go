@@ -9,7 +9,6 @@ import (
 // Browser failures classify browser input and filesystem errors.
 var (
 	ErrBrowserInvalidInput     = errors.New("invalid browser input")
-	ErrBrowserProtectedPath    = errors.New("protected path")
 	ErrBrowserNotFound         = errors.New("path not found")
 	ErrBrowserNotDirectory     = errors.New("not a directory")
 	ErrBrowserPermissionDenied = errors.New("permission denied")

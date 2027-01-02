@@ -23,7 +23,7 @@ A page declares its current interests over HTTP against an opt-in live web strea
 - **Web monitor:** multiplexes the existing stream. It consumes a scoped invalidation feed without importing its implementation. Stream close releases interest. No filesystem event becomes a transcript event. The existing live publisher separates scoped Git writes from registry wakes for opted-in readers; confirmed owner removal reaches even dormant and standalone pages without waiting for a data read.
 - **Live workspace use case:** owns effective demand, binding to an authorized target, shared resource accounting, event classification, batching, visibility grace, loss and recovery. No provider-specific data in its interfaces. It delegates target resolution, Git policy and file access to existing owners through consumer-owned ports.
 - **Native adapters:** only physical notifications, lifecycle, path normalization, registration and loss detection. Linux uses explicit fsnotify directory registration; Darwin adapts only FSEvents interop through purego. No Git commands or UI policy here.
-- **Existing read owners:** filebrowser, webfile, workbench review and workspace retain their authorization and current read semantics. Projectdir supplies the existing parsed, protected-path-filtered Git status for a compact decoration projection; workspace owns single-checkout row observations. Roster owns membership/counts, not newer branch, availability and status facts. Web monitor supplies scoped chat labels directly to the controller, and workbench refreshes a selected member without rediscovering sibling navigation. Files membership does not wait for ignore classification; the decoration read owns that step. Slow Git work is never on the event reader.
+- **Existing read owners:** filebrowser, webfile, workbench review and workspace retain their authorization and current read semantics. Projectdir supplies the parsed Git status for a compact decoration projection; workspace owns single-checkout row observations. Roster owns membership/counts, not newer branch, availability and status facts. Web monitor supplies scoped chat labels directly to the controller, and workbench refreshes a selected member without rediscovering sibling navigation. Files membership does not wait for ignore classification; the decoration read owns that step. Slow Git work is never on the event reader.
 
 ## Component diagram
 
@@ -86,7 +86,7 @@ Cost follows the union of watched directories and active scopes. Linux initially
 
 ### Security
 
-Reuse existing browser authorization, origin checks, checkout validation, protected paths and token lifetime. A stream reference does not authorize file reads. Recheck access after replacement. Never use an arbitrary filesystem path from a client as a recursive root.
+Reuse existing browser authorization, origin checks, checkout validation, file grants and token lifetime. A stream reference does not authorize file reads. Recheck access after replacement. Never use an arbitrary filesystem path from a client as a recursive root.
 
 ### Reliability and Observability
 

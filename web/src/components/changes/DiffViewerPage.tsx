@@ -36,7 +36,6 @@ import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { ChangesTree } from './ChangesTree';
-import { restrictedPathsNotice } from './changeFiles';
 import { Problem } from './checkoutView';
 import { DiffView } from './DiffView';
 import { useCheckout } from './useCheckout';
@@ -358,7 +357,6 @@ function StandaloneDiff({
               />
             </div>
             <div className="sf-scroll sf-standalone-changes-body">
-              {changes?.restricted && <div>{restrictedPathsNotice}</div>}
               {changes && (
                 <ChangesTree
                   data={changes}

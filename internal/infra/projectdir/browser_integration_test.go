@@ -17,32 +17,26 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-// TestBrowserProjectAndHost verifies distinct link, metadata, and protected-path admission rules.
+// TestBrowserProjectAndHost verifies distinct link and metadata rules.
 func TestBrowserProjectAndHost(t *testing.T) {
 	t.Parallel()
-	// Arrange a checkout with files, a symlink, Git metadata and a denied child.
+	// Arrange a checkout with files, a symlink, and Git metadata.
 	root := reviewDir(t)
 	runGit(t, root, "init")
 	writeReviewFile(t, root, "docs/readme.md", "readme")
-	writeReviewFile(t, root, "secret.txt", "protected")
 	require.NoError(t, os.Symlink("docs", filepath.Join(root, "alias")))
-	browser := NewBrowser(
-		hostfile.New(func(path string) bool { return path == filepath.Join(root, "secret.txt") }),
-		root,
-	)
 
+	browser := NewBrowser(hostfile.New(), root)
 	// Act on the project listing.
 	tree, err := browser.ListProjectTree(t.Context(), root, "", true, false)
 	// Assert only the real directory crosses the project boundary.
 	require.NoError(t, err)
 	require.Len(t, tree.Entries, 1)
 	require.Equal(t, "docs", tree.Entries[0].Name)
-	// Act on the alias and protected file directly.
+	// Act on the alias directly.
 	_, aliasErr := browser.ValidateProjectFile(t.Context(), root, "alias/readme.md")
-	_, protectedErr := browser.ValidateProjectFile(t.Context(), root, "secret.txt")
-	// Assert each inadmissible path retains its own classification.
+	// Assert the alias is not a regular project file.
 	require.ErrorIs(t, aliasErr, filebrowser.ErrNotRegular)
-	require.ErrorIs(t, protectedErr, filebrowser.ErrProtected)
 
 	// Act on navigation discovery under the same project policy.
 	paths, truncated, err := browser.NavigationPaths(t.Context(), root)
@@ -147,19 +141,17 @@ func TestBrowserGitExclusions(t *testing.T) {
 	}
 }
 
-// TestBrowserAliasedChildren checks intermediate path policy in every Host listing reader.
+// TestBrowserAliasedChildren checks aliased navigation in every Host listing reader.
 func TestBrowserAliasedChildren(t *testing.T) {
 	t.Parallel()
-	// Arrange a two-hop alias whose intermediate spelling denies one child only.
+	// Arrange a two-hop directory alias with a usable child and a symlink loop.
 	root := reviewDir(t)
-	for _, name := range []string{"private", "public"} {
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "real", name), 0o700))
-	}
 	alias := filepath.Join(root, "alias")
 	require.NoError(t, os.Symlink("real", filepath.Join(root, "hop")))
 	require.NoError(t, os.Symlink("hop", alias))
-	blocked := filepath.Join(root, "hop", "private")
-	files := hostfile.New(func(path string) bool { return path == blocked })
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "real", "public"), 0o700))
+	require.NoError(t, os.Symlink("loop", filepath.Join(root, "real", "loop")))
+	files := hostfile.New()
 	browser, picker, review := NewBrowser(files, root), New(files), NewReview(files, root)
 
 	// Act on the aliased folder, including a spelling whose display path is normalized.
@@ -170,7 +162,7 @@ func TestBrowserAliasedChildren(t *testing.T) {
 		require.NoError(t, err)
 		mentions, err := review.Search(t.Context(), root, path+"/", 100)
 		require.NoError(t, err)
-		// Assert all readers omit only the protected child.
+		// Assert all readers resolve the same child.
 		require.Len(t, host.Entries, 1, "%s", path)
 		require.Len(t, dirs.Entries, 1, "%s", path)
 		require.Len(t, mentions.Entries, 1, "%s", path)
@@ -179,6 +171,11 @@ func TestBrowserAliasedChildren(t *testing.T) {
 		require.Equal(t, "public", mentions.Entries[0].Name)
 		require.Equal(t, mo.Some(path+"/public/"), mentions.Entries[0].NavPath)
 	}
+
+	// Act on the loop itself.
+	_, loopErr := browser.ListHostEntries(t.Context(), filepath.Join(alias, "loop"), false, false, mo.None[string]())
+	// Assert direct navigation retains the filesystem cause.
+	require.ErrorIs(t, loopErr, syscall.ELOOP)
 
 	// Act with an unavailable home and a caller limit below the host completion cap.
 	missingHome, err := NewReview(files, "").Search(t.Context(), root, "~/", 100)

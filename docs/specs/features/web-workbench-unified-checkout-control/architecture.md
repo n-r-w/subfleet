@@ -39,7 +39,7 @@ The architecture unifies checkout addressing, live worktree discovery, live moni
 1. **Unified checkout selector (`worktree_path`) & single verified discovery owner in `usecase/checkout` (`DEC.01`, `DEC.02`):**
    - Extend checkout targets across `controller/web`, `usecase/checkout`, `usecase/workbench`, `usecase/filebrowser`, `usecase/webfile`, `usecase/gitops`, `usecase/terminal`, `usecase/liveworkspace`, and `usecase/workspace` (row status/monitoring) to accept optional canonical `worktree_path` mutually exclusive with `session_id` (tasks) and `worktree_id` (projects); extend `filebrowser` and `webfile` to accept task `session_id` as well (retaining exact member CWD for `session_id` origins while using canonical checkout root for `worktree_path`).
    - `usecase/checkout` owns BOTH per-request `worktree_path` verification AND verified live-checkout discovery, consumed through narrow consumer-owned ports by `usecase/workbench` and `usecase/workspace` (wired cleanly in `internal/app` because `checkout` is already constructed before `workspace`, with Go import direction `checkout -> workspace` creating zero cycles).
-   - Verification checks: anchor repository `GitCommonDir` -> `DirResolver.ResolveWorkingDirectory` (host path protection & symlink-hop checks) -> `CheckoutGuarded(ctx, physical)` exclusion (blocking `creating` / rollback-owned / cleanup-failed managed worktrees) -> `ListLinkedWorktrees` membership passing `domain/workspace` eligibility -> live `InspectCheckout` matching exact canonical root and `GitCommonDir` (allowing the repository's `main` checkout as an alternate when a chat itself runs in a linked worktree). For direct operation admission (Changes, Diff, Save, GitOps, Files, Terminal, and watches — not roster listing), `usecase/checkout` also verifies `RootReader.Worktree(ctx, physical) == physical` so a checkout redirected via per-worktree `core.worktree` cannot run Files/Terminal in one directory and Git in another.
+   - Verification checks: anchor repository `GitCommonDir` -> `DirResolver.ResolveWorkingDirectory` (physical directory resolution) -> `CheckoutGuarded(ctx, physical)` exclusion (blocking `creating` / rollback-owned / cleanup-failed managed worktrees) -> `ListLinkedWorktrees` membership passing `domain/workspace` eligibility -> live `InspectCheckout` matching exact canonical root and `GitCommonDir` (allowing the repository's `main` checkout as an alternate when a chat itself runs in a linked worktree). For direct operation admission (Changes, Diff, Save, GitOps, Files, Terminal, and watches — not roster listing), `usecase/checkout` also verifies `RootReader.Worktree(ctx, physical) == physical` so a checkout redirected via per-worktree `core.worktree` cannot run Files/Terminal in one directory and Git in another.
 2. **Dedicated Chat checkout roster & opt-in Project unregistered discovery (`DEC.03`):**
    - Add `GET /api/v1/web/tasks/{id}/checkouts` on `web.ReviewUsecase` (`workbench.Reviewer`) returning root identity, optional `initial_git_error`, and deduplicated checkout rows where grouped subagent rows expose `session_ids: string[]` (so any member opening Subagent Detail maps unambiguously to its checkout without a separate synchronized `session_count`). `GET /api/v1/web/tasks/{id}/changes` becomes a pure single-checkout read (dropping `selected_only`, embedded `workspaces`, `WebReviewWorkspace.shared`, and `WebReviewError.workspaces`).
    - Extend `GET /api/v1/web/projects/{projectKey}/worktrees` (`ListProjectWorktrees`) with opt-in `include_unregistered?: boolean = false` (set `true` only by Project View, keeping `New chat`, chat badges, and delete modals strictly registration-only and isolated from Git discovery failures). When `include_unregistered=true`, return `unregistered_worktrees` (including active unbound external chat counts attributed by matching canonical root, and optional `unregistered_error` on partial failure without dropping registered rows). Retire `GET /projects/{projectKey}/worktrees/discover` while keeping `POST /projects/{projectKey}/worktrees/import` with fresh `EligibleForImport` verification.
@@ -72,7 +72,7 @@ The architecture unifies checkout addressing, live worktree discovery, live moni
 - **`internal/infra/gitops`**:
   - *Purpose:* Validates Git refs and delegates comparison-base selection to `domain/gitops.ResolveComparisonBase`, keeping commit history, diff, and blame reads unchanged.
 - **`internal/infra/projectdir`**:
-  - *Purpose:* Host directory policy resolution, project tree browsing, and Git watch binding discovery (`ResolveGitWatch` for checkout-local Git state, `ResolveWorktreeInventoryWatch` for absent/present `.git/worktrees` lifecycle transitions, and `ResolveCheckoutIdentityWatch` for narrow active-checkout existence and private `HEAD` observation).
+  - *Purpose:* Physical directory resolution, project tree browsing, and Git watch binding discovery (`ResolveGitWatch` for checkout-local Git state, `ResolveWorktreeInventoryWatch` for absent/present `.git/worktrees` lifecycle transitions, and `ResolveCheckoutIdentityWatch` for narrow active-checkout existence and private `HEAD` observation).
 - **`internal/usecase/checkout`**:
   - *Purpose:* Single authoritative read-only checkout verifier and live worktree discovery engine for tasks (`root` | `session_id` | `worktree_path`) and projects (`main` | `worktree_id` | `worktree_path`), excluding guarded (`creating`/removal/cleanup-failed) managed worktrees and isolating individually inadmissible siblings from inventory failure.
   - *Consumes:* `Repository` (`repository/workspace`), `ReviewOrigins` (`repository/inspection`), `DirResolver` & `RootReader` (`infra/projectdir`), `GitInspector` (`infra/gitworktree`), and configured `AgentScratchPatterns` wired once by `internal/app`.
@@ -159,7 +159,7 @@ flowchart TD
         GOps["`**gitops**
         Git I/O & ref validation`"]
         PDir["`**projectdir**
-        Host policy & absent/present worktrees watch`"]
+        Directory resolution & absent/present worktrees watch`"]
     end
 
     web_ui -->|"Operator Web API"| Ctrl
@@ -277,7 +277,7 @@ Existing layered repository layout is preserved with no new top-level packages o
 
 ## Configuration
 
-No new configuration keys or flags are introduced. Existing `AgentScratchPatterns` wired in `internal/app/workspaces.go` is passed once into `checkout.New(...)` (replacing duplicate configuration in `workspace`), and existing host path protection and managed worktree storage settings remain unchanged.
+No new configuration keys or flags are introduced. Existing `AgentScratchPatterns` wired in `internal/app/workspaces.go` is passed once into `checkout.New(...)` (replacing duplicate configuration in `workspace`), and existing managed worktree storage settings remain unchanged.
 
 ## Non-Functional Considerations
 
@@ -290,8 +290,8 @@ No new configuration keys or flags are introduced. Existing `AgentScratchPattern
 
 ### Security
 
-- Subfleet is a single-owner local tool (`ASM.01`). Host path protections remain strictly enforced: every `worktree_path` passes `DirResolver.ResolveWorkingDirectory` (lexical and symlink-hop denial), `CheckoutGuarded` exclusion, `ListLinkedWorktrees` live membership, `InspectCheckout` (`Root == physical` and matching `GitCommonDir`), and (on direct operation admission) `RootReader.Worktree(ctx, physical) == physical`.
-- Paths outside the active repository's live worktree inventory, unrelated repositories, bare/prunable entries, rollback-owned `creating` trees, and protected directories are rejected across all read, write, file-grant, codenav, terminal, and live-watch paths (`NRQ.01`).
+- Subfleet is a single-owner local tool (`ASM.01`). Every `worktree_path` passes `DirResolver.ResolveWorkingDirectory` (physical directory resolution), `CheckoutGuarded` exclusion, `ListLinkedWorktrees` live membership, `InspectCheckout` (`Root == physical` and matching `GitCommonDir`), and (on direct operation admission) `RootReader.Worktree(ctx, physical) == physical`.
+- Paths outside the active repository's live worktree inventory, unrelated repositories, bare/prunable entries, and rollback-owned `creating` trees are rejected across all read, write, file-grant, codenav, terminal, and live-watch paths (`NRQ.01`).
 - Unregistered and imported external worktrees expose no disk deletion or `git worktree remove` code path.
 
 ### Reliability and Observability

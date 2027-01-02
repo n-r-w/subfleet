@@ -17,14 +17,14 @@ func (s *Service) CommittedDiff(
 	ctx context.Context,
 	root, baseRef, path string,
 ) (gitops.CommittedFile, review.ComparisonSection, error) {
-	if err := s.pathError(root, path); err != nil {
+	if err := pathError(path); err != nil {
 		return gitops.CommittedFile{}, review.ComparisonSection{}, err
 	}
 	c, err := s.committedComparison(ctx, root, baseRef)
 	if err != nil {
 		return gitops.CommittedFile{}, review.ComparisonSection{}, err
 	}
-	return s.historicalDiff(ctx, root, path, c, committedSection)
+	return historicalDiff(ctx, root, path, c, committedSection)
 }
 
 // CommitFileDiff returns metadata and one bounded comparison section for a file in a single commit.
@@ -32,24 +32,24 @@ func (s *Service) CommitFileDiff(
 	ctx context.Context,
 	root, commit, path string,
 ) (gitops.CommittedFile, review.ComparisonSection, error) {
-	if err := s.pathError(root, path); err != nil {
+	if err := pathError(path); err != nil {
 		return gitops.CommittedFile{}, review.ComparisonSection{}, err
 	}
 	c, err := s.commitComparison(ctx, root, commit)
 	if err != nil {
 		return gitops.CommittedFile{}, review.ComparisonSection{}, err
 	}
-	return s.historicalDiff(ctx, root, path, c, commitSection)
+	return historicalDiff(ctx, root, path, c, commitSection)
 }
 
 // historicalDiff admits a single path, inspects raw metadata/stats, and builds one exclusive section.
-func (s *Service) historicalDiff(
+func historicalDiff(
 	ctx context.Context,
 	root, path string,
 	c comparison,
 	layerName string,
 ) (gitops.CommittedFile, review.ComparisonSection, error) {
-	file, err := s.admittedFile(ctx, root, path, c)
+	file, err := comparisonFile(ctx, root, path, c)
 	if err != nil {
 		return gitops.CommittedFile{}, review.ComparisonSection{}, err
 	}

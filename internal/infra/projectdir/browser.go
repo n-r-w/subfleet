@@ -15,7 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
-// Browser inspects host and project paths and performs rooted project writes under the daemon's path policy.
+// Browser inspects host and project paths and performs rooted project writes.
 type Browser struct {
 	files    *hostfile.Service
 	homePath string // Absolute home path, if known.
@@ -49,7 +49,7 @@ func (s *Browser) ValidateProjectFile(ctx context.Context, root, relPath string)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
 	}
-	dir, err := s.openProject(root)
+	dir, err := openProject(root)
 	if err != nil {
 		return "", err
 	}
@@ -79,17 +79,13 @@ func validProjectPath(path string) bool {
 
 // projectRoot confines metadata probes to a verified directory.
 type projectRoot struct {
-	root  *os.Root // Scope of relative filesystem operations.
-	files *hostfile.Service
+	root *os.Root // Scope of relative filesystem operations.
 }
 
-// openProject checks policy before accessing the supplied directory.
-func (s *Browser) openProject(path string) (projectRoot, error) {
+// openProject opens an absolute directory without following a final symlink.
+func openProject(path string) (projectRoot, error) {
 	if !filepath.IsAbs(path) {
 		return projectRoot{}, filebrowser.ErrInvalidPath
-	}
-	if s.files.IsDenied(path) {
-		return projectRoot{}, filebrowser.ErrProtected
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -100,21 +96,12 @@ func (s *Browser) openProject(path string) (projectRoot, error) {
 	}
 	root, err := os.OpenRoot(path)
 	return projectRoot{
-		root:  root,
-		files: s.files,
+		root: root,
 	}, err
 }
 
-// denied checks a relative candidate without probing the filesystem.
-func (p projectRoot) denied(path string) bool {
-	return p.files.IsDenied(filepath.Join(p.root.Name(), filepath.FromSlash(path)))
-}
-
-// stat rejects links and denied paths, including intermediate components, before traversal.
+// stat rejects links, including intermediate components, before traversal.
 func (p projectRoot) stat(path string) (fs.FileInfo, error) {
-	if p.denied(path) {
-		return nil, filebrowser.ErrProtected
-	}
 	for i := range len(path) {
 		if path[i] != '/' {
 			continue
@@ -132,9 +119,6 @@ func (p projectRoot) stat(path string) (fs.FileInfo, error) {
 
 // lstat checks one already-reached path without following its final component.
 func (p projectRoot) lstat(path string) (fs.FileInfo, error) {
-	if p.denied(path) {
-		return nil, filebrowser.ErrProtected
-	}
 	info, err := p.root.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -148,7 +132,7 @@ func (p projectRoot) lstat(path string) (fs.FileInfo, error) {
 // unavailableEntry identifies paths that should be omitted from discovery.
 func unavailableEntry(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, filebrowser.ErrNotRegular) ||
-		errors.Is(err, filebrowser.ErrProtected) || errors.Is(err, filebrowser.ErrNotDirectory)
+		errors.Is(err, filebrowser.ErrNotDirectory)
 }
 
 // browserEntry projects already-validated metadata into a browser result.

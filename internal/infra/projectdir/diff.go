@@ -115,8 +115,7 @@ func layerOriginal(file *review.Change, index bool) mo.Option[string] {
 	return mo.None[string]()
 }
 
-// Batch only the paths admitted for this layer. In particular, never run an
-// unrestricted content diff to obtain counts for a partially protected tree.
+// Batch paths for this layer within the command argument limit.
 func countLines(ctx context.Context, root string, files []review.Change, index bool) error {
 	const maxArgs = 64 << 10
 	batch := make(map[string]*review.Change)

@@ -53,7 +53,7 @@ export function useCheckoutIdentity(
   const current =
     git && checkout.isSuccess && !checkout.isPlaceholderData ? checkout.data : undefined;
   const code = git && checkout.error instanceof ApiError ? checkout.error.review?.code : undefined;
-  const disappeared = code === 'missing_directory' || code === 'stale' || code === 'protected';
+  const disappeared = code === 'missing_directory' || code === 'stale';
   const previous = useRef<string>(undefined);
   const priorCoverage = useRef<
     | {

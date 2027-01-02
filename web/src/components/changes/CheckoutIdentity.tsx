@@ -3,7 +3,6 @@ import { ApiError } from '../../api/client';
 import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { ChangesRefresh } from './ChangesRefresh';
 import { RemovedCheckoutsDisclosure, type ReviewWorkspace } from './CheckoutSwitcher';
-import { restrictedPathsNotice } from './changeFiles';
 import { isCheckoutUnavailable, Problem } from './checkoutView';
 import { GitErrorNotice } from './GitErrorNotice';
 import type { useReviewStatus } from './reviewPair';
@@ -79,7 +78,6 @@ export function CheckoutIdentity({
             onDismiss={() => setDismissedInitial(initial)}
           />
         )}
-        {data?.restricted && <div>{restrictedPathsNotice}</div>}
         {actions}
       </div>
       {controls}

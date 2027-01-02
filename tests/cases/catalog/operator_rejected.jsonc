@@ -1,17 +1,14 @@
-// Verify typed binding and caller errors before any version probe starts.
+// Verify query validation before any version probe starts.
 {
-  "name": "Operator rejects invalid caller queries",
+  "name": "Operator rejects malformed queries and invalid agent selectors",
   "steps": [
     // Arrange a catalog whose version probe leaves a marker if invoked.
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"fixture": "catalog"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
-    // Act by sending malformed query syntax, a duplicate caller parameter, and an obsolete caller.
-    {"id": "semicolon", "kind": "action", "handler": "CallHTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited;unused=1", "capture_headers": ["Mcp-Session-Id"]},
-      // Assert that binding errors return bad requests and the obsolete caller is rejected.
-      "expect": {"status": 400, "body": {"error": {"$matches": "invalid semicolon separator in query"}}, "media_type": "application/json", "headers": {"Mcp-Session-Id": []}}},
-    {"id": "escape", "kind": "action", "handler": "CallHTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited%2", "capture_headers": ["Mcp-Session-Id"]}, "expect": {"status": 400, "body": {"error": {"$matches": "invalid URL escape \"%2\""}}, "media_type": "application/json", "headers": {"Mcp-Session-Id": []}}},
-    {"id": "duplicate", "kind": "action", "handler": "CallHTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=limited&caller=default", "capture_headers": ["Mcp-Session-Id"]}, "expect": {"status": 400, "body": {"error": {"$matches": "caller"}}, "media_type": "application/json", "headers": {"Mcp-Session-Id": []}}},
-    {"id": "denied", "kind": "action", "handler": "CallHTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "caller=nope", "capture_headers": ["Mcp-Session-Id"]}, "expect": {"status": 400, "body": {"error": {"$matches": "caller"}}, "media_type": "application/json", "headers": {"Mcp-Session-Id": []}}},
+    // Act by sending malformed query syntax.
+    {"id": "semicolon", "kind": "action", "handler": "CallHTTP", "request": {"method": "GET", "path": "/api/v1/agents", "raw_query": "key=value;unused=1", "capture_headers": ["Mcp-Session-Id"]},
+      // Assert that binding errors return bad requests.
+      "expect": {"status": 400, "body": {"error": {"$not_empty": true}}, "media_type": "application/json", "headers": {"Mcp-Session-Id": []}}},
     {"id":"filter00","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent="},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
     {"id":"filter01","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent="},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
     {"id":"filter10","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=%20a"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
@@ -20,8 +17,6 @@
     {"id":"filter21","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=host&agent=other"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
     {"id":"filter30","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=*"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
     {"id":"filter31","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=*"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
-    {"id":"filter40","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"caller=old"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
-    {"id":"filter41","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"caller=old"},"expect_mode":"partial","expect":{"status":400,"body":{"error":{"$not_empty":true}}}},
     // Act with malformed decoded selectors and a valid UTF-8 name that has no sessions.
     {"id":"encoding","kind":"action","handler":"CallHTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=%FF","capture_headers":["Mcp-Session-Id"]},
       // Assert only malformed selectors fail and the unmatched name is preserved.

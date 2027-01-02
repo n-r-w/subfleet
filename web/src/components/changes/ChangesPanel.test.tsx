@@ -232,8 +232,21 @@ it('stages the working copy and unstages both paths of a rename', async () => {
 // Destructive scope is captured at confirmation, not re-expanded when the checkout updates.
 it('deletes only confirmed untracked leaves and discards only tracked changes', async () => {
   // Arrange
-  const fixture = installCheckout(mixedChanges);
+  const fixture = installCheckout({
+    ...mixedChanges,
+    files: [
+      ...mixedChanges.files,
+      { path: 'nested', preview: 'directory', index: { status: '' }, worktree: { status: '?' } },
+    ],
+  });
   browse('/tasks/orch-alpha?panel=changes');
+  // Act
+  const nested = within(
+    (await screen.findByRole('button', { name: 'nested' })).parentElement as HTMLElement,
+  );
+  // Assert only file leaves offer mutations.
+  expect(nested.getByText('directory')).toBeVisible();
+  expect(nested.queryByRole('button', { name: /Stage|Delete/ })).toBeNull();
   // Act
   fireEvent.click(await screen.findByRole('button', { name: 'Changes actions' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete untracked files (1)' }));
@@ -1071,7 +1084,6 @@ it('renders conflicts in a dedicated tree group without duplicating them in the 
     root: '/work/repo',
     branch: 'master',
     unborn: false,
-    restricted: false,
 
     git_state: {
       ...checkoutState,
@@ -1140,34 +1152,6 @@ it('renders conflicts in a dedicated tree group without duplicating them in the 
     (url) => url.searchParams.get('path') === 'internal/driver/acp.go',
   );
   expect(conflictRead?.searchParams.get('layer')).toBe('unstaged');
-});
-
-// Protected-only conflicts omit an empty Conflicts group while retaining the header notice.
-it('keeps the single-line conflict notice when host policy hides every conflicted file', async () => {
-  // Arrange a conflicted checkout whose visible file list has no unmerged entries.
-  installCheckout({
-    root: '/work/repo',
-    branch: 'master',
-    unborn: false,
-    restricted: true,
-
-    git_state: {
-      ...checkoutState,
-      branch: 'master',
-      has_conflicts: true,
-      conflict_files: [],
-    },
-    files: [],
-  });
-
-  // Act by opening Changes.
-  browse('/tasks/orch-alpha?panel=changes');
-  const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }));
-  const notice = await inspector.findByRole('status');
-
-  // Assert the notice explains why commits are blocked without rendering an empty Conflicts group.
-  expect(notice).toHaveTextContent(/^Resolve conflicts before continuing\.$/);
-  expect(document.querySelector('.sf-git-group[data-group="conflicts"]')).toBeNull();
 });
 
 // Multi-line Git command failures stay compact in the Changes header and disclose verbatim output on demand.

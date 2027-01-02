@@ -35,7 +35,9 @@ CREATE TABLE memory_chunks (
     UNIQUE(conversation_key, anchor_cursor, anchor_slot, block_kind, chunk_index)
 );
 CREATE INDEX memory_chunks_root_time ON memory_chunks(root_task_id, created_at_ms);
-CREATE INDEX memory_chunks_project_time ON memory_chunks(project_key, created_at_ms);
+CREATE INDEX memory_chunks_content_hash ON memory_chunks(content_hash);
+CREATE INDEX memory_chunks_embed_order ON memory_chunks(created_at_ms DESC, id DESC)
+    WHERE block_kind IN ('user', 'assistant', 'outcome');
 CREATE INDEX memory_chunks_conv_order ON memory_chunks(conversation_key, turn_ordinal, anchor_cursor, anchor_slot, chunk_index);
 
 CREATE VIRTUAL TABLE memory_chunks_fts USING fts5(

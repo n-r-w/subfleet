@@ -23,7 +23,6 @@ func TestFileBlameUsesPhysicalSnapshot(t *testing.T) {
 	reader, blame := NewMockHostFileReader(ctrl), NewMockFileBlameReader(ctrl)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, blame, nil, nil)
 	const alias, physical, source = "/alias.go", "/repo/real.go", "source\r\n"
-	reader.EXPECT().IsDenied(alias).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), alias)
 	reader.EXPECT().Open(gomock.Any(), alias).DoAndReturn(func(_ any, _ string) (HostFile, error) {
 		return HostFile{
@@ -63,7 +62,6 @@ func TestFileBlamePreservesCommandDiagnostic(t *testing.T) {
 	reader, blame := NewMockHostFileReader(ctrl), NewMockFileBlameReader(ctrl)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, blame, nil, nil)
 	const path, source = "/repo/app.go", "source\n"
-	reader.EXPECT().IsDenied(path).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), path)
 	reader.EXPECT().Open(gomock.Any(), path).Return(HostFile{
 		Path:    path,
@@ -92,7 +90,6 @@ func TestBlameRejectsLoneCarriageReturn(t *testing.T) {
 	reader := NewMockHostFileReader(ctrl)
 	svc := New(reader, nil, nil, time.Now, "", mo.None[string](), nil, nil, NewMockFileBlameReader(ctrl), nil, nil)
 	const path = "/repo/app.go"
-	reader.EXPECT().IsDenied(path).Return(false)
 	token := svc.IssueGrant(sessionOrigin("s"), path)
 	reader.EXPECT().Open(gomock.Any(), path).Return(HostFile{
 		Path:    path,

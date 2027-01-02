@@ -123,8 +123,6 @@ func (s *Service) saveReviewGrant(
 		errors.Is(err, review.ErrUnknownTask),
 		errors.Is(err, review.ErrUnknownDirectory):
 		return WriteOutcome{}, errors.Join(web.ErrFileGrantInvalid, err)
-	case errors.Is(err, review.ErrProtected):
-		return WriteOutcome{}, errors.Join(web.ErrFileProtectedPath, err)
 	default:
 		return WriteOutcome{}, err
 	}
@@ -164,16 +162,13 @@ func (s *Service) writeRootedGrant(
 	return outcome, nil
 }
 
-// saveHostGrant checks lexical host denial policy before delegating to the host atomic writer.
+// saveHostGrant writes through the original host path with editing limits.
 func (s *Service) saveHostGrant(
 	ctx context.Context,
 	key grantKey,
 	content []byte,
 	expectedHash string,
 ) (WriteOutcome, error) {
-	if s.reader.IsDenied(key.path) {
-		return WriteOutcome{}, web.ErrFileProtectedPath
-	}
 	outcome, err := s.hostWriter.WriteHostFile(
 		ctx,
 		key.path,
@@ -206,10 +201,6 @@ func validTextBytes(data []byte) bool {
 // projectSaveAdmissionError maps re-verification failures for a project-scoped grant save.
 func projectSaveAdmissionError(key grantKey, err error) error {
 	switch {
-	case errors.Is(err, review.ErrProtected),
-		errors.Is(err, ErrDenied),
-		errors.Is(err, workspace.ErrWorkingDirectoryProtected):
-		return web.ErrFileProtectedPath
 	case errors.Is(err, review.ErrStale),
 		errors.Is(err, review.ErrNotRepository),
 		errors.Is(err, workspace.ErrNotGitProject):
@@ -243,7 +234,7 @@ func projectSaveAdmissionError(key grantKey, err error) error {
 }
 
 // saveGrantError maps writer errors into controller file-save errors while preserving
-// conflict hashes and policy privacy.
+// conflict hashes and underlying causes.
 func saveGrantError(key grantKey, err error) error {
 	if conflict, ok := errors.AsType[*ConflictError](err); ok {
 		return &web.FileConflictError{
@@ -252,8 +243,6 @@ func saveGrantError(key grantKey, err error) error {
 		}
 	}
 	switch {
-	case errors.Is(err, ErrDenied):
-		return web.ErrFileProtectedPath
 	case errors.Is(err, ErrInvalidPath):
 		return errors.Join(web.ErrBrowserInvalidInput, err)
 	case errors.Is(err, ErrFileTooLarge):
@@ -274,8 +263,6 @@ func mapCheckoutWriteError(err error) error {
 		}
 	}
 	switch {
-	case errors.Is(err, ErrDenied):
-		return review.ErrProtected
 	case errors.Is(err, ErrInvalidPath):
 		return errors.Join(web.ErrBrowserInvalidInput, err)
 	case errors.Is(err, ErrNotFound):

@@ -71,9 +71,6 @@ func TestReviewCheckoutContext(t *testing.T) {
 	}
 	gomock.InOrder(
 		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(result, nil),
-		r.EXPECT().
-			Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).
-			Return(result, review.ErrProtected),
 		r.EXPECT().Changes(gomock.Any(), target, mo.Some("main"), mo.Some("tip")).Return(Changes{}, nil),
 	)
 	const url = "/api/v1/web/tasks/task/changes?session_id=child&base=main&commit=tip"
@@ -84,12 +81,6 @@ func TestReviewCheckoutContext(t *testing.T) {
 	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &changes))
 	require.Equal(t, new("daemon-user"), changes.HostUser)
 	require.Equal(t, new("project"), changes.ProjectKey)
-
-	// Act and assert the selected checkout reports protection.
-	failed := workspaceHTTP(t, svc, http.MethodGet, url, "")
-	require.Equal(t, 403, failed.Code)
-	var problem webapi.WebReviewError
-	require.NoError(t, json.Unmarshal(failed.Body.Bytes(), &problem))
 
 	// Act on a successful response with no host metadata.
 	unknown := workspaceHTTP(t, svc, http.MethodGet, url, "")

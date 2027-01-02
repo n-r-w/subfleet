@@ -58,7 +58,7 @@ func TestWebFileViewer(t *testing.T) {
 	for _, mode := range []string{"local", "lan"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			// Arrange real artifacts, a synthetic protected tree and a durable state directory shared across starts.
+			// Arrange real artifacts, a synthetic provider tree and a durable state directory shared across starts.
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			cwd, data, outside := t.TempDir(), t.TempDir(), t.TempDir()
@@ -67,16 +67,16 @@ func TestWebFileViewer(t *testing.T) {
 			require.NoError(t, os.Mkdir(filepath.Dir(report), 0o700))
 			require.NoError(t, os.WriteFile(secret, []byte("synthetic only"), 0o600))
 			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "alias.txt")))
-			require.NoError(t, os.Symlink(data, filepath.Join(cwd, "protected-folder")))
+			require.NoError(t, os.Symlink(data, filepath.Join(cwd, "provider-folder")))
 			require.NoError(t, os.Mkdir(filepath.Join(cwd, "folder"), 0o700))
-			// The legacy picker must ignore a Git marker that resolves into the synthetic denied tree.
+			// The Git marker resolves into the synthetic provider tree.
 			require.NoError(t, os.Symlink(secret, filepath.Join(cwd, "folder", ".git")))
 			require.NoError(t, os.Symlink("deleted.txt", filepath.Join(cwd, "linked.txt")))
 			require.NoError(t, os.Symlink("absent.txt", filepath.Join(cwd, "broken.txt")))
 			for _, name := range []string{"deleted.txt", "private.txt", "replaced.txt"} {
 				require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte("temporary"), 0o600))
 			}
-			reportBody := "# Report\n[next](next.md) ![local](local.png) [protected](../synthetic.secret)"
+			reportBody := "# Report\n[next](next.md) ![local](local.png) [sample](../synthetic.secret)"
 			require.NoError(t, os.WriteFile(filepath.Join(data, "brain", "next.md"), []byte("# Next"), 0o600))
 			require.NoError(
 				t,
@@ -136,6 +136,7 @@ func TestWebFileViewer(t *testing.T) {
 				"private.txt",
 				"folder",
 				"alias.txt",
+				secret,
 				"linked.txt",
 				"broken.txt",
 				"absent.txt",
@@ -145,7 +146,7 @@ func TestWebFileViewer(t *testing.T) {
 				targets = append(targets, a.target)
 			}
 			var answer strings.Builder
-			for _, target := range append(targets, secret, "https://example.com", "#summary") {
+			for _, target := range append(targets, "https://example.com", "#summary") {
 				fmt.Fprintf(&answer, "[artifact](%s)\n", target)
 			}
 			answer.WriteString("See `./source.go#L2-L3` and ./empty.txt")
@@ -160,7 +161,7 @@ func TestWebFileViewer(t *testing.T) {
   state_dir: %q
 %sbackends:
   fake: {type: pi, bin: %q}
-  protected: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}
+  fixture: {type: acp, profile: antigravity, env: {GEMINI_CLI_HOME: %q}}
 agents:
   worker: {backend: fake, description: Test worker}
 `, t.TempDir(), web, bin, data)
@@ -187,7 +188,7 @@ agents:
 				require.NoError(t, json.Unmarshal(body, &availability))
 				require.ElementsMatch(
 					t,
-					[]string{old, links["linked.txt"], links["replaced.txt"]},
+					[]string{old, links["linked.txt"], links["replaced.txt"], links["alias.txt"]},
 					availability.Available,
 				)
 				require.Equal(t, []string{"unknown"}, availability.Expired)
@@ -292,7 +293,7 @@ agents:
 				if tampered == old {
 					tampered = "B" + old[1:]
 				}
-				for _, invalid := range []string{strings.Repeat("A", len(old)), tampered, "not!valid", links["alias.txt"]} {
+				for _, invalid := range []string{strings.Repeat("A", len(old)), tampered, "not!valid"} {
 					checkViewerError(t, endpoint, invalid, 404, "grant_invalid", "", "")
 				}
 			}()
@@ -580,7 +581,7 @@ func viewerLinks(
 					require.Equal(t, new(3), link.LineEnd)
 				}
 			}
-			// The direct synthetic secret, external URL and in-document anchor must have no grants.
+			// The external URL and in-document anchor must have no grants.
 			require.ElementsMatch(t, targets, got)
 		}
 	}
@@ -617,12 +618,15 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 		require.Equal(t, new(int64(viewerLimit)), preview.PreviewLimitBytes)
 	}
 	if a.kind == operator.WebFilePreviewMarkdown {
-		// Assert the synthetic protected path has no grant.
+		// Assert relative links include the parent directory sample.
 		require.NotNil(t, preview.FileLinks)
 		links := *preview.FileLinks
-		require.Len(t, links, 2)
+		require.Len(t, links, 3)
 		require.Equal(t, "next.md", links[0].RawTarget)
 		require.Equal(t, "local.png", links[1].RawTarget)
+		require.Equal(t, "../synthetic.secret", links[2].RawTarget)
+		_, sample := viewerRequest(t, e, http.MethodGet, viewerAPI+links[2].Token+"/content", nil, 200)
+		require.Equal(t, "synthetic only", string(sample))
 		// Act by following the relative reference outside the session working directory.
 		_, next := viewerRequest(t, e, http.MethodGet, viewerAPI+links[0].Token, nil, 200)
 		var child operator.WebFileResponse

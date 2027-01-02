@@ -15,7 +15,6 @@ var (
 	ErrInvalidPath  = errors.New("invalid path")
 	ErrNotDirectory = errors.New("not a directory")
 	ErrNotRegular   = errors.New("not a regular project file")
-	ErrProtected    = errors.New("protected path")
 )
 
 // Workspaces supplies existence and directory verification for supported workspace owners.
@@ -51,8 +50,8 @@ type BrowserFS interface {
 	) (SearchListing, error)
 	// DecorateProjectFiles reads Git decorations for the visible project-relative paths.
 	DecorateProjectFiles(ctx context.Context, root string, paths []string) (Decorations, error)
-	// ResolveProjectDirectory admits an existing, non-symlink project directory and supplies lexical pruning.
-	ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, func(string) bool, error)
+	// ResolveProjectDirectory admits an existing, non-symlink project directory.
+	ResolveProjectDirectory(ctx context.Context, root, relPath string) (string, error)
 	// ResolveHostDirectory admits an existing host directory without enumerating its contents.
 	ResolveHostDirectory(rawPath string) (string, error)
 	ValidateProjectFile(ctx context.Context, root, relPath string) (string, error)
@@ -69,8 +68,6 @@ type BrowserFS interface {
 type Decorations struct {
 	// Entries maps relative paths to their independent ignore and status facts.
 	Entries map[string]Decoration
-	// Restricted reports withheld paths.
-	Restricted bool
 	// Error describes a failed Git decoration read.
 	Error string
 }

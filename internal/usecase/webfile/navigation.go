@@ -192,7 +192,7 @@ func (w *navigationWorkspace) Grant(ctx context.Context, path, physical string) 
 	}, nil
 }
 
-// admit keeps in-root candidates subject to project policy even if host policy would permit them.
+// admit keeps in-root candidates subject to project policy even when reached through host links.
 func (w *navigationWorkspace) admit(ctx context.Context, path string) (grantKey, sourceSnapshot, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return grantKey{}, sourceSnapshot{}, web.ErrFileGrantInvalid

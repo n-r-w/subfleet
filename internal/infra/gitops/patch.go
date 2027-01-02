@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -50,14 +49,11 @@ func (s *Service) commitComparison(ctx context.Context, root, ref string) (compa
 	}, nil
 }
 
-// admittedFile finds a comparison entry only after both of its endpoints pass policy.
-func (s *Service) admittedFile(ctx context.Context, root, path string, c comparison) (gitops.CommittedFile, error) {
-	files, excluded, err := s.changedPaths(ctx, root, c)
+// comparisonFile finds the requested destination in a validated comparison.
+func comparisonFile(ctx context.Context, root, path string, c comparison) (gitops.CommittedFile, error) {
+	files, err := changedPaths(ctx, root, c)
 	if err != nil {
 		return gitops.CommittedFile{}, err
-	}
-	if slices.Contains(excluded, literalExclude+path) {
-		return gitops.CommittedFile{}, review.ErrProtected
 	}
 	for i := range files {
 		if files[i].Path == path {
@@ -116,7 +112,7 @@ type rawEntry struct {
 	oldOID, newOID string
 }
 
-// rawDiffEntry verifies the literal selection yields only the admitted file.
+// rawDiffEntry verifies the literal selection yields only the selected file.
 func rawDiffEntry(ctx context.Context, root string, c comparison, file gitops.CommittedFile) (rawEntry, error) {
 	const rawDiff, noAbbrev = "--raw", "--no-abbrev"
 	raw, err := output(ctx, root, read|literal, append(c.args(rawDiff, noAbbrev, zero), diffPaths(file)...)...)

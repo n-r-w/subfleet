@@ -15227,7 +15227,7 @@ type FindWebCodeDefinitionResponse struct {
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *FindWebCodeDefinition403JSONResponseBody
+	JSON403 *WebFileErrorDetail
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *FindWebCodeDefinition404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -15253,7 +15253,7 @@ func (r FindWebCodeDefinitionResponse) GetJSON400() *ErrorDetail {
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r FindWebCodeDefinitionResponse) GetJSON403() *FindWebCodeDefinition403JSONResponseBody {
+func (r FindWebCodeDefinitionResponse) GetJSON403() *WebFileErrorDetail {
 	return r.JSON403
 }
 
@@ -15324,7 +15324,7 @@ type FindWebCodeReferencesResponse struct {
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *FindWebCodeReferences403JSONResponseBody
+	JSON403 *WebFileErrorDetail
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *FindWebCodeReferences404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -15350,7 +15350,7 @@ func (r FindWebCodeReferencesResponse) GetJSON400() *ErrorDetail {
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r FindWebCodeReferencesResponse) GetJSON403() *FindWebCodeReferences403JSONResponseBody {
+func (r FindWebCodeReferencesResponse) GetJSON403() *WebFileErrorDetail {
 	return r.JSON403
 }
 
@@ -16318,8 +16318,6 @@ type GitWritingBackendsResponse struct {
 	JSON200 *WebWritingBackendsResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -16342,11 +16340,6 @@ func (r GitWritingBackendsResponse) GetJSON200() *WebWritingBackendsResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitWritingBackendsResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitWritingBackendsResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -17634,8 +17627,6 @@ type GetProjectChangesResponse struct {
 	JSON200 *WebChanges
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -17656,11 +17647,6 @@ func (r GetProjectChangesResponse) GetJSON200() *WebChanges {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetProjectChangesResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetProjectChangesResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -17807,8 +17793,6 @@ type GetProjectDiffResponse struct {
 	JSON200 *WebDiff
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -17829,11 +17813,6 @@ func (r GetProjectDiffResponse) GetJSON200() *WebDiff {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetProjectDiffResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetProjectDiffResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -17898,7 +17877,7 @@ type SaveProjectDiffFileResponse struct {
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *SaveProjectDiffFile403JSONResponseBody
+	JSON403 *WebFileErrorDetail
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *SaveProjectDiffFile404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -17924,7 +17903,7 @@ func (r SaveProjectDiffFileResponse) GetJSON400() *ErrorDetail {
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r SaveProjectDiffFileResponse) GetJSON403() *SaveProjectDiffFile403JSONResponseBody {
+func (r SaveProjectDiffFileResponse) GetJSON403() *WebFileErrorDetail {
 	return r.JSON403
 }
 
@@ -18457,8 +18436,6 @@ type ProjectGitCheckoutResponse struct {
 	JSON200 *WebGitCheckoutResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18481,11 +18458,6 @@ func (r ProjectGitCheckoutResponse) GetJSON200() *WebGitCheckoutResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitCheckoutResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitCheckoutResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -18554,8 +18526,6 @@ type ProjectGitCommitResponse struct {
 	JSON200 *WebGitCommitResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18578,11 +18548,6 @@ func (r ProjectGitCommitResponse) GetJSON200() *WebGitCommitResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitCommitResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitCommitResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -18651,8 +18616,6 @@ type ProjectGitDeleteUntrackedResponse struct {
 	JSON200 *WebGitDeleteUntrackedResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18675,11 +18638,6 @@ func (r ProjectGitDeleteUntrackedResponse) GetJSON200() *WebGitDeleteUntrackedRe
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitDeleteUntrackedResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitDeleteUntrackedResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -18748,8 +18706,6 @@ type ProjectGitDiscardResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18772,11 +18728,6 @@ func (r ProjectGitDiscardResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitDiscardResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitDiscardResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -18845,8 +18796,6 @@ type ProjectGitDraftCommitResponse struct {
 	JSON200 *WebGitDraftCommitResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18869,11 +18818,6 @@ func (r ProjectGitDraftCommitResponse) GetJSON200() *WebGitDraftCommitResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitDraftCommitResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitDraftCommitResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -18942,8 +18886,6 @@ type ProjectGitDraftReviewResponse struct {
 	JSON200 *WebGitDraftReviewResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -18966,11 +18908,6 @@ func (r ProjectGitDraftReviewResponse) GetJSON200() *WebGitDraftReviewResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitDraftReviewResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitDraftReviewResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19039,8 +18976,6 @@ type ProjectGitFetchResponse struct {
 	JSON200 *WebGitFetchResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19063,11 +18998,6 @@ func (r ProjectGitFetchResponse) GetJSON200() *WebGitFetchResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitFetchResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitFetchResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19136,8 +19066,6 @@ type ProjectGitPullResponse struct {
 	JSON200 *WebGitPullResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19160,11 +19088,6 @@ func (r ProjectGitPullResponse) GetJSON200() *WebGitPullResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitPullResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitPullResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19233,8 +19156,6 @@ type ProjectGitPushResponse struct {
 	JSON200 *WebGitPushResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19257,11 +19178,6 @@ func (r ProjectGitPushResponse) GetJSON200() *WebGitPushResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitPushResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitPushResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19330,8 +19246,6 @@ type ProjectGitReviewStatusResponse struct {
 	JSON200 *WebGitReviewStatus
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19354,11 +19268,6 @@ func (r ProjectGitReviewStatusResponse) GetJSON200() *WebGitReviewStatus {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitReviewStatusResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitReviewStatusResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19427,8 +19336,6 @@ type ProjectGitCreateReviewResponse struct {
 	JSON200 *WebGitCreateReviewResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19451,11 +19358,6 @@ func (r ProjectGitCreateReviewResponse) GetJSON200() *WebGitCreateReviewResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitCreateReviewResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitCreateReviewResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19524,8 +19426,6 @@ type ProjectGitStageResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19548,11 +19448,6 @@ func (r ProjectGitStageResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitStageResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitStageResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -19621,8 +19516,6 @@ type ProjectGitUnstageResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -19645,11 +19538,6 @@ func (r ProjectGitUnstageResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ProjectGitUnstageResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ProjectGitUnstageResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -20145,8 +20033,6 @@ type ListWebProjectTerminalsResponse struct {
 	JSON200 *WebTerminalListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -20165,11 +20051,6 @@ func (r ListWebProjectTerminalsResponse) GetJSON200() *WebTerminalListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListWebProjectTerminalsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ListWebProjectTerminalsResponse) GetJSON403() *WebTerminalError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -20228,8 +20109,6 @@ type CreateWebProjectTerminalResponse struct {
 	JSON201 *WebTerminalSession
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -20248,11 +20127,6 @@ func (r CreateWebProjectTerminalResponse) GetJSON201() *WebTerminalSession {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CreateWebProjectTerminalResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r CreateWebProjectTerminalResponse) GetJSON403() *WebTerminalError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -21440,8 +21314,6 @@ type GetChangesResponse struct {
 	JSON200 *WebChanges
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -21462,11 +21334,6 @@ func (r GetChangesResponse) GetJSON200() *WebChanges {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetChangesResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetChangesResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -21528,8 +21395,6 @@ type GetCheckoutObservationResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WebTaskWorktree
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -21545,11 +21410,6 @@ type GetCheckoutObservationResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetCheckoutObservationResponse) GetJSON200() *WebTaskWorktree {
 	return r.JSON200
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetCheckoutObservationResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -21611,8 +21471,6 @@ type GetTaskCheckoutsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WebTaskCheckouts
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -21628,11 +21486,6 @@ type GetTaskCheckoutsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetTaskCheckoutsResponse) GetJSON200() *WebTaskCheckouts {
 	return r.JSON200
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetTaskCheckoutsResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -21758,8 +21611,6 @@ type GetDiffResponse struct {
 	JSON200 *WebDiff
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -21780,11 +21631,6 @@ func (r GetDiffResponse) GetJSON200() *WebDiff {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetDiffResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetDiffResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -21849,7 +21695,7 @@ type SaveTaskDiffFileResponse struct {
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *SaveTaskDiffFile403JSONResponseBody
+	JSON403 *WebFileErrorDetail
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *SaveTaskDiffFile404JSONResponseBody
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -21875,7 +21721,7 @@ func (r SaveTaskDiffFileResponse) GetJSON400() *ErrorDetail {
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r SaveTaskDiffFileResponse) GetJSON403() *SaveTaskDiffFile403JSONResponseBody {
+func (r SaveTaskDiffFileResponse) GetJSON403() *WebFileErrorDetail {
 	return r.JSON403
 }
 
@@ -22194,8 +22040,6 @@ type GitCheckoutResponse struct {
 	JSON200 *WebGitCheckoutResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22218,11 +22062,6 @@ func (r GitCheckoutResponse) GetJSON200() *WebGitCheckoutResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitCheckoutResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitCheckoutResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22291,8 +22130,6 @@ type GitCommitResponse struct {
 	JSON200 *WebGitCommitResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22315,11 +22152,6 @@ func (r GitCommitResponse) GetJSON200() *WebGitCommitResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitCommitResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitCommitResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22388,8 +22220,6 @@ type GitDeleteUntrackedResponse struct {
 	JSON200 *WebGitDeleteUntrackedResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22412,11 +22242,6 @@ func (r GitDeleteUntrackedResponse) GetJSON200() *WebGitDeleteUntrackedResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitDeleteUntrackedResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitDeleteUntrackedResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22485,8 +22310,6 @@ type GitDiscardResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22509,11 +22332,6 @@ func (r GitDiscardResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitDiscardResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitDiscardResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22582,8 +22400,6 @@ type GitDraftCommitResponse struct {
 	JSON200 *WebGitDraftCommitResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22606,11 +22422,6 @@ func (r GitDraftCommitResponse) GetJSON200() *WebGitDraftCommitResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitDraftCommitResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitDraftCommitResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22679,8 +22490,6 @@ type GitDraftReviewResponse struct {
 	JSON200 *WebGitDraftReviewResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22703,11 +22512,6 @@ func (r GitDraftReviewResponse) GetJSON200() *WebGitDraftReviewResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitDraftReviewResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitDraftReviewResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22776,8 +22580,6 @@ type GitFetchResponse struct {
 	JSON200 *WebGitFetchResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22800,11 +22602,6 @@ func (r GitFetchResponse) GetJSON200() *WebGitFetchResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitFetchResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitFetchResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22873,8 +22670,6 @@ type GitPullResponse struct {
 	JSON200 *WebGitPullResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22897,11 +22692,6 @@ func (r GitPullResponse) GetJSON200() *WebGitPullResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitPullResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitPullResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -22970,8 +22760,6 @@ type GitPushResponse struct {
 	JSON200 *WebGitPushResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -22994,11 +22782,6 @@ func (r GitPushResponse) GetJSON200() *WebGitPushResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitPushResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitPushResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -23067,8 +22850,6 @@ type GitReviewStatusResponse struct {
 	JSON200 *WebGitReviewStatus
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -23091,11 +22872,6 @@ func (r GitReviewStatusResponse) GetJSON200() *WebGitReviewStatus {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitReviewStatusResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitReviewStatusResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -23164,8 +22940,6 @@ type GitCreateReviewResponse struct {
 	JSON200 *WebGitCreateReviewResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -23188,11 +22962,6 @@ func (r GitCreateReviewResponse) GetJSON200() *WebGitCreateReviewResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitCreateReviewResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitCreateReviewResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -23261,8 +23030,6 @@ type GitStageResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -23285,11 +23052,6 @@ func (r GitStageResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitStageResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitStageResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -23358,8 +23120,6 @@ type GitUnstageResponse struct {
 	JSON200 *WebGitActionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *WebGitError
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebGitError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebGitError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -23382,11 +23142,6 @@ func (r GitUnstageResponse) GetJSON200() *WebGitActionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GitUnstageResponse) GetJSON400() *WebGitError {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GitUnstageResponse) GetJSON403() *WebGitError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -23509,8 +23264,6 @@ type GetMentionsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WebMentions
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebReviewError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebReviewError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -23526,11 +23279,6 @@ type GetMentionsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetMentionsResponse) GetJSON200() *WebMentions {
 	return r.JSON200
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetMentionsResponse) GetJSON403() *WebReviewError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -24703,8 +24451,6 @@ type ListWebTerminalsResponse struct {
 	JSON200 *WebTerminalListResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -24723,11 +24469,6 @@ func (r ListWebTerminalsResponse) GetJSON200() *WebTerminalListResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListWebTerminalsResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ListWebTerminalsResponse) GetJSON403() *WebTerminalError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -24786,8 +24527,6 @@ type CreateWebTerminalResponse struct {
 	JSON201 *WebTerminalSession
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorDetail
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *WebTerminalError
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebTerminalError
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -24806,11 +24545,6 @@ func (r CreateWebTerminalResponse) GetJSON201() *WebTerminalSession {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CreateWebTerminalResponse) GetJSON400() *ErrorDetail {
 	return r.JSON400
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r CreateWebTerminalResponse) GetJSON403() *WebTerminalError {
-	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -29100,7 +28834,7 @@ func ParseFindWebCodeDefinitionResponse(rsp *http.Response) (*FindWebCodeDefinit
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest FindWebCodeDefinition403JSONResponseBody
+		var dest WebFileErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -29182,7 +28916,7 @@ func ParseFindWebCodeReferencesResponse(rsp *http.Response) (*FindWebCodeReferen
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest FindWebCodeReferences403JSONResponseBody
+		var dest WebFileErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -29980,13 +29714,6 @@ func ParseGitWritingBackendsResponse(rsp *http.Response) (*GitWritingBackendsRes
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -30985,13 +30712,6 @@ func ParseGetProjectChangesResponse(rsp *http.Response) (*GetProjectChangesRespo
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -31128,13 +30848,6 @@ func ParseGetProjectDiffResponse(rsp *http.Response) (*GetProjectDiffResponse, e
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -31204,7 +30917,7 @@ func ParseSaveProjectDiffFileResponse(rsp *http.Response) (*SaveProjectDiffFileR
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest SaveProjectDiffFile403JSONResponseBody
+		var dest WebFileErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -31658,13 +31371,6 @@ func ParseProjectGitCheckoutResponse(rsp *http.Response) (*ProjectGitCheckoutRes
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -31739,13 +31445,6 @@ func ParseProjectGitCommitResponse(rsp *http.Response) (*ProjectGitCommitRespons
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -31822,13 +31521,6 @@ func ParseProjectGitDeleteUntrackedResponse(rsp *http.Response) (*ProjectGitDele
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -31903,13 +31595,6 @@ func ParseProjectGitDiscardResponse(rsp *http.Response) (*ProjectGitDiscardRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -31986,13 +31671,6 @@ func ParseProjectGitDraftCommitResponse(rsp *http.Response) (*ProjectGitDraftCom
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -32067,13 +31745,6 @@ func ParseProjectGitDraftReviewResponse(rsp *http.Response) (*ProjectGitDraftRev
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -32150,13 +31821,6 @@ func ParseProjectGitFetchResponse(rsp *http.Response) (*ProjectGitFetchResponse,
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -32231,13 +31895,6 @@ func ParseProjectGitPullResponse(rsp *http.Response) (*ProjectGitPullResponse, e
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -32314,13 +31971,6 @@ func ParseProjectGitPushResponse(rsp *http.Response) (*ProjectGitPushResponse, e
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -32395,13 +32045,6 @@ func ParseProjectGitReviewStatusResponse(rsp *http.Response) (*ProjectGitReviewS
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -32478,13 +32121,6 @@ func ParseProjectGitCreateReviewResponse(rsp *http.Response) (*ProjectGitCreateR
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -32560,13 +32196,6 @@ func ParseProjectGitStageResponse(rsp *http.Response) (*ProjectGitStageResponse,
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -32641,13 +32270,6 @@ func ParseProjectGitUnstageResponse(rsp *http.Response) (*ProjectGitUnstageRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -33046,13 +32668,6 @@ func ParseListWebProjectTerminalsResponse(rsp *http.Response) (*ListWebProjectTe
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebTerminalError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -33113,13 +32728,6 @@ func ParseCreateWebProjectTerminalResponse(rsp *http.Response) (*CreateWebProjec
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebTerminalError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError
@@ -34029,13 +33637,6 @@ func ParseGetChangesResponse(rsp *http.Response) (*GetChangesResponse, error) {
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -34097,13 +33698,6 @@ func ParseGetCheckoutObservationResponse(rsp *http.Response) (*GetCheckoutObserv
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -34164,13 +33758,6 @@ func ParseGetTaskCheckoutsResponse(rsp *http.Response) (*GetTaskCheckoutsRespons
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
@@ -34287,13 +33874,6 @@ func ParseGetDiffResponse(rsp *http.Response) (*GetDiffResponse, error) {
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -34363,7 +33943,7 @@ func ParseSaveTaskDiffFileResponse(rsp *http.Response) (*SaveTaskDiffFileRespons
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest SaveTaskDiffFile403JSONResponseBody
+		var dest WebFileErrorDetail
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -34648,13 +34228,6 @@ func ParseGitCheckoutResponse(rsp *http.Response) (*GitCheckoutResponse, error) 
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -34729,13 +34302,6 @@ func ParseGitCommitResponse(rsp *http.Response) (*GitCommitResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -34812,13 +34378,6 @@ func ParseGitDeleteUntrackedResponse(rsp *http.Response) (*GitDeleteUntrackedRes
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -34893,13 +34452,6 @@ func ParseGitDiscardResponse(rsp *http.Response) (*GitDiscardResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -34976,13 +34528,6 @@ func ParseGitDraftCommitResponse(rsp *http.Response) (*GitDraftCommitResponse, e
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -35057,13 +34602,6 @@ func ParseGitDraftReviewResponse(rsp *http.Response) (*GitDraftReviewResponse, e
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -35140,13 +34678,6 @@ func ParseGitFetchResponse(rsp *http.Response) (*GitFetchResponse, error) {
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -35221,13 +34752,6 @@ func ParseGitPullResponse(rsp *http.Response) (*GitPullResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -35304,13 +34828,6 @@ func ParseGitPushResponse(rsp *http.Response) (*GitPushResponse, error) {
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -35385,13 +34902,6 @@ func ParseGitReviewStatusResponse(rsp *http.Response) (*GitReviewStatusResponse,
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -35468,13 +34978,6 @@ func ParseGitCreateReviewResponse(rsp *http.Response) (*GitCreateReviewResponse,
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -35550,13 +35053,6 @@ func ParseGitStageResponse(rsp *http.Response) (*GitStageResponse, error) {
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -35631,13 +35127,6 @@ func ParseGitUnstageResponse(rsp *http.Response) (*GitUnstageResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebGitError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebGitError
@@ -35759,13 +35248,6 @@ func ParseGetMentionsResponse(rsp *http.Response) (*GetMentionsResponse, error) 
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebReviewError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebReviewError
@@ -36674,13 +36156,6 @@ func ParseListWebTerminalsResponse(rsp *http.Response) (*ListWebTerminalsRespons
 		}
 		response.JSON400 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebTerminalError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -36741,13 +36216,6 @@ func ParseCreateWebTerminalResponse(rsp *http.Response) (*CreateWebTerminalRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest WebTerminalError
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest WebTerminalError

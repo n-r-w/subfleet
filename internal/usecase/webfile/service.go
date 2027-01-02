@@ -112,7 +112,7 @@ func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
 	})
 }
 
-// IssueGrant checks path policy without opening the referenced file.
+// IssueGrant registers a host file reference without opening it.
 func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	return s.issueGrant(grantKey{
 		origin:       origin,
@@ -127,9 +127,9 @@ func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string 
 	})
 }
 
-// issueGrant applies the shared lexical check before issuing a bounded grant.
+// issueGrant skips empty references before allocating a bounded grant.
 func (s *Service) issueGrant(key grantKey) string {
-	if key.path == "" || s.reader.IsDenied(key.path) {
+	if key.path == "" {
 		return ""
 	}
 	return s.grants.issue(key)
@@ -294,11 +294,9 @@ func (e mappedHostError) Error() string {
 // Unwrap exposes both the controller sentinel error and the original host cause.
 func (e mappedHostError) Unwrap() []error { return []error{e.kind, e.cause} }
 
-// hostError maps host reader failures into controller errors while hiding denied grant context.
+// hostError preserves grant attribution and the host failure cause.
 func (k grantKey) hostError(err error) error {
 	switch {
-	case errors.Is(err, ErrDenied):
-		return web.ErrFileGrantInvalid
 	case errors.Is(err, ErrNotFound):
 		err = mappedHostError{
 			kind:  web.ErrFileNotFound,

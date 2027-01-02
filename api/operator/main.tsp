@@ -2894,7 +2894,7 @@ model WebMentions {
 model WebReviewProblem {
   code: "unknown_task" | "unknown_session" | "unknown_project" | "unknown_worktree" |
     "unknown_directory" | "missing_directory" |
-    "git_unavailable" | "not_repository" | "stale" | "protected" | "read_error";
+    "git_unavailable" | "not_repository" | "stale" | "read_error";
   error: string;
 }
 
@@ -2934,7 +2934,7 @@ model WebChange {
   original?: string;
   index: WebChangeLayer;
   worktree: WebChangeLayer;
-  preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+  preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "directory" | "inaccessible";
   diagnostic?: string;
 }
 
@@ -2944,8 +2944,6 @@ model WebChanges {
   root: string;
   branch?: string;
   unborn: boolean;
-  /** Some changes were excluded by host policy. Empty files need not mean clean. */
-  restricted: boolean;
   files: WebChange[];
   initial_git_error?: string;
   project_key?: string;
@@ -3040,7 +3038,7 @@ model WebDiffFileSaveResponse {
 
 alias WebDiffFileSaveFailure =
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: WebReviewError | WebFileErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 404; @body detail: WebReviewError | WebFileErrorDetail; }
   | { @statusCode status: 409; @body detail: WebFileConflictError | WebReviewError; }
   | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
@@ -3049,8 +3047,7 @@ alias WebDiffFileSaveFailure =
   | { @statusCode status: 503; @body detail: WebReviewError; };
 
 alias WebReviewFailure =
-  { @statusCode status: 403; @body detail: WebReviewError; }
-  | { @statusCode status: 404; @body detail: WebReviewError; }
+  { @statusCode status: 404; @body detail: WebReviewError; }
   | { @statusCode status: 409; @body detail: WebReviewError; }
   | { @statusCode status: 422; @body detail: WebReviewError; }
   | { @statusCode status: 500; @body detail: WebReviewError; }
@@ -3257,7 +3254,6 @@ union WebGitErrorCode {
   missing_directory: "missing_directory",
   not_repository: "not_repository",
   git_unavailable: "git_unavailable",
-  protected: "protected",
   stale: "stale",
   command_failed: "command_failed",
 }
@@ -3269,7 +3265,6 @@ model WebGitError {
 
 alias WebGitFailure =
   { @statusCode status: 400; @body detail: WebGitError; } |
-  { @statusCode status: 403; @body detail: WebGitError; } |
   { @statusCode status: 404; @body detail: WebGitError; } |
   { @statusCode status: 409; @body detail: WebGitError; } |
   { @statusCode status: 422; @body detail: WebGitError; } |
@@ -4278,7 +4273,6 @@ model WebOpenFileRequest {
     "WebFileBrowserErrorNoWorkingDirectory",
     "WebFileBrowserErrorMissingDirectory",
     "WebFileBrowserErrorStaleCheckout",
-    "WebFileBrowserErrorProtectedPath",
     "WebFileBrowserErrorPermissionDenied",
     "WebFileBrowserErrorNotDirectory",
     "WebFileBrowserErrorInternalError",
@@ -4293,7 +4287,6 @@ enum WebFileBrowserErrorCode {
   no_working_directory,
   missing_directory,
   stale_checkout,
-  protected_path,
   permission_denied,
   not_directory,
   internal_error,
@@ -4407,7 +4400,6 @@ model WebFileDecorationRequest { @maxItems(512) paths: string[]; }
 /** Decorations keyed by admitted input path; no entries for a non-Git folder. */
 model WebFileDecorations {
   entries: Record<WebFileDecoration>;
-  restricted?: boolean;
   error?: string;
 }
 
@@ -4492,7 +4484,6 @@ enum WebFilePreviewKind {
     "WebFileErrorGrantInvalid",
     "WebFileErrorFileNotFound",
     "WebFileErrorPermissionDenied",
-    "WebFileErrorProtectedPath",
     "WebFileErrorNonRegularFile",
     "WebFileErrorPayloadTooLarge",
     "WebFileErrorInternalError",
@@ -4509,7 +4500,6 @@ enum WebFileErrorCode {
   grant_invalid,
   file_not_found,
   permission_denied,
-  protected_path,
   non_regular_file,
   payload_too_large,
   internal_error,
@@ -4644,7 +4634,7 @@ model WebCodeNavigationResponse {
 /** Shared source, checkout and analysis failures for symbol lookups. */
 alias WebCodeNavigationFailure =
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: WebFileErrorDetail | WebReviewError; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 404; @body detail: WebFileErrorDetail | WebReviewError; }
   | { @statusCode status: 409; @body detail: WebFileConflictError | WebFileErrorDetail | WebReviewError; }
   | { @statusCode status: 413; @body detail: WebFileErrorDetail; }
@@ -4919,7 +4909,6 @@ enum WebTerminalErrorCode {
   unknown_terminal,
   no_working_directory,
   missing_directory,
-  protected_path,
   stale_checkout,
   limit_reached,
   invalid_input,
@@ -4952,7 +4941,6 @@ model WebTerminalCreateRequest {
 @operationId("ListWebTerminals")
 @tag("web")
 op listWebTerminals(@path id: string, @query session_id?: string, @query worktree_path?: string): WebTerminalListResponse
-  | { @statusCode status: 403; @body detail: WebTerminalError; }
   | { @statusCode status: 409; @body detail: WebTerminalError; }
   | { @statusCode status: 422; @body detail: WebTerminalError; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
@@ -4966,7 +4954,6 @@ op listWebTerminals(@path id: string, @query session_id?: string, @query worktre
 op createWebTerminal(@path id: string, @body request: WebTerminalCreateRequest):
     { @statusCode status: 201; @body session: WebTerminalSession; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: WebTerminalError; }
   | { @statusCode status: 404; @body detail: WebTerminalError; }
   | { @statusCode status: 409; @body detail: WebTerminalError; }
   | { @statusCode status: 422; @body detail: WebTerminalError; }
@@ -4985,7 +4972,6 @@ model WebProjectTerminalCreateRequest {
 @operationId("ListWebProjectTerminals")
 @tag("web")
 op listWebProjectTerminals(@path projectKey: string, @query worktree_id?: string, @query worktree_path?: string): WebTerminalListResponse
-  | { @statusCode status: 403; @body detail: WebTerminalError; }
   | { @statusCode status: 409; @body detail: WebTerminalError; }
   | { @statusCode status: 422; @body detail: WebTerminalError; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
@@ -4999,7 +4985,6 @@ op listWebProjectTerminals(@path projectKey: string, @query worktree_id?: string
 op createWebProjectTerminal(@path projectKey: string, @body request: WebProjectTerminalCreateRequest):
     { @statusCode status: 201; @body session: WebTerminalSession; }
   | { @statusCode status: 400; @body detail: ErrorDetail; }
-  | { @statusCode status: 403; @body detail: WebTerminalError; }
   | { @statusCode status: 404; @body detail: WebTerminalError; }
   | { @statusCode status: 409; @body detail: WebTerminalError; }
   | { @statusCode status: 422; @body detail: WebTerminalError; }

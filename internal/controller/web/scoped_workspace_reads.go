@@ -35,8 +35,6 @@ type FileDecorationsUsecase interface {
 type FileDecorations struct {
 	// Entries contains only admitted paths in Git worktrees.
 	Entries map[string]FileDecoration
-	// Restricted indicates that host policy withheld part of the result.
-	Restricted bool
 	// Error preserves diagnostics for a failed decoration read without suppressing membership.
 	Error string
 }
@@ -63,9 +61,8 @@ func mapFileDecorations(v FileDecorations) webapi.WebFileDecorations {
 		}
 	}
 	return webapi.WebFileDecorations{
-		Entries:    entries,
-		Restricted: lo.EmptyableToPtr(v.Restricted),
-		Error:      optionalStringPtr(v.Error),
+		Entries: entries,
+		Error:   optionalStringPtr(v.Error),
 	}
 }
 
@@ -122,8 +119,6 @@ func (s *Service) GetCheckoutObservation(ctx context.Context, req webapi.GetChec
 	switch status {
 	case http.StatusNotFound:
 		return webapi.GetCheckoutObservation404JSONResponse(detail), nil
-	case http.StatusForbidden:
-		return webapi.GetCheckoutObservation403JSONResponse(detail), nil
 	case http.StatusConflict:
 		return webapi.GetCheckoutObservation409JSONResponse(detail), nil
 	case http.StatusUnprocessableEntity:
@@ -140,7 +135,7 @@ func (s *Service) GetTaskFileDecorations(ctx context.Context, req webapi.GetTask
 	webapi.GetTaskFileDecorationsResponseObject, error,
 ) {
 	if !validDecorationBatch(req.Body) {
-		return webapi.GetTaskFileDecorations400JSONResponse{Error: browserPathDiagnostic(ErrBrowserInvalidInput)}, nil
+		return webapi.GetTaskFileDecorations400JSONResponse{Error: checkoutDiagnostic(ErrBrowserInvalidInput)}, nil
 	}
 	target, err := browserTarget(taskReviewTarget(req.Id, req.Params.SessionId, req.Params.WorktreePath))
 	if err != nil {
@@ -182,7 +177,7 @@ func (s *Service) GetProjectFileDecorations(ctx context.Context, req webapi.GetP
 	}
 	if !validDecorationBatch(req.Body) {
 		return webapi.GetProjectFileDecorations400JSONResponse{
-			Error: browserPathDiagnostic(ErrBrowserInvalidInput),
+			Error: checkoutDiagnostic(ErrBrowserInvalidInput),
 		}, nil
 	}
 	v, err := readGitProjection(ctx, s, lo.FromPtr(req.Params.Automatic), fileDecorationTarget(target),

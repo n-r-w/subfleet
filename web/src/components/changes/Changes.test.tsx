@@ -22,7 +22,7 @@ it('coalesces background checkout reads and suspends the covered checkout', asyn
   // Arrange an observed checkout with one paused response.
   const client = new QueryClient();
   const target = { kind: 'task', taskId: 'live-review' } as const;
-  const changes = { root: '/repo', unborn: false, restricted: false, files: [] };
+  const changes = { root: '/repo', unborn: false, files: [] };
   let settle!: (data: Changes) => void;
   const pending = new Promise<Changes>((resolve) => {
     settle = resolve;
@@ -85,7 +85,6 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
     const stale: Changes = {
       root: '/repo',
       unborn: false,
-      restricted: false,
       files: [],
     };
     const fresh: Changes = {
@@ -186,7 +185,7 @@ it.each(['ready', 'pending success', 'pending failure', 'pending across tabs'] a
 it.each([
   [503, 1, 2],
   [503, 3, 3],
-  [403, 1, 1],
+  [404, 1, 1],
 ])('settles HTTP %i after %i failures', async (status, failures, attempts) => {
   // Arrange
   const client = new QueryClient({

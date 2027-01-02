@@ -17,9 +17,6 @@ import (
 
 // reviewCheckoutError preserves directory diagnostics under review policy.
 func reviewCheckoutError(err error) error {
-	if errors.Is(err, workspace.ErrWorkingDirectoryProtected) {
-		return errors.Join(review.ErrProtected, err)
-	}
 	if errors.Is(err, workspace.ErrStaleCheckout) {
 		return errors.Join(review.ErrStale, err)
 	}

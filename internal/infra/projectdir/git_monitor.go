@@ -37,14 +37,14 @@ const (
 )
 
 // watchPath asks Git to distinguish shared repository paths from private controls.
-func (s *Review) watchPath(ctx context.Context, dir, name string) (string, error) {
+func watchPath(ctx context.Context, dir, name string) (string, error) {
 	out, err := gitOutput(ctx, dir, nil, maxIgnoreBytes, revParseCommand, gitPathFormat, gitPathFlag, name)
 	if err != nil {
 		return "", err
 	}
 	path := strings.TrimSuffix(string(out), "\n")
-	if !filepath.IsAbs(path) || s.browser.files.IsDenied(path) {
-		return "", review.ErrProtected
+	if !filepath.IsAbs(path) {
+		return "", review.ErrUnknownDirectory
 	}
 	return path, nil
 }
@@ -58,14 +58,11 @@ func (s *Review) ResolveWorktreeInventoryWatch(ctx context.Context, root string)
 	if actual != root {
 		return liveworkspace.WatchBinding{}, review.ErrStale
 	}
-	path, err := s.watchPath(ctx, root, inventoryName)
+	path, err := watchPath(ctx, root, inventoryName)
 	if err != nil {
 		return liveworkspace.WatchBinding{}, err
 	}
 	common := filepath.Dir(path)
-	if !filepath.IsAbs(common) || s.browser.files.IsDenied(common) {
-		return liveworkspace.WatchBinding{}, review.ErrProtected
-	}
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -103,8 +100,8 @@ func ignoreChildWritesHint(string) liveworkspace.BindingHint { return liveworksp
 func (s *Review) ResolveCheckoutIdentityWatch(ctx context.Context, dir string) ([]liveworkspace.WatchBinding, error) {
 	binding := gitWatchBinding(dir, liveworkspace.WatchModeNarrowDir, nil, ignoreChildWritesHint)
 	binding.InventoryRole = liveworkspace.WatchInventoryCheckoutDir
-	path, err := s.watchPath(ctx, dir, identityName)
-	if errors.Is(err, review.ErrNotRepository) || errors.Is(err, review.ErrProtected) {
+	path, err := watchPath(ctx, dir, identityName)
+	if errors.Is(err, review.ErrNotRepository) {
 		return []liveworkspace.WatchBinding{binding}, nil
 	}
 	if err != nil {
@@ -197,7 +194,7 @@ func (s *Review) gitControlPaths(ctx context.Context, root string) (map[string]s
 	}
 	controls := make(map[string]string, len(paths)+1)
 	for i, path := range paths {
-		if filepath.IsAbs(path) && !s.browser.files.IsDenied(path) {
+		if filepath.IsAbs(path) {
 			controls[names[i]] = path
 		}
 	}
@@ -221,14 +218,12 @@ func (s *Review) gitControlPaths(ctx context.Context, root string) (map[string]s
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(root, path)
 		}
-		if !s.browser.files.IsDenied(path) {
-			controls[gitExcludesVariable] = path
-		}
+		controls[gitExcludesVariable] = path
 	}
 	return controls, nil
 }
 
-// defaultGitExcludes identifies Git's XDG default when present and permitted.
+// defaultGitExcludes identifies Git's XDG default when present.
 func (s *Review) defaultGitExcludes() string {
 	config := os.Getenv("XDG_CONFIG_HOME")
 	if config == "" && s.browser.homePath != "" {
@@ -256,7 +251,7 @@ func (s *Review) gitWatchPolicy(ctx context.Context, root, globalExcludes, infoE
 			matcher.Match([]string{rel}, directory)
 	}
 	skip := func(rel string) bool {
-		return s.browser.files.IsDenied(filepath.Join(root, rel)) || ignoredAtRoot(rel, true)
+		return ignoredAtRoot(rel, true)
 	}
 	hint := func(path string) liveworkspace.BindingHint {
 		if filepath.Base(path) == ignoreFile {

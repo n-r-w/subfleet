@@ -26,7 +26,7 @@ var (
 	_ webmonitor.CheckoutInspector = (*Service)(nil)
 )
 
-// New creates the adapter with the shared host-file policy and a setup timeout override.
+// New creates the adapter with the shared host path resolver and a setup timeout override.
 // A non-positive timeout selects the production default.
 func New(files *hostfile.Service, setupTimeout time.Duration) *Service {
 	if setupTimeout <= 0 {

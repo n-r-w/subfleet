@@ -55,7 +55,7 @@ func TestBlameWorkingSnapshot(t *testing.T) {
 	require.Equal(t, []webfile.BlameBlock{{StartLine: 1, EndLine: 1, CommitOID: mo.None[string]()}}, added.Blocks)
 }
 
-// TestBlameEligibility distinguishes exactly tracked paths, protected metadata, and broken histories.
+// TestBlameEligibility distinguishes exactly tracked paths, Git metadata, and broken histories.
 func TestBlameEligibility(t *testing.T) {
 	t.Parallel()
 	// Arrange a normal checkout, one without its first commit, and one with an invalid commit target.
@@ -71,22 +71,19 @@ func TestBlameEligibility(t *testing.T) {
 	put(t, outside, "plain", "plain\n")
 	put(t, root, "empty", "")
 	fixtureGit(t, root, "add", "empty")
-	denied := adapter(t, hostfile.PathDenier(func(path string) bool { return path == filepath.Join(root, ".git") }))
 	// Check eligibility independently of whether a path shares a tracked directory prefix.
 	for _, tc := range []struct {
-		adapter *Service
-		path    string
-		want    webfile.BlameStatus
+		path string
+		want webfile.BlameStatus
 	}{
-		{s, filepath.Join(outside, "plain"), webfile.BlameNotInRepository},
-		{s, filepath.Join(root, ".git", "HEAD"), webfile.BlameNotInRepository},
-		{denied, filepath.Join(root, "app"), webfile.BlameNotInRepository},
-		{s, filepath.Join(unborn, "staged"), webfile.BlameNoCommits},
-		{s, filepath.Join(root, "dir"), webfile.BlameUntracked},
-		{s, filepath.Join(root, "empty"), webfile.BlameAvailable},
+		{filepath.Join(outside, "plain"), webfile.BlameNotInRepository},
+		{filepath.Join(root, ".git", "HEAD"), webfile.BlameNotInRepository},
+		{filepath.Join(unborn, "staged"), webfile.BlameNoCommits},
+		{filepath.Join(root, "dir"), webfile.BlameUntracked},
+		{filepath.Join(root, "empty"), webfile.BlameAvailable},
 	} {
 		// Act on the fixture path.
-		status, err := tc.adapter.CheckBlameAvailability(t.Context(), tc.path)
+		status, err := s.CheckBlameAvailability(t.Context(), tc.path)
 		// Assert its semantic eligibility.
 		require.NoError(t, err, "%s", tc.path)
 		require.Equal(t, tc.want, status.Status, "%s", tc.path)
@@ -181,8 +178,8 @@ func TestBlameHistoricalPathInSubmodule(t *testing.T) {
 	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", donor, "nested")
 	alias := filepath.Join(root, "alias.txt")
 	require.NoError(t, os.Symlink(filepath.Join("nested", newPath), alias))
-	// Act on the physical file admitted by hostfile through the symlink alias.
-	opened, err := s.files.Open(t.Context(), alias)
+	// Act on the physical file resolved by hostfile through the symlink alias.
+	opened, err := hostfile.New().Open(t.Context(), alias)
 	require.NoError(t, err)
 	require.NoError(t, opened.Content.Close())
 	result, err := s.BlameFile(t.Context(), opened.Path, []byte(source))
