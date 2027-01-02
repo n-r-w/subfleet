@@ -626,129 +626,29 @@ func TestRecreate(t *testing.T) {
 	require.Equal(t, "durable data", string(data))
 }
 
-// TestMigration002UpgradeCleansLegacyMediaAndToolVectors upgrades a v1 database cleanly without losing valid prose.
-func TestMigration002UpgradeCleansLegacyMediaAndToolVectors(t *testing.T) {
+// TestIncompatibleIndex requires explicit replacement when stored projections cannot be reused.
+func TestIncompatibleIndex(t *testing.T) {
 	t.Parallel()
-	// Arrange a Goose v1 derived database holding a clean prose+tool chat and a legacy media-bearing chat.
+	// Arrange an index with an incompatible projection version.
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, databaseFile)
-	raw, err := sql.Open(driverName, dbPath)
-	require.NoError(t, err)
-	migrations, err := fs.Sub(migrationFiles, migrationsDir)
-	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
-	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 1)
-	require.NoError(t, err)
-	_, err = raw.ExecContext(t.Context(), `
-INSERT INTO memory_conversations(conversation_key, kind, root_task_id, project_key, last_source_cursor, updated_at_ms)
-VALUES ('orch-clean', 'managed_chat', 'orch-clean', 'p', 10, 1000),
-       ('orch-media', 'managed_chat', 'orch-media', 'p', 22, 2000);
-INSERT INTO memory_chunks(id, conversation_key, root_task_id, project_key, turn_ordinal, chunk_index,
-    anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash)
-VALUES (1, 'orch-clean', 'orch-clean', 'p', 1, 0, 1, 0, 'assistant', 1000, 'clean decision', 'h-clean'),
-       (2, 'orch-clean', 'orch-clean', 'p', 1, 0, 2, 0, 'tool_output', 1001, 'verbose log', 'h-tool'),
-       (3, 'orch-media', 'orch-media', 'p', 1, 0, 3, 0, 'tool_output', 2000,
-        '{"type":"image","data":"LEGACY_CANARY_BLOB"}', 'h-media');
-INSERT INTO memory_embeddings(chunk_id, fingerprint, dims, vector, created_at_ms)
-VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001), (3, ?, 2, ?, 2000);`,
-		testFingerprint, encodeVector([]float32{1, 0}),
-		testFingerprint, encodeVector([]float32{0, 1}),
-		testFingerprint, encodeVector([]float32{1, 0}),
-	)
-	require.NoError(t, err)
-	require.NoError(t, raw.Close())
-
-	// Act by opening the v1 database through Service (running migration 002).
 	s := openTestStore(t, dir)
-	// Assert clean prose vector survived, legacy tool vector was dropped, and media conversation was reset for catch-up.
 	require.NoError(t, s.StorageError())
-	convs, err := s.ListIndexedConversations(t.Context())
+	_, err := s.writer.ExecContext(t.Context(), `DROP INDEX memory_chunks_kind_recency;
+ DROP INDEX memory_chunks_project_kind_recency;
+ DELETE FROM goose_db_version WHERE version_id > 0;
+ INSERT INTO goose_db_version(version_id, is_applied) VALUES (1, 1), (2, 1)`)
 	require.NoError(t, err)
-	require.Len(t, convs, 1)
-	require.Equal(t, "orch-clean", convs[0].Conversation.Key)
-	require.Empty(t, search(t, s, filterFor("orch-media"), 5, 5, "LEGACY_CANARY_BLOB"))
-	vecs, err := s.LoadConversationVectors(t.Context(), "orch-clean", testFingerprint)
-	require.NoError(t, err)
-	require.Len(t, vecs, 1)
-	require.EqualValues(t, 1, vecs[0].Chunk.ID)
-	// Act by closing and reopening after re-indexing a redacted media conversation.
-	mediaConv := indexed("orch-media", "orch-media", "p")
-	upsert(
-		t,
-		s,
-		mediaConv,
-		1,
-		passage(mediaConv, 1, 3, domain.BlockToolOutput, `{"type":"image","data":"[binary omitted]"}`),
-	)
 	require.NoError(t, s.Close())
-	reopened := openTestStore(t, dir)
-	// Assert migration 002 does not repeat on subsequent opens.
-	convs, err = reopened.ListIndexedConversations(t.Context())
-	require.NoError(t, err)
-	require.Len(t, convs, 2)
-}
 
-// TestMigration003ExcludesThinkingVectors purges legacy thinking embeddings while preserving conversation vectors.
-func TestMigration003ExcludesThinkingVectors(t *testing.T) {
-	t.Parallel()
-	// Arrange a Goose v2 derived database with both assistant and legacy thinking embeddings.
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, databaseFile)
-	raw, err := sql.Open(driverName, dbPath)
-	require.NoError(t, err)
-	migrations, err := fs.Sub(migrationFiles, migrationsDir)
-	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
-	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 2)
-	require.NoError(t, err)
-	_, err = raw.ExecContext(t.Context(), `
-INSERT INTO memory_conversations(conversation_key, kind, root_task_id, project_key, last_source_cursor, updated_at_ms)
-VALUES ('orch-think', 'managed_chat', 'orch-think', 'p', 10, 1000);
-INSERT INTO memory_chunks(id, conversation_key, root_task_id, project_key, turn_ordinal, chunk_index,
-    anchor_cursor, anchor_slot, block_kind, created_at_ms, text, content_hash)
-VALUES (1, 'orch-think', 'orch-think', 'p', 1, 0, 1, 0, 'assistant', 1000, 'assistant answer', 'h-a'),
-       (2, 'orch-think', 'orch-think', 'p', 1, 0, 2, 0, 'thinking', 1001, '**Checking clock discrepancy**', 'h-t');
-INSERT INTO memory_embeddings(chunk_id, fingerprint, dims, vector, created_at_ms)
-VALUES (1, ?, 2, ?, 1000), (2, ?, 2, ?, 1001);`,
-		testFingerprint, encodeVector([]float32{1, 0}),
-		testFingerprint, encodeVector([]float32{0, 1}),
-	)
-	require.NoError(t, err)
-	require.NoError(t, raw.Close())
-
-	// Act by opening the v2 database through Service, applying migrations through 005.
-	s := openTestStore(t, dir)
-
-	// Assert the new schema version and that the prior migration still purges only thinking embeddings.
-	require.NoError(t, s.StorageError())
-	current, err := goose.NewProvider(goose.DialectSQLite3, s.writer, migrations, goose.WithDisableGlobalRegistry(true))
-	require.NoError(t, err)
-	version, err := current.GetDBVersion(t.Context())
-	require.NoError(t, err)
-	require.EqualValues(t, 5, version)
-	vecs, err := s.LoadConversationVectors(t.Context(), "orch-think", testFingerprint)
-	require.NoError(t, err)
-	require.Len(t, vecs, 1)
-	require.Equal(t, domain.BlockAssistant, vecs[0].Chunk.Kind)
-	counts, err := s.StatusCounts(t.Context(), mo.None[string](), testFingerprint)
-	require.NoError(t, err)
-	require.Equal(t, memory.IndexCounts{
-		Chunks:            2,
-		EmbeddingsPending: 0,
-	}, counts)
-
-	// Act by querying FTS5 with a thinking-only block filter after migration.
-	thinkingFilter, err := domain.ParseSearchBlockSet([]domain.BlockFilter{domain.BlockFilterThinking})
-	require.NoError(t, err)
-	f := filterFor("orch-think")
-	f.Blocks = thinkingFilter
-	hits := search(t, s, f, 5, 0, "discrepancy")
-
-	// Assert the thinking chunk remains lexically searchable.
-	require.Len(t, hits, 1)
-	require.Equal(t, domain.BlockThinking, hits[0].Chunk.Kind)
+	// Act by opening twice without authorizing a rebuild.
+	for range 2 {
+		s = openTestStore(t, dir)
+		// Assert startup leaves the incompatible file in place.
+		require.ErrorContains(t, s.StorageError(), "unsupported derived index schema version 2")
+	}
+	// Act and assert explicit replacement restores a writable index.
+	require.NoError(t, s.Recreate(t.Context()))
+	require.NoError(t, s.SetActiveEmbeddingFingerprint(t.Context(), testFingerprint))
 }
 
 // TestMigration005ExactSearchIndexes verifies that catch-up can reuse existing vectors.
@@ -763,9 +663,11 @@ func TestMigration005ExactSearchIndexes(t *testing.T) {
 	require.NoError(t, err)
 	provider, err := goose.NewProvider(goose.DialectSQLite3, raw, migrations, goose.WithDisableGlobalRegistry(true))
 	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 4)
+	_, err = provider.UpTo(t.Context(), 3)
 	require.NoError(t, err)
 	_, err = raw.ExecContext(t.Context(), `
+ INSERT INTO goose_db_version(version_id, is_applied) VALUES (4, 1);
+ CREATE INDEX memory_chunks_project_time ON memory_chunks(project_key, created_at_ms);
  INSERT INTO memory_conversations(conversation_key,kind,root_task_id,project_key,
  last_source_cursor,last_event_seq,updated_at_ms)
  VALUES ('child','subagent','root','p',12,7,1000);
@@ -791,6 +693,20 @@ func TestMigration005ExactSearchIndexes(t *testing.T) {
 	require.Len(t, conversations, 1)
 	require.Zero(t, conversations[0].Watermark)
 	vectors, err := s.LoadConversationVectors(t.Context(), "child", testFingerprint)
+	require.NoError(t, err)
+	require.Len(t, vectors, 1)
+
+	// Act by committing catch-up progress and reopening the current schema.
+	conversations[0].Watermark = indexed("child", "root", "p").Watermark
+	upsert(t, s, conversations[0], 2)
+	require.NoError(t, s.Close())
+	s = openTestStore(t, dir)
+	// Assert normal startup preserves progress and embeddings.
+	reopened, err := s.ListIndexedConversations(t.Context())
+	require.NoError(t, err)
+	require.Len(t, reopened, 1)
+	require.Equal(t, conversations[0].Watermark, reopened[0].Watermark)
+	vectors, err = s.LoadConversationVectors(t.Context(), "child", testFingerprint)
 	require.NoError(t, err)
 	require.Len(t, vectors, 1)
 }
