@@ -666,9 +666,9 @@ export function History({
     /** Activity state of the earlier-page control. */
     loadingOlder: boolean;
     /** Prepends one page. */
-    loadOlder: () => void | Promise<void>;
+    loadOlder: () => Promise<boolean | undefined>;
     /** Appends one page to a detached window. */
-    loadNewer?: () => void | Promise<void>;
+    loadNewer?: () => Promise<boolean | undefined>;
     /** Opens the oldest window. */
     jumpTop?: () => Promise<boolean | undefined>;
     /** Returns directly to the live tail. */

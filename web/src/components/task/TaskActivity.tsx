@@ -357,12 +357,8 @@ export function Timeline({
           notice={notice}
           visible={visible}
           hasMore={snapshot.has_before}
-          loadOlder={async () => {
-            await loadOlder();
-          }}
-          loadNewer={async () => {
-            await loadNewer();
-          }}
+          loadOlder={loadOlder}
+          loadNewer={loadNewer}
           jumpTop={jumpToTop}
           jumpLatest={jumpToLatest}
           setVisibleEnd={setVisibleEnd}

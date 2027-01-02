@@ -30,6 +30,43 @@ func genericTaskTool(row *web.TaskActivity) bool {
 		(row.Kind == execution.EventKind(execution.ToolCall) || row.Kind == execution.EventKind(execution.ToolResult))
 }
 
+// History pages bound raw selection and the discount for each folded run.
+const (
+	maxSummaryRawRows  = 250
+	maxFoldedRunCredit = 60
+)
+
+// pageDensity estimates display rows after folding consecutive intermediate steps.
+type pageDensity struct {
+	run  int // Length of the current foldable run.
+	cost int // Display rows charged so far.
+}
+
+// allows keeps a discounted continuation with its first step even at the display limit.
+func (d pageDensity) allows(foldable bool, limit int) bool {
+	return d.cost < limit || (foldable && d.run > 0 && d.run < maxFoldedRunCredit)
+}
+
+// add charges one row for a run and one per step beyond its bounded credit.
+func (d *pageDensity) add(foldable bool) {
+	if foldable {
+		d.run++
+		if d.run > 1 && d.run <= maxFoldedRunCredit {
+			return
+		}
+	} else {
+		d.run = 0
+	}
+	d.cost++
+}
+
+// foldableSessionStep discounts thoughts and successful foreground tools.
+func foldableSessionStep(entry transcript.Entry) bool {
+	return entry.Kind == transcript.Thinking ||
+		(entry.Kind == transcript.Tool && entry.ToolState == transcript.ToolSucceeded && !entry.ToolBackground &&
+			entry.WorkflowCall.IsNone() && entry.Subagent.IsNone())
+}
+
 // foldableTaskStep estimates the density of plain intermediate steps in the history view.
 func foldableTaskStep(row *web.TaskActivity) bool {
 	item := row.Chat.OrEmpty()
