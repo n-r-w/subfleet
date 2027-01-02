@@ -223,10 +223,11 @@ it('moves to the original neighbor after a fleet refresh archives the selected c
 
   // Assert the forward tie from the former visible order and retained draft.
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /^(?!Actions for).*Forward/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    ),
+    expect(
+      within(screen.getByRole('complementary', { name: 'Chats' })).getByRole('button', {
+        name: /^(?!Actions for).*Forward/,
+      }),
+    ).toHaveAttribute('aria-current', 'page'),
   );
   expect((await get<Local>(key))?.drafts[alpha.id]?.text).toBe('keep my draft');
 });

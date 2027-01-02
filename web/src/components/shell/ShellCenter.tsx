@@ -58,7 +58,6 @@ function BranchHeader({
   homePath,
   work,
   onSelect,
-  onBack,
   onClose,
   findControl,
 }: {
@@ -79,8 +78,6 @@ function BranchHeader({
   work: Workbench;
   /** Navigate to another session. */
   onSelect: (id: string) => void;
-  /** Return to the previous visit. */
-  onBack: () => void;
   /** Return to the main chat. */ onClose: () => void;
   /** Full-history find for the managed branch. */
   findControl?: ReactNode;
@@ -91,9 +88,9 @@ function BranchHeader({
   return (
     <ChunkErrorBoundary
       errorTitle={SESSION_HEADER_LOAD_ERROR}
-      navigation={<ViewHeader className="sf-detail-head" onBack={onBack} onClose={onClose} />}
+      navigation={<ViewHeader className="sf-detail-head" onClose={onClose} />}
     >
-      <Suspense fallback={<ViewHeader onBack={onBack} onClose={onClose} />}>
+      <Suspense fallback={<ViewHeader onClose={onClose} />}>
         <SessionHeader
           homePath={detail?.home_path ?? homePath}
           session={session}
@@ -103,7 +100,6 @@ function BranchHeader({
             (run) => run.session_id === session?.id && run.status === 'active',
           )}
           onSelectSession={onSelect}
-          onBack={onBack}
           onClose={onClose}
           actions={chat && stop.button}
           findControl={findControl}
@@ -176,7 +172,7 @@ export function ShellCenter({
       />
     </FindBarBoundary>
   );
-  const stageNavigation = <ViewHeader onBack={route.back} onClose={route.closeToRoot} />;
+  const stageNavigation = <ViewHeader onClose={route.closeToRoot} />;
   const inspection =
     layout.centerStageActive &&
     (workspace.unresolved && inspectionKind !== 'grant' && inspectionKind !== 'link' ? (
@@ -407,7 +403,6 @@ export function ShellCenter({
             homePath={homePath}
             work={live.work}
             onSelect={navigation.handleSelectSession}
-            onBack={route.back}
             onClose={route.closeToRoot}
             findControl={findControl}
           />

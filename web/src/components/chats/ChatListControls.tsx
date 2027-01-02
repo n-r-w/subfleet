@@ -1,4 +1,4 @@
-import { FolderAddOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, FolderAddOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
 import type { TaskSearchMode } from '../../api/types';
 import { SearchSelect } from '../ui/SearchSelect';
@@ -95,8 +95,13 @@ export function ChatListControls({
       {archived && (
         <ViewHeader
           className="sf-archive-head"
-          backTitle={BACK_TO_CHATS_LABEL}
-          onBack={() => activeWorkspace()}
+          leading={
+            <IconButton
+              label={BACK_TO_CHATS_LABEL}
+              icon={<ArrowLeftOutlined />}
+              onClick={() => activeWorkspace()}
+            />
+          }
           heading={
             <>
               <strong>{ARCHIVE_TITLE}</strong> <span className="sf-count">{archivedCount}</span>

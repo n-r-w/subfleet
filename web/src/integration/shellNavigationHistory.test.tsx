@@ -4,6 +4,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../App';
 import { checkoutState, reviewStatus } from '../components/changes/fixtures.testdata';
 import { inspect, inspector } from '../test/fileBrowser';
+import { alpha, beta, fleet } from '../test/lifecycle';
 import { registerMonitorShellHooks, SAMPLE_SESSIONS, snapshot } from '../test/monitorShell';
 import { daemon, repo, route } from '../test/projectWorkspace';
 import { browse, detail, page } from '../test/shell';
@@ -39,6 +40,45 @@ beforeEach(() => {
     return Response.json({});
   });
 });
+// The toolbar and native browser buttons traverse the same visits, including chat switches.
+it('shares chat history with the browser and drops Forward on a new branch', async () => {
+  // Arrange
+  fleet();
+  const { router } = browse(`/tasks/${alpha.id}`, { browser: true });
+  const neighbor = await screen.findByRole('button', { name: /^(?!Actions for).*Neighbor/ });
+  const bar = within(screen.getByRole('navigation', { name: 'Navigation history' }));
+  const back = bar.getByRole('button', { name: 'Back' });
+  const forward = bar.getByRole('button', { name: 'Forward' });
+  expect(back).toBeDisabled();
+  expect(forward).toBeDisabled();
+
+  // Act and assert: go back with the toolbar and forward with the browser.
+  fireEvent.click(neighbor);
+  await waitFor(() => expect(back).toBeEnabled());
+  const second = router.state.location.key;
+  fireEvent.click(back);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${alpha.id}`));
+  expect(back).toBeDisabled();
+  expect(forward).toBeEnabled();
+  window.history.forward();
+  await waitFor(() => expect(router.state.location.key).toBe(second));
+  expect(forward).toBeDisabled();
+
+  // Act and assert: a preference replacement keeps Forward; selecting a chat branches.
+  window.history.back();
+  await waitFor(() => expect(forward).toBeEnabled());
+  fireEvent.click(inspector().getByRole('button', { name: 'Files' }));
+  await waitFor(() => expect(router.state.location.search).toBe('?panel=files'));
+  fireEvent.click(forward);
+  await waitFor(() => expect(router.state.location.key).toBe(second));
+  fireEvent.click(back);
+  await waitFor(() => expect(forward).toBeEnabled());
+  fireEvent.click(neighbor);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${beta.id}`));
+  expect(router.state.location.key).not.toBe(second);
+  expect(forward).toBeDisabled();
+});
+
 // Implicit Detail waits for the roster and pins the first successful result.
 it('holds Files while resolving Detail and retains root through roster recovery', async () => {
   // Arrange
@@ -152,7 +192,8 @@ it('walks an inspection and closes to the task from either depth', async () => {
   fireEvent.click(await inspector().findByRole('button', { name: 'guide.md' }));
   // Act
   const header = async () => within(await screen.findByLabelText('Inspection'));
-  fireEvent.click((await header()).getByRole('button', { name: 'Back' }));
+  await header();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert
   await waitFor(() => expect(router.state.location.search).toBe('?panel=files'));
   expect(router.state.location.pathname).toBe(session);
@@ -173,7 +214,7 @@ it.each(['?grant=a', '?browse=host&path=x', '?review=1', '?root=/repo&diff=a'])(
     const { router } = browse(taskPath + search);
     const stage = within(await screen.findByLabelText('Inspection'));
     // Act
-    expect(stage.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
     fireEvent.click(stage.getByRole('button', { name: 'Close' }));
     // Assert
     await waitFor(() => expect(router.state.location.search).toBe(''));
@@ -191,8 +232,8 @@ it('preserves project navigation through summary failure', async () => {
   );
   const { router } = browse(`${route}?grant=gone&tab=general`);
   // Act
-  const stage = within(await screen.findByLabelText('Inspection'));
-  fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+  await screen.findByLabelText('Inspection');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   // Assert
   await waitFor(() => expect(router.state.location.search).toBe('?tab=general'));
   expect(router.state.historyAction).toBe('REPLACE');
@@ -287,9 +328,7 @@ it('walks nested Markdown visits and replaces the cold base without losing Forwa
   // Act
   fireEvent.keyDown(window, { key: 'Escape' });
   await screen.findByRole('link', { name: 'Details' });
-  fireEvent.click(
-    within(screen.getByLabelText('Inspection')).getByRole('button', { name: 'Back' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   await waitFor(() => expect(router.state.location.search).toBe('?panel=files'));
   await act(() => router.navigate(1));
   // Assert
@@ -637,7 +676,7 @@ it('keeps recovery and both exits on an unavailable hosted checkout', async () =
   // Assert
   await waitFor(() => expect(reads()).toBeGreaterThan(initial));
   expect(stage.getByRole('button', { name: 'Close' })).toBeVisible();
-  fireEvent.click(stage.getByRole('button', { name: 'Back' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   await waitFor(() => expect(router.state.location.search).toBe(''));
 });
 // A standalone diff has its own comparison root, not the Workbench task root.

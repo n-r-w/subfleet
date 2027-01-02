@@ -108,11 +108,17 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   stubElementWidth('sf-diff', 360);
   drill();
   await screen.findByText('1/2');
+  expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
+  // Act and assert: file paging creates ordinary history, not drill depth.
   fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+  await screen.findByText('2/2');
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await screen.findByText('1/2');
+  fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
   await screen.findByText('2/2');
   // Act
   const working = await jump();
-  await screen.findByRole('button', { name: 'Back' });
   // Assert
   await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 }));
   expect(working.dom.isConnected).toBe(true);
@@ -128,9 +134,10 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   await screen.findByText('C.ts');
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await screen.findByText('2/2');
-  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
-  window.history.forward();
-  await screen.findByRole('button', { name: 'Back' });
+  expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  const originKey = history.state.key;
+  fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+  await waitFor(() => expect(history.state.key).not.toBe(originKey));
   window.history.forward();
   await screen.findByText('C.ts');
   window.history.forward();
@@ -138,7 +145,7 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /b\.ts/ }));
   await screen.findByText('2/2');
   expect(location.search).not.toContain('grant=');
-  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
 });
 
@@ -149,7 +156,7 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
   drill(false, ['B', 'B']);
   await screen.findByText('1/2');
   const working = await jump();
-  await screen.findByRole('button', { name: 'Back' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled());
   act(() => working.dispatch({ changes: { from: working.state.doc.length, insert: ' draft' } }));
   // Act
   await jump();
@@ -162,7 +169,7 @@ it('keeps Back, Close, Changes and steppers on a narrow working diff', async () 
   await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 }));
   // Act and assert: Close restores the symbol origin without losing the live draft.
   fireEvent.click(close);
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Back' })).toBeNull());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled());
   expect(working.state.doc.toString()).toContain('draft');
   await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 0, head: 5 }));
 });
@@ -446,13 +453,18 @@ it('pages combined-local changes in tree order without revisiting partially stag
 // Invalid explicit selectors report a cold-route error without a request.
 it('rejects unknown comparison layers', async () => {
   // Arrange an unsupported comparison.
-  window.history.replaceState({}, '', '/tasks/one/diff?root=%2Frepo&diff=first.png&layer=unknown');
+  window.history.replaceState(
+    {},
+    '',
+    '/tasks/one/diff?root=%2Frepo&diff=first.png&layer=unknown&grant=direct',
+  );
   const request = vi.fn();
   vi.stubGlobal('fetch', request);
   // Act by visiting it directly.
   render(<App />);
   // Assert no scope was silently inferred.
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid diff link');
+  expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
   expect(request).not.toHaveBeenCalled();
 });
 

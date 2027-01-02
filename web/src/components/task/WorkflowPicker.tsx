@@ -1,3 +1,4 @@
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Modal } from 'antd';
 import { useState } from 'react';
@@ -7,7 +8,7 @@ import { useManualRead } from '../../state/readFeedback';
 import type { Workbench } from '../../state/useWorkbench';
 import { IntentButton } from '../ui/IntentButton';
 import { ReadStatus } from '../ui/ReadIssue';
-import { ViewHeader } from '../ui/ViewHeader';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { WorkflowOptionRow } from '../ui/WorkflowOptionRow';
 import './workflow-picker.css';
 
@@ -77,8 +78,13 @@ export function WorkflowPicker({ id, work, active, disabled, close }: WorkflowPi
       title={
         choice ? (
           <ViewHeader
-            onBack={() => setChoice(undefined)}
-            backTitle={backLabel}
+            leading={
+              <IconButton
+                label={backLabel}
+                icon={<ArrowLeftOutlined />}
+                onClick={() => setChoice(undefined)}
+              />
+            }
             heading={<strong>{replaceWorkflowTitle}</strong>}
             onClose={close}
           />

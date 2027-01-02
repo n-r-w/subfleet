@@ -170,29 +170,29 @@ it('distinguishes same-file, granted and cold diff drills', () => {
     d = `${diff}&grant=d`;
   const anchors = (...urls: string[]) => resolveStandaloneDiffAnchors(trail(...urls), {});
   // Act and assert
-  expect(anchors(other, diff).canBack).toBe(false);
+  expect(anchors(other, diff).canEscape).toBe(false);
   const jump = trail(other, diff, diff, c);
   const { pathname, search } = loc(diff);
   const target = { pathname, search, state: { nav: { visitId: '2', reveal: { kind: 'symbol' } } } };
   jump.entries[2] = buildTrailEntry(target, '2');
   expect(resolveStandaloneDiffAnchors(jump, {})).toMatchObject({
-    canBack: true,
+    canEscape: true,
     closePopOffset: 2,
   });
   expect(anchors(diff, c, d, diff)).toEqual({
-    canBack: false,
+    canEscape: false,
     closePopOffset: null,
     coldGrantStrip: false,
     coldGrantClose: false,
   });
   expect(anchors(c)).toEqual({
-    canBack: true,
+    canEscape: true,
     coldGrantStrip: true,
     coldGrantClose: false,
     closePopOffset: null,
   });
   expect(anchors(c, d)).toEqual({
-    canBack: true,
+    canEscape: true,
     coldGrantStrip: false,
     coldGrantClose: true,
     closePopOffset: null,
@@ -208,5 +208,5 @@ it('caps pushes and clamps standalone traversal', () => {
   // Assert
   expect(resolveStandaloneFileAnchors(history, {}).closePopOffset).toBe(99);
   expect(resolveStandaloneFileAnchors(history, { currentIndex: 49 }).closePopOffset).toBe(49);
-  expect(resolveStandaloneFileAnchors(history, { currentIndex: 0 }).canBack).toBe(false);
+  expect(resolveStandaloneFileAnchors(history, { currentIndex: 0 }).canEscape).toBe(false);
 });

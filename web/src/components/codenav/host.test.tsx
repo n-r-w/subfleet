@@ -1,6 +1,6 @@
 import { Text } from '@codemirror/state';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp, ConfigProvider } from 'antd';
 import { type Ref, useImperativeHandle, useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -256,7 +256,7 @@ it('returns through the original browser request only after discard', async () =
   await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('peer'));
   // Act by editing the peer and requesting a return.
   fireEvent.click(screen.getByText('Edit'));
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await act(() => router.navigate(-1));
   // Act by confirming the discard prompt.
   fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
   // Assert the browser returns to the original location without closing.

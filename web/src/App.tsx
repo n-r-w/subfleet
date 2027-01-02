@@ -6,6 +6,7 @@ import { FindShortcutProvider } from './components/find/FindShortcutContext';
 import { MonitorShell } from './components/shell/MonitorShell';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/ui/FeedbackProvider';
+import { StandaloneHeader } from './components/ui/StandaloneNavigation';
 import { DirtyGuardProvider } from './state/DirtyGuardContext';
 import { NavigationHistoryProvider } from './state/NavigationHistoryContext';
 import { retryRead } from './state/readFeedback';
@@ -46,24 +47,12 @@ const DiffViewerPage = lazy(() =>
   })),
 );
 
-/** Keeps both standalone diff destinations on the same recovery boundary. */
-function LazyDiffViewerRoute() {
+/** Keep the standalone header available independently of either viewer chunk. */
+function StandaloneRoute({ viewer }: { /** Lazy standalone surface. */ viewer: React.ReactNode }) {
+  const navigation = <StandaloneHeader />;
   return (
-    <ChunkErrorBoundary>
-      <Suspense fallback={<ChunkLoading />}>
-        <DiffViewerPage />
-      </Suspense>
-    </ChunkErrorBoundary>
-  );
-}
-
-// Isolates standalone viewer chunk loading and failures from the rest of the router.
-function LazyFileViewerRoute() {
-  return (
-    <ChunkErrorBoundary>
-      <Suspense fallback={<ChunkLoading />}>
-        <FileViewerPage />
-      </Suspense>
+    <ChunkErrorBoundary navigation={navigation}>
+      <Suspense fallback={<ChunkLoading navigation={navigation} />}>{viewer}</Suspense>
     </ChunkErrorBoundary>
   );
 }
@@ -110,9 +99,15 @@ export function App() {
             { path: '/tasks/:taskId/sessions?/:sessionId?', element: <MonitorShellRoute /> },
             { path: '/projects/:projectKey', element: <MonitorShellRoute /> },
             { path: '/sessions/:sessionId', element: <MonitorShellRoute /> },
-            { path: '/files/:token', element: <LazyFileViewerRoute /> },
-            { path: '/tasks/:taskId/diff', element: <LazyDiffViewerRoute /> },
-            { path: '/projects/:projectKey/diff', element: <LazyDiffViewerRoute /> },
+            { path: '/files/:token', element: <StandaloneRoute viewer={<FileViewerPage />} /> },
+            {
+              path: '/tasks/:taskId/diff',
+              element: <StandaloneRoute viewer={<DiffViewerPage />} />,
+            },
+            {
+              path: '/projects/:projectKey/diff',
+              element: <StandaloneRoute viewer={<DiffViewerPage />} />,
+            },
             { path: '*', element: <Navigate to="/" replace /> },
           ],
         },
@@ -138,7 +133,8 @@ export function App() {
           <ShellThemeContext.Provider value={shellTheme}>
             <FeedbackProvider>
               <FindShortcutProvider>
-                <RouterProvider router={router} />
+                {/* Commit each visit before a rapid browser POP can supersede its render. */}
+                <RouterProvider router={router} useTransitions={false} />
               </FindShortcutProvider>
             </FeedbackProvider>
           </ShellThemeContext.Provider>

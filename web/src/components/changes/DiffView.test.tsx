@@ -201,7 +201,7 @@ function openDiff({
 }
 
 // Save yields its text before secondary tools move to overflow.
-it.each([700, 930])('budgets compact Save at %i pixels', async (width) => {
+it.each([700, 900])('budgets compact Save at %i pixels', async (width) => {
   // Arrange
   stubElementWidth('sf-diff', width);
   StubEventSource.instances = [];
@@ -223,7 +223,7 @@ it.each([700, 930])('budgets compact Save at %i pixels', async (width) => {
   const header = within(diff);
   expect(await header.findByRole('button', { name: 'Save' })).not.toHaveTextContent('Save');
   expect(header.getByRole('button', { name: 'Word wrap' })).toBeVisible();
-  if (width === 930) {
+  if (width === 900) {
     expect(header.getByRole('button', { name: 'Open in Files' })).toBeVisible();
     expect(header.getByRole('button', { name: 'Refresh diff' })).toBeVisible();
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();

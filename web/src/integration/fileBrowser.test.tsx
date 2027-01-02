@@ -18,6 +18,12 @@ import {
 import { registerMonitorShellHooks } from '../test/monitorShell';
 import { connect, typeText } from '../test/workbench';
 
+// Distinguish Workbench history from directory navigation inside Files.
+const workbenchBack = () =>
+  within(screen.getByRole('navigation', { name: 'Navigation history' })).getByRole('button', {
+    name: 'Back',
+  });
+
 // Scopes controls rendered inside the unified center stage.
 const stage = () => within(screen.getByRole('region', { name: 'Inspection' }));
 // Supply the gutter's actual line position when JSDOM cannot measure row geometry.
@@ -315,7 +321,7 @@ describe('Workbench Files', () => {
     // Act by opening a file in the center stage, then closing it.
     await openFile('main.go');
     expect(await stage().findByRole('button', { name: 'Copy file path' })).toBeVisible();
-    fireEvent.click(stage().getByRole('button', { name: 'Back' }));
+    fireEvent.click(workbenchBack());
 
     // Assert the stage closes cleanly and the live draft editor remained mounted intact.
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
@@ -336,7 +342,6 @@ describe('Workbench Files', () => {
 
     // Act by opening and immediately selecting the same row again.
     await openFile('main.go');
-    expect(stage().getByRole('button', { name: 'Back' })).toBeVisible();
     expect(stage().getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(await row('main.go'));
     await act(async () => complete(Response.json(inspect('main.go'))));
@@ -428,7 +433,7 @@ describe('Workbench Files', () => {
         'href',
         `/files/nested-grant?base=${encodeURIComponent(base)}`,
       );
-      fireEvent.click(stage().getByRole('button', { name: 'Back' }));
+      fireEvent.click(workbenchBack());
 
       // Assert the parent Markdown is rendered again in the same stage.
       expect(await screen.findByRole('link', { name: 'Nested' })).toBeVisible();
@@ -777,7 +782,7 @@ describe('Workbench Files', () => {
     expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Instruction' })).toBe(draft);
     // Act and assert: closing the stage returns straight to the intact draft.
-    fireEvent.click(stage().getByRole('button', { name: 'Back' }));
+    fireEvent.click(workbenchBack());
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Inspection' })).toBeNull());
     expect(EditorView.findFromDOM(draft)?.state.doc.toString()).toBe('See');
   });

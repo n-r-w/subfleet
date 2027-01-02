@@ -175,7 +175,6 @@ export function CenterInspectionStage({
     if (documentKey) return () => onLoadedPath?.(undefined);
   }, [documentKey, onLoadedPath]);
   if (!inspection) return null;
-  const actions = { onBack: review.back, onClose: review.closeToRoot };
   const focus = { focusExpanded, canToggleFocus, onToggleFocus };
   const kind =
     inspection.kind === 'diff' || inspection.kind === 'hosted' ? inspection.kind : 'file';
@@ -183,7 +182,7 @@ export function CenterInspectionStage({
     <ViewHeader
       className={kind === 'file' ? 'sf-viewer-header' : undefined}
       heading={<strong>{titles[kind]}</strong>}
-      {...actions}
+      onClose={review.closeToRoot}
     />
   );
   const fallback = (message?: string, retry?: () => void) => (
@@ -228,7 +227,6 @@ export function CenterInspectionStage({
           key={`${workspaceTargetKey(target)}:${history.visitId}`}
           {...hosted}
           context={context}
-          close={review.back}
           onClose={review.closeToRoot}
           onPairChange={review.updateHostedPair}
         />
@@ -245,7 +243,7 @@ export function CenterInspectionStage({
         <DiffView
           {...diff}
           {...focus}
-          {...actions}
+          onClose={review.closeToRoot}
           selection={selection}
           exposed={exposed}
           onJump={review.jumpSymbol}
@@ -262,7 +260,7 @@ export function CenterInspectionStage({
     }
     const common = {
       ...focus,
-      ...actions,
+      onClose: review.closeToRoot,
       presentation: 'embedded' as const,
       exposed,
       gitFilesTarget,

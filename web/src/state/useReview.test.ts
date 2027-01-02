@@ -85,7 +85,7 @@ it('persists a path chosen inside Detail without rewriting chronological Back', 
     pathname: '/tasks/t',
     search: '?panel=files&worktree_path=%2Fa',
   });
-  act(() => result.current.route.back());
+  act(() => result.current.route.historyActions.back?.());
   expect(result.current.location.pathname).toBe('/tasks/t/sessions/s');
   expect(result.current.route.explicitSelection).toEqual({ kind: 'path', worktreePath: '/a' });
 });

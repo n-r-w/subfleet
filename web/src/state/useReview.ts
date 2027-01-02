@@ -304,9 +304,8 @@ function createReviewRoute(
   function replaceToBase() {
     visit(base, inspector(true, false), true);
   }
-  function back() {
-    if (anchors().canStepBack) void navigate(-1);
-    else if (inspection?.kind === 'link' && files.length > 1)
+  function backToParent() {
+    if (inspection?.kind === 'link' && files.length > 1)
       visit(
         pathname,
         buildWorkbenchSearch(search, { ...inspection, files: files.slice(0, -1) }),
@@ -341,7 +340,10 @@ function createReviewRoute(
     explicitSelection,
     tab,
     diff,
-    back,
+    historyActions: {
+      back: history.controls.back ?? (inspection || session ? backToParent : undefined),
+      forward: history.controls.forward,
+    },
     closeToRoot,
     closeInspection,
     openFile,

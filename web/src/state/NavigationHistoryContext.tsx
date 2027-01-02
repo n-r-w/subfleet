@@ -24,6 +24,7 @@ import {
   resolveStandaloneDiffAnchors,
   resolveStandaloneFileAnchors,
   resolveWorkbenchAnchors,
+  retainedBackDepth,
   semanticReplaceTrailEntry,
 } from './navigationHistory';
 import { type EntryPosition, NavigationPositionStore } from './navigationPositions';
@@ -177,13 +178,39 @@ function createSession(
   };
 }
 
+/** Traversal commands for the current visit. A missing command disables its button. */
+export interface HistoryActions {
+  /** Return to the preceding visit or a known local parent. */
+  back?: () => void;
+  /** Revisit the next retained destination. */
+  forward?: () => void;
+}
+
 /** Current visit and router-scoped services. */
 function historyValue(
   session: ReturnType<typeof createSession>,
   visit: ReturnType<typeof createSession>['initial'],
+  navigate: ReturnType<typeof useNavigate>,
 ) {
+  const { trail } = visit;
+  // Browser history can extend beyond this Workbench or evict entries from a saved tab.
+  function available(delta: -1 | 1) {
+    const bounds = session.getBounds();
+    return delta < 0
+      ? retainedBackDepth(trail.cursor, bounds) > 0
+      : trail.cursor + 1 < trail.entries.length && bounds.canGoForward !== false;
+  }
+  function step(delta: -1 | 1) {
+    if (!available(delta)) return;
+    return () => {
+      if (available(delta)) void navigate(delta);
+    };
+  }
+  const controls: HistoryActions = { back: step(-1), forward: step(1) };
   return {
     ...session.actions,
+    /** Adjacent retained visits in this tab. */
+    controls,
     /** Ancestry including the rendering destination. */
     trail: visit.trail,
     /** Retain the visit and any unapplied reveal. */
@@ -203,12 +230,11 @@ function historyValue(
     // Render the arriving visit immediately, but recheck eviction at action time.
     getLiveWorkbenchAnchors: (resolvedTaskKey?: string) =>
       resolveWorkbenchAnchors(visit.trail, session.getBounds(), resolvedTaskKey),
-    /** File controls within live retention. */
-    getLiveStandaloneFileAnchors: () =>
-      resolveStandaloneFileAnchors(visit.trail, session.getBounds()),
-    /** Comparison controls within live retention. */
-    getLiveStandaloneDiffAnchors: () =>
-      resolveStandaloneDiffAnchors(visit.trail, session.getBounds()),
+    /** Drill dismissal is scoped to the current standalone file or comparison. */
+    getLiveStandaloneAnchors: () =>
+      trail.entries[trail.cursor]?.routeKind === 'standalone-diff'
+        ? resolveStandaloneDiffAnchors(trail, session.getBounds())
+        : resolveStandaloneFileAnchors(trail, session.getBounds()),
   };
 }
 
@@ -257,7 +283,7 @@ export function NavigationHistoryProvider({
     window.addEventListener('pagehide', session.pagehide);
     return () => window.removeEventListener('pagehide', session.pagehide);
   }, [session]);
-  const value = useMemo(() => historyValue(session, visit), [session, visit]);
+  const value = useMemo(() => historyValue(session, visit, navigate), [session, visit, navigate]);
   return <HistoryContext.Provider value={value}>{children}</HistoryContext.Provider>;
 }
 

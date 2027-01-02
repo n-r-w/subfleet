@@ -13,6 +13,7 @@ import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
 import { NavigationRouter } from '../../test/NavigationRouter';
 import { transcriptHistory } from '../../test/transcript';
+import { HistoryButtons } from '../ui/ViewHeader';
 import { CenterInspectionStage } from './CenterInspectionStage';
 import viewerStyles from './FileViewer.module.css';
 
@@ -47,6 +48,7 @@ function Harness() {
       >
         Open file
       </button>
+      <HistoryButtons {...review.historyActions} />
       <CenterInspectionStage review={review} sessionId="s1" />
     </>
   );
@@ -95,12 +97,10 @@ it('defers viewer code and keeps Back available on failure', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open file' }));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(moduleLoads.count).toBe(1);
-  const back = screen.getByRole('button', { name: 'Back' });
-  expect(back).toHaveAttribute('title', 'Back');
   expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
 
   // Act by going Back from the unavailable viewer; assert the parent is reachable.
-  fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(await screen.findByRole('button', { name: 'Open file' })).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -113,13 +113,14 @@ function ColdStage({ session }: { session: boolean }) {
       <button type="button" onClick={() => review.tab('files')}>
         Files
       </button>
+      <HistoryButtons {...review.historyActions} />
       <CenterInspectionStage review={review} taskId="t1" sessionId={session ? 's1' : undefined} />
     </>
   );
 }
 
-// Cold nested query failures keep both ways out during loading and after failure.
-it('keeps Back and Close in the nested query fallback', async () => {
+// The stage stays dismissible while loading and after failure.
+it('keeps Close in the nested query fallback', async () => {
   // Arrange an unresolved grant query on a cold nested file URL.
   let settle!: (response: Response) => void;
   vi.stubGlobal(
@@ -142,16 +143,13 @@ it('keeps Back and Close in the nested query fallback', async () => {
     </QueryClientProvider>,
   );
 
-  // Assert both actions are available while the grant query is pending.
-  const back = await screen.findByRole('button', { name: 'Back' });
-  const close = screen.getByRole('button', { name: 'Close' });
-  expect(back).toAppearBefore(close);
+  // Assert the stage can be dismissed while the grant query is pending.
+  const close = await screen.findByRole('button', { name: 'Close' });
   expect(screen.queryByRole('alert')).toBeNull();
 
   // Act: complete the lookup with no grant, then close the entire stage.
   settle(Response.json({ history: [] }));
   expect(await screen.findByRole('alert')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Back' })).toBe(back);
   expect(screen.getByRole('button', { name: 'Close' })).toBe(close);
   fireEvent.click(close);
   await waitFor(() =>
@@ -494,6 +492,7 @@ function Host({ mode }: { mode: 'project' | 'task' }) {
       <button type="button" onClick={() => review.openBrowserFile('project', 'parent.md')}>
         Open parent file
       </button>
+      <HistoryButtons {...review.historyActions} />
       <CenterInspectionStage
         review={review}
         filesTarget={
@@ -542,8 +541,7 @@ it.each(['project', 'task'] as const)(
     // Act by opening the file and following its nested link.
     fireEvent.click(screen.getByRole('button', { name: 'Open parent file' }));
     const child = await screen.findByRole('link', { name: 'Read child' });
-    // Assert a root file has both ways out.
-    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    // Assert the root file has a dismissal action.
     expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(child);
 

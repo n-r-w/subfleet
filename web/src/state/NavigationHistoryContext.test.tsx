@@ -9,6 +9,7 @@ import { toCodePosition } from '../components/codenav/host';
 import { useCodeNavigation } from '../components/codenav/useCodeNavigation';
 import { DirtyGuardProvider, useDirtyGuard } from './DirtyGuardContext';
 import { NavigationHistoryProvider, useNavigationHistory } from './NavigationHistoryContext';
+import type { BrowserHistoryBounds } from './navigationHistory';
 
 const snapshot = {
   kind: 'file',
@@ -36,9 +37,7 @@ function Probe({
     history.visitId,
   );
   report(history, lookup, useDirtyGuard().register);
-  return history.getLiveStandaloneFileAnchors().canBack ? (
-    <button type="button">Back</button>
-  ) : null;
+  return null;
 }
 async function mount(
   initial: Partial<Location> = {
@@ -47,6 +46,7 @@ async function mount(
     hash: '#L4',
     state: { extra: 1 },
   },
+  getBrowserBounds: () => BrowserHistoryBounds = () => ({}),
 ) {
   let history!: ReturnType<typeof useNavigationHistory>;
   let register!: ReturnType<typeof useDirtyGuard>['register'];
@@ -56,7 +56,7 @@ async function mount(
       {
         path: '*',
         element: (
-          <NavigationHistoryProvider getBrowserBounds={() => ({})}>
+          <NavigationHistoryProvider getBrowserBounds={getBrowserBounds}>
             <DirtyGuardProvider>
               <Probe
                 report={(value, active, subscribe) => {
@@ -126,16 +126,52 @@ it('projects plain coordinates from a resolved symbol', () => {
   // Assert
   expect(position).toEqual(range);
 });
-// Viewer controls must reflect the destination on its first render.
-it('renders Back immediately on the first standalone drill', async () => {
+// The toolbar and Close share live predecessor bounds.
+it('stops offering a previous visit after browser eviction', async () => {
   // Arrange
-  const { nav, go } = await mount({ pathname: '/files/a' });
-  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
-  // Act
-  await go('/files/b', nav().buildPushState());
+  const bounds = { currentIndex: 0 };
+  const { nav, go, navigate } = await mount({ pathname: '/tasks/t' }, () => bounds);
+  bounds.currentIndex = 1;
+  await go('/tasks/t?grant=file', nav().buildPushState());
+  const back = nav().controls.back;
+  expect(back).toBeDefined();
+  expect(nav().getLiveWorkbenchAnchors().rootClosePopOffset).toBe(1);
+
+  // Act: browser retention changes between render and click.
+  bounds.currentIndex = 0;
+  navigate.mockClear();
+  back?.();
+
   // Assert
-  expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(nav().getLiveWorkbenchAnchors()).toMatchObject({
+    canStepBack: false,
+    rootClosePopOffset: null,
+  });
 });
+// A copied tab can retain snapshots without retaining their browser entries.
+it('rechecks browser bounds before traversing a restored trail', async () => {
+  // Arrange: reload at the first of two known visits.
+  const first = await mount();
+  await first.go('/tasks/b', first.nav().buildPushState());
+  await first.go(-1);
+  first.unmount();
+  const bounds = { currentIndex: 0, canGoForward: true };
+  const restored = await mount(first.location(), () => bounds);
+  const forward = restored.nav().controls.forward;
+  expect(forward).toBeDefined();
+
+  // Act: the browser no longer exposes the successor.
+  bounds.canGoForward = false;
+  forward?.();
+  restored.unmount();
+  const copy = await mount(first.location(), () => bounds);
+
+  // Assert
+  expect(restored.navigate).not.toHaveBeenCalled();
+  expect(copy.nav().controls.forward).toBeUndefined();
+});
+
 // Initial tagging must survive Strict Mode without duplicating history writes.
 it('seeds once and preserves pending reveals only until acknowledged', async () => {
   // Arrange

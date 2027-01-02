@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { buildFileViewerRoute } from '../../api/client';
 import { formatLineHash } from '../../api/lineHash';
@@ -7,7 +7,7 @@ import { retireRemovedGrant } from '../../state/fileQueries';
 import { useNavigationHistory } from '../../state/NavigationHistoryContext';
 import { LiveWorkspaceProvider, useLiveWorkspace } from '../../state/useLiveWorkspace';
 import { useWebStream } from '../../state/useWebStream';
-import { hasVisibleOverlayPopup } from '../ui/overlayPopup';
+import { useStandaloneEscape, useStandaloneNavigation } from '../ui/StandaloneNavigation';
 import { FileViewer } from './FileViewer';
 import { parseFileViewerRoute } from './linkText';
 
@@ -33,34 +33,8 @@ function MonitoredFile({
   const navigate = useNavigate();
   const history = useNavigationHistory();
   const { pathname, search } = useLocation();
-  const anchors = history.getLiveStandaloneFileAnchors();
-  const onBack = useCallback(() => {
-    if (history.getLiveStandaloneFileAnchors().canBack) void navigate(-1);
-  }, [history, navigate]);
-  useEffect(() => {
-    if (!anchors.canBack) return;
-    function handleEscape(event: KeyboardEvent) {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        hasVisibleOverlayPopup()
-      )
-        return;
-      if (
-        event.target instanceof HTMLElement &&
-        (event.target.isContentEditable ||
-          event.target.closest(
-            'input,textarea,select,[contenteditable="true"],[contenteditable=""]',
-          ))
-      )
-        return;
-      event.preventDefault();
-      onBack();
-    }
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [anchors.canBack, onBack]);
+  const { historyButtons, onClose, onEscape } = useStandaloneNavigation();
+  useStandaloneEscape(onEscape);
   const client = useQueryClient();
   const monitor = useLiveWorkspace();
   const [revoked, setRevoked] = useState<string>();
@@ -75,15 +49,8 @@ function MonitoredFile({
       <FileViewer
         presentation="standalone"
         revokedToken={revoked}
-        onBack={anchors.canBack ? onBack : undefined}
-        onClose={
-          anchors.closePopOffset === null
-            ? undefined
-            : () => {
-                const offset = history.getLiveStandaloneFileAnchors().closePopOffset;
-                if (offset !== null) void navigate(-offset);
-              }
-        }
+        historyButtons={historyButtons}
+        onClose={onClose}
         onJump={(destination, snapshot) => {
           const same = destination.same_file || destination.token === target.token;
           const dest = same

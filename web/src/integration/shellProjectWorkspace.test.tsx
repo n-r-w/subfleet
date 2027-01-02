@@ -204,11 +204,7 @@ describe('Project Workspace in the Workbench', () => {
           'aria-disabled',
           'true',
         );
-        fireEvent.click(
-          within(center().getByRole('region', { name: 'Diff' })).getByRole('button', {
-            name: 'Back',
-          }),
-        );
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
         expect(await center().findByRole('button', { name: /topic.*External/ })).toHaveAttribute(
           'aria-current',
           'true',
@@ -629,7 +625,7 @@ describe('Project Workspace in the Workbench', () => {
     expect(center().getByRole('region', { name: 'Diff' })).toBe(openDiff);
     expect(await inspector().findByTitle(repo.root_path)).toBeVisible();
     fireEvent.click(inspector().getByRole('button', { name: 'Changes' }));
-    fireEvent.click(within(openDiff).getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(overview).toBeVisible();
     expect(overview.scrollTop).toBe(90);
@@ -732,6 +728,12 @@ describe('Project Workspace in the Workbench', () => {
     fireEvent.click(inspector().getByRole('button', { name: 'Create PR' }));
     expect(await center().findByRole('textbox', { name: 'Title' })).toHaveValue('Draft retained');
     expect(center().queryByRole('region', { name: 'Diff' })).not.toBeInTheDocument();
+
+    // Act and assert: Close skips the intervening diff; Forward restores the first review visit.
+    fireEvent.click(center().getByRole('button', { name: 'Close' }));
+    await center().findByRole('tab', { name: 'Worktrees' });
+    fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
+    expect(await center().findByRole('textbox', { name: 'Title' })).toHaveValue('Draft retained');
   });
 
   // Restoring a diff from browser history discards the transient Files preview.
@@ -752,7 +754,7 @@ describe('Project Workspace in the Workbench', () => {
     const diff = within(await center().findByRole('region', { name: 'Diff' }));
     expect(center().queryByRole('link', { name: 'Details' })).not.toBeInTheDocument();
     // Act by closing the restored diff.
-    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
     // Assert no preview remains and the original checkout is still selected.
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(center().getByRole('button', { name: /topic.*2 active chats/i })).toHaveAttribute(
@@ -1007,11 +1009,11 @@ describe('Project Workspace in the Workbench', () => {
     // Assert the real Markdown preview is interactive in the uncovered center.
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(await center().findByRole('link', { name: 'Details' }));
-    const back = await center().findByRole('button', { name: 'Back' });
+    const back = screen.getByRole('button', { name: 'Back' });
     expect(center().getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(back);
     await center().findByRole('link', { name: 'Details' });
-    fireEvent.click(center().getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     // Act by opening Changes from the top bar and selecting a file row.
     fireEvent.click(gitInspector());
@@ -1020,7 +1022,7 @@ describe('Project Workspace in the Workbench', () => {
     // Assert the diff has the same inline dismissal behavior.
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
     const diff = within(await center().findByRole('region', { name: 'Diff' }));
-    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
+    fireEvent.click(diff.getByRole('button', { name: 'Close' }));
     expect(await center().findByRole('tab', { name: 'Worktrees' })).toBeVisible();
     expect(gitInspector()).toHaveAttribute('aria-expanded', 'false');
   });

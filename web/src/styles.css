@@ -201,6 +201,12 @@ pre {
 .sf-topbar-right {
   flex: none;
 }
+.sf-topbar[data-narrow] :is(.sf-topbar-left, .sf-topbar-right) {
+  gap: 2px;
+}
+.sf-topbar[data-minimal] {
+  padding-inline: 4px;
+}
 .sf-brand {
   display: inline-flex;
   align-items: center;
@@ -992,16 +998,6 @@ details[open] > summary > .sf-chevron,
   flex: 1;
   min-height: 0;
 }
-@media (max-width: 600px) {
-  .sf-topbar-left,
-  .sf-topbar-right {
-    gap: 2px;
-  }
-  .sf-brand span {
-    display: none;
-  }
-}
-
 .sf-scroll {
   flex: 1;
   min-height: 0;

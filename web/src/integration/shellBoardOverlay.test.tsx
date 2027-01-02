@@ -227,9 +227,7 @@ describe('Workspace board shell', () => {
           surface === 'board'
             ? screen.getByRole('button', { name: 'Close workspace board' })
             : child
-              ? within(screen.getByLabelText('Session detail')).getByRole('button', {
-                  name: 'Back',
-                })
+              ? screen.getByRole('button', { name: 'Back' })
               : screen.getByLabelText('Dismiss panel'),
         );
       await screen.findByText('First live reply');

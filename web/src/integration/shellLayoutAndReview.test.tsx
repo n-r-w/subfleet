@@ -842,7 +842,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   });
 
   // Reopening a review keeps navigation separate from the wrapped source lines.
-  it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the leading edge', async () => {
+  it('toggles detail and diff panes closed when re-clicking the selected sidebar item', async () => {
     // Arrange a task with one subagent and a long, indented change in each layer.
     const line = `  ${'x'.repeat(240)}  end`;
     localStorage.clear();
@@ -901,14 +901,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     browse('/tasks/orch-alpha');
 
-    // Act: open a subagent from Activity and confirm Back leads the header.
+    // Act: open a subagent from Activity.
     const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     const subagentButton = () =>
       within(inspector).findByRole('button', { name: /Cached task description/ });
     const subagentCard = await subagentButton();
     fireEvent.click(subagentCard);
     const sessionPane = await screen.findByLabelText('Session detail');
-    expect(within(sessionPane).getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
     expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
     expect(within(sessionPane).getByRole('button', { name: 'Close' })).toBeVisible();
     fireEvent.click(subagentCard);
@@ -986,9 +986,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(diffPane).getByRole('button', { name: 'Restore width' })).toBeVisible();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(chatToggle).toHaveAttribute('aria-expanded', 'true');
-    expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
-      within(diffPane).getByRole('button', { name: 'Previous file' }),
-    );
+    expect(within(diffPane).getByRole('button', { name: 'Previous file' })).toBeVisible();
     expect(within(diffPane).getByRole('button', { name: 'Close' })).toBeVisible();
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
@@ -1027,7 +1025,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByLabelText('Session detail')).toBe(activeSession);
 
     // Back restores the preceding comparison.
-    fireEvent.click(within(activeSession).getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
     expect(await screen.findByLabelText('Diff')).toBeVisible();
   });

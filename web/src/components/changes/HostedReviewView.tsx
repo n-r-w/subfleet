@@ -29,11 +29,10 @@ export default function HostedReviewView({
   context,
   drafts,
   updateDraft,
-  close,
   onClose,
   onPairChange,
 }: {
-  /** Returns directly to the owning workspace. */ onClose?: () => void;
+  /** Returns directly to the owning workspace. */ onClose: () => void;
   /** Persists the requested branch locator on the current visit. */ onPairChange: (
     pair: ReviewContext['pair'],
   ) => void;
@@ -44,7 +43,6 @@ export default function HostedReviewView({
   >;
   /** Merges edits and asynchronous results into the latest shell-owned draft. */
   updateDraft: (key: string, update: (previous?: ReviewDraft) => ReviewDraft) => void;
-  /** Dismisses the hosted review. */ close: () => void;
 }) {
   const listHeight = useSearchListHeight();
   const sourceId = useId();
@@ -193,17 +191,9 @@ export default function HostedReviewView({
             </span>
           </>
         }
-        onClose={
-          onClose
-            ? () => {
-                request.cancel();
-                onClose();
-              }
-            : undefined
-        }
-        onBack={() => {
+        onClose={() => {
           request.cancel();
-          close();
+          onClose();
         }}
       />
       <div className="sf-scroll sf-git-review-body">
