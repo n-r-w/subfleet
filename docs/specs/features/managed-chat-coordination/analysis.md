@@ -1,6 +1,6 @@
 # RM75 analysis: One managed execution model for Subfleet agents
 
-Can Subfleet coordinate parallel work without creating more Workbench chats, installing global client integrations or keeping an external orchestrator path?
+How can Subfleet coordinate nested agents and existing independent chats without making every specialist a Workbench root or relying on global client integrations?
 
 ## Scope
 
@@ -10,11 +10,12 @@ Interactive agent sessions launched by the daemon: Workbench roots, delegated le
 
 - **Managed session** (proposed): a conversation whose launch, subsequent input, native resume, events and stop are controlled by the daemon.
 - **Root**: the operator-facing conversation of a Workbench task. **Delegate**: a managed session with a direct parent and its own role. **Lead**: an ordinary delegate with grants to launch specialists, not a third runtime type.
-- **Turn**: one input and its outcome. **Assignment**: the work requested by a parent, which may take several turns. **Callback**: delivery of an event to a session, not a requirement for an MCP client to call the model on the server's behalf.
+- **Turn**: a period of backend execution that can include additional input. **Request**: work asked of an agent by any sender. Neither has a one-to-one relationship with the other.
+- **Owner**: the direct parent that created a delegate. **Sender**: the source of a particular message. An independent root can have many senders and no parent.
 
 ## Executive Summary
 
-One session model is feasible at the product and protocol level for the supported managed launch paths. Share the mechanics, not the root's privileges, UI or workflow ownership. Keep one Workbench card per operator task. Do not model each specialist as an independent chat. Removing external entry points simplifies the end state but is neither necessary nor sufficient for callbacks.
+One managed runtime appears feasible without giving delegates root privileges or standalone Workbench cards. Keep the ownership tree for lifecycle operations. Use explicit messages between known addresses for coordination, including between independent roots. Automate delivery and reactivation, not authorship of reports. The decisive test is whether a worker can serve two requesters over several turns without forwarding the wrong answer or losing its role after resume.
 
 ## Background and Context
 
@@ -22,7 +23,9 @@ The planning scenario requires parallel work in separate checkouts, questions an
 
 ## Method and Data Sources
 
-Static inspection at `588df341`, including launch and resume paths, role grants, MCP discovery, persisted identities, stop and result handling, and representative role configurations. The Claude Code comparison uses published behavior, not an inspection of proprietary internals. No live CLI execution, delivery timing measurements, schema changes or migration trials. Paths below are relative to the repository.
+The launch and storage assessment uses static inspection at `588df341`. The messaging analysis also examines the Subfleet turn, delivery, memory and MCP contracts at `bd277899`. Paths below are repository-relative.
+
+The 2 January 2027 research snapshots, *Claude Code agent architecture* and *How Codex and Claude Code coordinate agents*, compare public Claude Code behavior with Codex source. The relevant official documentation and pinned Rust sources are linked below. Native Codex collaboration tools are a design comparison, not a dependency of the Subfleet Codex driver. No live CLI execution, timing measurements, schema changes or migration trials.
 
 ## Observations
 
@@ -45,6 +48,12 @@ Both driver contracts already share `PreparedLaunch`, `LaunchRequest`, `AgentHan
 - A delegated terminal turn settles to a result, not a subscription to later input. Result consumption is recorded by attempt. Pi's managed extension privately calls wait and can hold a request open; this is not daemon-wide continuation after a finished turn.
 - The default delegation limit is three levels. For example, `root → coder → investigator → extractor` fits the default. Inserting `lead` above that chain would require a fourth level. A wildcard role grant includes the leads themselves; it is not a copy of the pre-existing specialist list.
 
+### Current addressing and message handling
+
+- [Subfleet MCP](../../../mcp-contract.md#subagent_send) scopes a local child ID to its orchestrator. An unread result can block a follow-up. Running sessions accept steering; an idle or suspended resumable session can receive new work. These are currently operations on owned children.
+- [Memory references](../session-memory-and-search/block-references.md) identify a conversation and optionally a specific block. `DecodeRef` already validates both forms and returns the containing conversation. Reading history additionally depends on memory scope. The current [memory tools](../../../mcp-contract.md#memory_recall) also support directly owned child IDs in their existing context.
+- A successful backend settlement can have an empty response. A managed root can claim queued input at that boundary. Neither fact establishes that an agent sent a report or that the requester accepted the work.
+
 ### What Claude Code does when work outlives a turn
 
 The following are distinct behaviors in the [subagent documentation](https://code.claude.com/docs/en/sub-agents), not a single completion protocol:
@@ -54,26 +63,54 @@ The following are distinct behaviors in the [subagent documentation](https://cod
 - **Follow-ups.** [SendMessage](https://code.claude.com/docs/en/sub-agents#resume-subagents) can resume a completed, addressable subagent with its history. A subagent can message its own launcher without redirecting the launcher's results back to itself. This does not require agent teams.
 - **Explicit handback is conditional.** The [tools reference](https://code.claude.com/docs/en/tools-reference) describes `SubagentHandback` for most non-fork subagents in auto mode, not a universal obligation to call a completion tool.
 - **Agent teams are a different feature.** [Agent teams](https://code.claude.com/docs/en/agent-teams#how-agent-teams-work) distinguish automatic idle notifications from changes to shared tasks. [Hook events](https://code.claude.com/docs/en/hooks#hook-lifecycle) distinguish `SubagentStop`, `TeammateIdle` and `TaskCompleted`. The [documented limitations](https://code.claude.com/docs/en/agent-teams#limitations) include stale task status when a teammate misses a completion update. These hooks describe separate events, not a requirement for Subfleet to install hooks or adopt a shared task list.
+- **Independent sessions.** [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging) can start an idle recipient, request a one-time notice on idle or exit, and address sessions outside a delegation tree. The documentation also warns that repeated replies can keep consuming tokens.
+
+### What Codex separates
+
+Codex 0.180.0 has several [registration paths](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/spec_plan.rs#L1848-L2010). V1, V2 and V3 are protocol variants, not CLI release numbers. The research session exposed V2, not V3.
+
+| Variant | What starts or resumes work | How a successful result travels |
+| --- | --- | --- |
+| V1 | Input to a worker; closed workers require resumption | A targeted wait observes terminal status. |
+| V2 | An ordinary message queues input. A follow-up can start an idle non-root worker. | The runtime queues the terminal report for the parent without requesting a new turn. |
+| V3 with direct messaging | A message can restart an idle worker; the root has its own wake policy. | The worker sends the report explicitly. The runtime skips automatic success forwarding but retains failure handling. |
+
+In V2, the [mailbox](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/agent/control/mailbox.rs) separates pending content from the signal that content is available. The [wait tool](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/handlers/multi_agents_v2/wait.rs) runs **inside** a turn. A progress note, user input or timeout can end the wait without completing any requested work. The [tool contracts](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs) also distinguish interruption from releasing an execution slot.
+
+The [completion handler](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/agent/control/completion.rs#L55-L144) can record activity for the initiator even when it is not the parent. This is separate from sending a report to the parent. In V3 the successful-report path returns early, after activity handling.
 
 ## Analysis and Interpretations
 
-**One runtime, different relationships.** Bind the live CLI connection to a concrete session, not to the fact that it is a root. Resolve the real role, parent, depth, worktree, memory and workflow from that session. A root gets operator input; a delegate gets parent input. Keep launch policy in the drivers and session scheduling in the daemon. A shared runtime does not require migrating every historical row into a single table or replacing every actor before proving feasibility.
+### Keep ownership separate from communication
 
-**Communication need not be symmetric in effect.** A child can call a tool to send an update to its immediate parent. The daemon accepts it and schedules the recipient without waiting synchronously for the model's answer. An available recipient starts a new turn; a busy one receives queued input, or targeted steering when supported and requested. A failed or uncertain steering attempt is not silently resent. Stop suppresses wake-ups in the affected branch. Avoid competing consumers: a result must not be delivered both by Pi's private wait and by the daemon.
+Bind the live CLI connection to a session, not to root status. Resolve role, parent, depth, worktree, memory and workflow from that session. An existing chat can coordinate another without acquiring its lifecycle rights. No cross-project directory, change of parent or cascade from deleting the coordinator is needed.
 
-**The decisive case is a lead waiting for a specialist.** A lead starts a reviewer and finishes its current model turn. The reviewer later asks a question. The lead must still be addressable, and its earlier turn must not have signaled that the branch was ready to merge. A simple default is to leave the assignment open while a direct child has outstanding work, deliver explicit intermediate messages immediately and let the lead report after processing the result. A lead blocked on its own parent must be able to ask before its children finish. Never infer task acceptance from backend idleness. Preserve the existing stop and failure distinctions. No scheduler for waves is needed.
+Adopt Claude Code's ability to resume an addressed conversation and Codex V3's explicit successful reports. Keep the V2 distinction between receiving input and scheduling execution inside the daemon: a busy recipient may queue input while an idle recipient needs a new turn. Neither requires a model-facing wait. Do not retain Pi's private result forwarding or require consumption of an unread turn result before accepting a message in this model.
 
 ### Completion alternatives for Subfleet
 
-| Candidate | Benefit | Failure to address |
-| --- | --- | --- |
-| Automatic report after a turn with no outstanding children | No extra completion call to remember. | An agent can ask a question without having any children. A finished turn is not proof of success. |
-| Explicit final report tool | The agent declares its own intent. | A missed call leaves the parent waiting; a premature call may leave children behind. |
-| Explicit report plus a check for outstanding work | Detects a premature handback. | Still depends on a model call and needs a way to resolve missing reports. |
+**Decision (QST.01): the agent sends each report explicitly.** A asks C to implement a change, B asks for the contract and C asks D for verification. C can satisfy B before D replies and later satisfy A without ever needing a global “finished” state. See the [critical scenarios](proposal.md#critical-scenarios).
 
-**Recommended for evaluation, not settled:** use the interactive nested behavior for routing. Keep a lead responsible for its direct children even if its CLI finishes a turn. Deliver each child's outcome to that lead, not to the root as a substitute. Include results not yet processed by the lead when deciding whether it still has work. The last child finishing should wake the lead to synthesize its report, not release an earlier “waiting for reviews” response. If the lead has no outstanding children, automatically forward its answer to its parent for interpretation. A question remains a question; the parent can answer and resume the same session. This avoids inferring acceptance, classifying prose or introducing a mandatory completion tool. The initiating operator or parent decides whether the requested work is satisfactory.
+| Alternative | Why it does not fit |
+| --- | --- |
+| Forward the last reply to the owner, latest sender or all senders | Ownership and arrival order do not identify the intended audience. Broadcasting mixes unrelated answers. Automatic replies can also trigger reply loops. |
+| Wait for every child before reporting | A lead may no longer need one investigation. Conversely, a leaf with no children may still need a decision. |
+| Require a finish tool, with or without a child check | A single declaration cannot say which obligations were met. It can displace the messages that individual requesters actually need. |
+| Request an automatic reply or idle notification | A worker that just delegated work can be idle while waiting. The notification can cause a needless model invocation and still says nothing about acceptance. |
 
-Example: a reviewer asks the lead about a contract while a second reviewer is working. The lead can escalate to the planner immediately, forward the decision down and continue. If the planner explicitly stops the branch, late results must not revive it. If the lead fails, surface the failure and outstanding work rather than silently treating a raw specialist result as the lead's report.
+If C forgets to send a report, the conversation can stall silently. Even a completely idle tree cannot distinguish that case from normal completion. This is an accepted limitation: use role guidance and manual inspection rather than status polling, a watchdog or a classifier. A failed test in a completed review is a finding to communicate, not a runtime failure.
+
+### Which failures warrant automatic notification?
+
+A failed delivery has a known sender. A failure during execution has no reliable set of requesters. If two messages enter one turn, reversing their order changes who woke the session without changing whose work matters. If D's later reply wakes C and C fails, the current sender is D, not A. Notifying every sender in that turn still misses A.
+
+Only direct ownership stays unambiguous. The owner receives the execution failure even if someone else initiated the turn. A root has no owner, so Workbench shows the failure. A non-owner coordinator can miss a failure after successful delivery; it can inspect status but is not subscribed to failures. Operator stops remain distinct from failures and resource release.
+
+### Addresses are not reading instructions
+
+A sender's address enables a reply without presenting a history reference as an invitation to load more context. Role names, truncated task titles and checkout paths can compete with the actual request. Omitting them from the envelope leaves the sender responsible for including relevant context. It does not remove the recipient's own role restrictions.
+
+Use an independent, persistent address for the logical conversation, not a renamed memory token, local child number, transient registration or backend handle. This requires a durable lookup beyond the current owner-local ID. An existing block reference can still locate a conversation for messaging without reading or forwarding the block. The separation is for context management, not access control: memory scope continues to govern reads. Addressability must work even when memory is disabled.
 
 ### External client retirement
 
@@ -82,13 +119,15 @@ Example: a reviewer asks the lead about a contract while a second reviewer is wo
 ## Hypotheses and Tests
 
 - A clean client without global Subfleet registration can run a root, a lead and a specialist. Verify a real nested tool call, not just tool listing, then repeat after compaction and cold resume. Check a leaf with no grants, restricted Codex and filtered Antigravity. A root-only catalog or a missing role tool falsifies equivalence.
-- A child result can resume an idle parent exactly once during normal operation without a model-issued wait. Check a busy parent, simultaneous siblings, a middle-level question, a late result after Stop, and a released native handle. Inspect both message history and actual next prompts. A duplicate, premature completion or suppressed question is a failure.
+- Send separate reports to a parent and an independent requester. Inspect actual next prompts after idle, concurrent input and cold resume. A missing explicit message, duplicate delivery, automatic forwarding of ordinary prose or wake-up after operator stop falsifies the model.
+- Verify that a known address survives restart, works across projects with memory disabled and does not grant stop or history access. Check that a block reference reaches the containing session without importing its history. Delete a coordinator and verify independent contacts remain intact.
+- Reverse the order of two senders, then fail execution. Only the owner should receive the automatic failure in both cases. Separately fail a delivery and check the sender's outcome.
 - Pre-existing sessions can be inspected without external runtime support. Verify a copy of historical data containing both registration kinds and nested links before changing durable storage. Live continuation of old sessions is a separate decision.
 
 ## Options and Trade-offs
 
 - **OPT.01: Existing nested roles only.** Smallest change. Covers work distribution today, but keeps delegated client setup and wait-based coordination.
-- **OPT.02: One managed runtime, one visible root, role-aware children.** Reuses the protocol integrations and preserves existing activity and stop semantics. Requires real changes to identity, delivery, resume and policy checks. Best fit for the stated objective.
+- **OPT.02: One managed runtime, ownership trees and explicit messages.** Preserves activity and stop semantics, supports independent coordinators and avoids guessing report recipients. Requires changes to addressing, delivery, resume and policy checks. A missed report can stall coordination.
 - **OPT.03: Every agent is a standalone Workbench chat.** Adds independent lifecycle and operator messaging but reintroduces RM75's navigation, stage, notification and group-management problems without solving nested delivery by itself.
 
 ## Recommendation
@@ -97,17 +136,13 @@ Choose OPT.02. Retire external operation as a deliberate outcome, not the starti
 
 ## Action Plan
 
-The highest-value feasibility check is the nested question scenario above with no global Subfleet registration, followed by validating resume, stop and role restrictions. Make old-client cleanup and historical data access release criteria for removing external entry points. This assessment does not establish runtime parity.
+The highest-value feasibility check combines a nested lead, a specialist and an independent requester without global Subfleet registration. Check delivery across resume, failure routing and role restrictions. Make old-client cleanup and historical data access release criteria for removing external entry points. This assessment does not establish runtime parity.
 
 ## Assumptions
 
-The operator wants only the root as a standalone Workbench task. Delegates remain inspectable and stoppable through Activity. No requirement for direct sibling messaging or arbitrary recursion is assumed.
+Operators can supply known addresses or references for independent chats. No session directory or new mechanism for recursive delegation is assumed. The local operator can inspect stalled conversations through Workbench.
 
 ## Open Questions
-
-### QST.01: When should a lead report to its parent, and what does the report mean?
-
-High impact: downstream work could start too early. Current settlement closes a turn and does not define completion for the whole subtree. Compare the [completion alternatives](#completion-alternatives-for-subfleet) using the nested reviewer case and a leaf asking a question. Settle the reporting rule before specifying automatic delivery. No model-facing wait is needed under any alternative.
 
 ### QST.02: Which previously stored conversations must support continued execution?
 
@@ -115,7 +150,8 @@ High impact for migration. Stored roots and delegated registrations have differe
 
 ## References
 
-- `internal/usecase/execution/{driver_contract,managed_interfaces,transitions,chat_events,stop}.go`: driver lifecycle, turn settlement and stop scope.
+- `internal/domain/memory/ref.go`, `internal/usecase/execution/memory_guidance.go`: reference resolution and current memory guidance.
+- `internal/domain/execution/turn.go`, `internal/usecase/execution/{driver_contract,managed_interfaces,transitions,chat_events,stop}.go`: driver lifecycle, turn settlement and stop scope.
 - `internal/usecase/mcp/{managed,discovery,memory,workflows}.go`, `internal/usecase/catalog/{service,launch}.go`, `internal/config/runtime.go`: identity, permissions and depth.
 - `internal/repository/sqlite/migrations/{010_managed_binding,011_managed_execution,027_work_stages}.sql`, `internal/repository/registration/{managed,orchestrator}.go`, `internal/repository/execution/{call,delivery}.go`: ownership, persistence and result claims.
 - `internal/infra/driver/pi/{launch.go,launch/managed_bridge.go,launch/managed_extension.js,launch/managed_delegation.js}`: settings, injected integration and private waits.

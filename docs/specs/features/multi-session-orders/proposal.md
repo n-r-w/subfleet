@@ -1,5 +1,7 @@
 # RM68: Multi-session Orders, clean-context phase orchestration, and configurable checkpoints
 
+> **Cancelled in favor of [RM75: Unified managed agent sessions](../managed-chat-coordination/proposal.md).** The proposal and [mockup](mockup.html) are retained for reference only. RM75 lets agents coordinate through explicit messages instead of having the daemon manage Orders, phase dependencies and merge queues.
+
 ## Overview
 
 Subfleet currently binds its top-level unit of work to one conversation: one managed chat equals one context window, one checkout/worktree, and one intra-session workflow run. Complex engineering tasks routinely span multiple phases (such as problem analysis, technical design, implementation across one or more branches, safe integration, and independent verification) where keeping everything in a single chat causes context poisoning and behavioral drift. Today, the operator must manually open fresh chats at phase boundaries, relay approved specifications and constraints between sessions, manage parallel worktrees, and trigger branch integration by hand.
