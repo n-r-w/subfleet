@@ -241,7 +241,7 @@ export function Timeline({
       (item) => !first.some((shown) => shown.operation_id === item.operation_id),
     ),
   ];
-  const cue = useOutgoingCue(snapshot, corrections, jumpToMessage);
+  const cue = useOutgoingCue(task.id, snapshot, corrections, jumpToMessage);
   const showCue = useDelayedValue(cue.target?.key, {
     resetKey: task.id,
     immediateHide: !cue.target,

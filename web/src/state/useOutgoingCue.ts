@@ -3,6 +3,18 @@ import { ApiError, fetchReceipt, fetchSteering } from '../api/client';
 import type { SteeringItem } from '../api/types';
 import { type OutgoingChange, outgoingExceptionKey, outgoingKey } from './outgoing';
 import type { TaskState } from './taskHistory';
+import { useStoredValue } from './usePreference';
+
+/** Explicit dismissals belong to one chat in this browser, independent of unread markers. */
+const dismissalPrefix = 'subfleet:dismissed-delivery:';
+/** A chat starts with no dismissed failures. */
+const noDismissals: ReadonlySet<string> = new Set();
+
+/** Restores only failure identities, never message bodies or diagnostics. */
+function readDismissals(raw: string): ReadonlySet<string> {
+  const keys = JSON.parse(raw);
+  return Array.isArray(keys) ? new Set(keys) : noDismissals;
+}
 
 /** A known delivery problem, with a durable identity and whichever location is currently known. */
 interface Target {
@@ -70,16 +82,21 @@ async function readException(item: SteeringItem, signal: AbortSignal): Promise<E
   }
 }
 
-/** Provides a cue for the open chat only, without modifying unread state or following. */
+/** The task-keyed timeline knows the chat identity even before its history loads. */
 export function useOutgoingCue(
+  task: string,
   state: TaskState | undefined,
   steering: readonly SteeringItem[],
   jump?: (cursor: number, signal: AbortSignal) => Promise<unknown>,
 ) {
-  const task = state?.task.id;
-  const [observed, setObserved] = useState<{ task?: string; ids: ReadonlySet<string> }>({
-    ids: new Set(),
-  });
+  const [dismissed, saveDismissals] = useStoredValue(
+    dismissalPrefix + task,
+    noDismissals,
+    readDismissals,
+    (keys) => JSON.stringify([...keys]),
+    true,
+  );
+  const [observed, setObserved] = useState<ReadonlySet<string>>(() => new Set());
   const [reveal, setReveal] = useState<{
     task: string;
     operation: string;
@@ -90,16 +107,9 @@ export function useOutgoingCue(
   const busy = feedback?.task === task && !!feedback?.busy;
   const error = feedback?.task === task ? feedback?.error : undefined;
   const active = useRef<{ task: string; controller: AbortController }>(undefined);
-  const seen = useCallback(
-    (key: string, group = key) => {
-      setObserved((old) =>
-        old.task === task && old.ids.has(key)
-          ? old
-          : { task, ids: new Set(old.task === task ? [...old.ids, key, group] : [key, group]) },
-      );
-    },
-    [task],
-  );
+  const seen = useCallback((key: string, group = key) => {
+    setObserved((old) => (old.has(key) ? old : new Set([...old, key, group])));
+  }, []);
   useEffect(
     () => () => {
       if (active.current && active.current.task === task) {
@@ -201,9 +211,11 @@ export function useOutgoingCue(
       at: row.outgoing.accepted_at,
     });
   }
-  const target = [...targets.values()].find(
-    ({ key }) => observed.task !== task || !observed.ids.has(key),
-  );
+  // Visibility is row-specific. Explicit dismissal follows the failure from its change to history.
+  function unacknowledged({ key, group }: Target) {
+    return !observed.has(key) && !dismissed.has(group ?? key);
+  }
+  const target = [...targets.values()].find(unacknowledged);
   const pinned = state?.chat?.controls?.steering_revision;
   const latest = useRef({ steering, pinned });
   latest.current = { steering, pinned };
@@ -271,7 +283,7 @@ export function useOutgoingCue(
     requested && !item && !steering.some((row) => row.operation_id === requested.operation);
   const resolveMove = useEffectEvent((operation: string) => {
     const next = [...targets.values()].find((entry) => entry.operation === operation);
-    if (!next || (observed.task === task && observed.ids.has(next.key))) return;
+    if (!next || !unacknowledged(next)) return;
     void locate(next, false);
   });
   const requestedOperation = requested?.operation;
@@ -286,7 +298,7 @@ export function useOutgoingCue(
     active.current = undefined;
     setFeedback(undefined);
     setReveal(undefined);
-    seen(target.key, target.group);
+    saveDismissals(new Set([...dismissed, target.group ?? target.key]));
   }
   return { target, locate, requested, item, seen, dismiss, busy, error };
 }

@@ -1,9 +1,64 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../api/types';
 import { managed } from '../test/workbench';
 import { appendActivity, type TaskState, taskState } from './taskHistory';
 import { useOutgoingCue } from './useOutgoingCue';
+
+afterEach(() => localStorage.clear());
+
+// A delivery failure can reach the open chat before its message is loaded into history.
+it('keeps a dismissed ordinary failure hidden after reopening and loading the message', () => {
+  // Arrange an attempt-level exception outside the loaded history window.
+  const exception = { status: 'uncertain', diagnostic: 'Connection lost' } as const;
+  const state = appendActivity(taskState(managed as TaskSnapshot), {
+    cursor: 15,
+    created_at: '2026-01-01T10:00:00Z',
+    kind: 'outgoing_change',
+    outgoing_change: { origin: 'ordinary', attempt_id: 1, target_cursor: 9, exception },
+  });
+  const view = renderHook(() => useOutgoingCue(managed.task.id, state, []));
+  expect(view.result.current.target?.placement).toBe(9);
+
+  // Act by dismissing, reopening before history is ready and loading the posted row.
+  act(() => view.result.current.dismiss());
+  view.unmount();
+  const posted = taskState({
+    ...(managed as TaskSnapshot),
+    cursor: 20,
+    timeline: [
+      {
+        cursor: 9,
+        created_at: '2026-01-01T10:00:00Z',
+        kind: 'ordinary_posted',
+        outgoing: {
+          origin: 'ordinary',
+          attempt_id: 1,
+          operation_id: 'send',
+          item_id: 'input',
+          text: 'Original',
+          images: [],
+          file_links: [],
+          exception,
+        },
+      },
+    ],
+  });
+  const reopened = renderHook(
+    ({ snapshot }: { snapshot?: TaskState }) => useOutgoingCue(posted.task.id, snapshot, []),
+    {
+      initialProps: { snapshot: undefined as TaskState | undefined },
+    },
+  );
+  reopened.rerender({ snapshot: posted });
+
+  // Assert only this chat's failure stays dismissed, not the same attempt number elsewhere.
+  expect(reopened.result.current.target).toBeUndefined();
+  const other = { ...posted, task: { ...posted.task, id: 'another-chat' } };
+  expect(
+    renderHook(() => useOutgoingCue(other.task.id, other, [])).result.current.target?.placement,
+  ).toBe(9);
+});
 
 // Dismissing a cue leaves reading position untouched and does not acknowledge a different exception.
 it('dismisses the current cue without navigating and shows the next exception', () => {
@@ -21,7 +76,7 @@ it('dismisses the current cue without navigating and shows the next exception', 
   } as const;
   const first = appendActivity(taskState(managed as TaskSnapshot), row);
   const jump = vi.fn(async () => {});
-  const view = renderHook(({ state }) => useOutgoingCue(state, [], jump), {
+  const view = renderHook(({ state }) => useOutgoingCue(managed.task.id, state, [], jump), {
     initialProps: { state: first },
   });
   expect(view.result.current.target?.operation).toBe('first');
@@ -38,6 +93,10 @@ it('dismisses the current cue without navigating and shows the next exception', 
   // Assert dismissal neither navigates nor hides the next correction's cue.
   expect(view.result.current.target?.operation).toBe('second');
   expect(jump).not.toHaveBeenCalled();
+  view.unmount();
+  expect(
+    renderHook(() => useOutgoingCue(managed.task.id, first, [], jump)).result.current.target,
+  ).toBeUndefined();
 });
 
 // A skipped stream cut can hide a correction's placement until the operator explicitly locates it.
@@ -74,7 +133,7 @@ it('resolves a correction whose transfer wins between lookup and paging', async 
     }),
   );
   try {
-    const { result } = renderHook(() => useOutgoingCue(state, [], jump));
+    const { result } = renderHook(() => useOutgoingCue(managed.task.id, state, [], jump));
     // Assert a cue alone does not read or navigate.
     expect(result.current.target?.operation).toBe('correction');
     expect(calls).toEqual([]);
@@ -135,7 +194,7 @@ it('retries transient skipped-cut lookup failures and stops on task departure', 
     const initial = taskState({ ...(managed as TaskSnapshot), cursor: 20, timeline: [] });
     const { result, rerender, unmount } = renderHook(
       ({ state, steering }: { state: TaskState; steering: (typeof item)[] }) =>
-        useOutgoingCue(state, steering, vi.fn()),
+        useOutgoingCue(state.task.id, state, steering, vi.fn()),
       { initialProps: { state: initial, steering: [item] } },
     );
 
