@@ -122,12 +122,12 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   // Assert
   await waitFor(() => expect(working.state.selection.main).toMatchObject({ anchor: 6, head: 7 }));
   expect(working.dom.isConnected).toBe(true);
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
   // Act and assert: both lifecycle actions survive the cross-file drill.
   await jump();
   await screen.findByText('C.ts');
   expect(screen.getByRole('button', { name: 'Hide Changes' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
   await jump();
   await screen.findByText('D.ts');
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -146,7 +146,7 @@ it('steps, drills, closes, goes Forward and reselects the underlying diff', asyn
   await screen.findByText('2/2');
   expect(location.search).not.toContain('grant=');
   expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled();
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
 });
 
 // A narrow comparison keeps lifecycle controls and the live buffer across repeated symbols.

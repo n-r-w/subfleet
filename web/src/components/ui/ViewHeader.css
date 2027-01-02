@@ -42,11 +42,7 @@
   flex: none;
   gap: 2px;
 }
-/* Keep the arrow targets stable when returning to a view without Close. */
-.sf-header-navigation > .sf-history-buttons:only-child {
-  margin-inline-end: 39px;
-}
-.sf-history-buttons .sf-icon-btn.ant-btn:disabled {
+.sf-header-navigation .sf-icon-btn.ant-btn:disabled {
   opacity: 0.4;
 }
 .sf-view-header-row,

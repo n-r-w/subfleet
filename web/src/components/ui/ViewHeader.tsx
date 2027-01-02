@@ -242,8 +242,8 @@ export function HeaderNavigation({
   return (
     <div className="sf-header-navigation">
       {historyButtons}
-      {historyButtons && onClose && <span className="sf-view-header-divider" aria-hidden="true" />}
-      {onClose && <IconButton label={label} icon={<CloseOutlined />} onClick={onClose} />}
+      {historyButtons && <span className="sf-view-header-divider" aria-hidden="true" />}
+      <IconButton label={label} icon={<CloseOutlined />} disabled={!onClose} onClick={onClose} />
     </div>
   );
 }

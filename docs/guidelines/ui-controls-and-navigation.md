@@ -105,24 +105,24 @@ In a chat context menu, **Set stage** opens a nested picker beside the highlight
 Use one **Navigation history** group in the active central view, not in `TopBar`. Keep adjacent `←` Back and `→` Forward ghost buttons visible even on the first visit. Disable each direction independently when it has no destination.
 
 ```text
-Chat or project:    [ Icon ] Title ...   [ Tools ] | [ Lifecycle ] | [ ← → ]
+Chat or project:    [ Icon ] Title ...   [ Tools ] | [ Lifecycle ] | [ ← → | × ]
 Inspection:         [ Icon ] Title ...   [ Tools ]                 | [ ← → | × ]
 ```
 
 - Use the same tab history as the mouse and browser buttons. Step one retained visit at a time, including chat switches and same-document jumps. Going Back preserves Forward; changing a preference replaces the current entry without discarding Forward, while opening a new destination branches from it. Never traverse outside known Workbench history. For a direct inspection or session link with no retained predecessor, Back replaces the visit with its local parent.
-- Place the arrows at the right edge of the active header, immediately before the divider and `×` when dismissal is available. Reserve the Close slot in root views so Back and Forward stay in place. Keep only one pair when an inspection covers the chat, project, or subagent. Standalone file and diff tabs use the same arrangement. The workspace board and full-width terminal host history while covering the center.
+- Keep `← → | ×` at the right edge of the active header. Disable `×` when there is nothing to close so the arrows stay in place during repeated clicks. Keep only one pair when an inspection covers the chat, project, or subagent. Standalone file and diff tabs use the same arrangement. The workspace board and full-width terminal host history while covering the center.
 
 1. **Leading edge:** show the entity icon and title. Local steps that do not traverse browser history, such as **Back to chats** in Archive and returning to the workflow list in a dialog, stay with their own surface. A direct diff link with `?grant=` can go Back to its comparison.
-2. **Trailing edge (top-right): Context tools, lifecycle actions, then navigation and optional dismissal.**
+2. **Trailing edge (top-right): Context tools, lifecycle actions, then navigation and dismissal.**
    - **Left of divider (context tools and actions):** active-work `Stop`, Find, and copy-reference controls in subagent sessions; display controls, file steppers, and refresh in Diff View; `Open in <Editor>`, `Git blame`, `Preview | Raw`, `Copy file contents`, `Download`, and `Open in new tab` in File Viewer. On source-capable files (`text`, `markdown`, `html`), keep **Git blame** off by default immediately after `Open in <Editor>` and render it as a focusable disabled control with an explanatory tooltip (`title=""` suppressed to avoid duplicate tooltips) when unavailable (`Preview` mode, out of date, empty, outside a Git repository, missing Git CLI, unborn repository, or untracked), omitting it on non-source previews (`image`, `pdf`, `binary`, `oversized`); delay its in-place loading spinner (~150 ms) in the same `26×26px` slot so fast responses do not flash, and dismiss an open Commit Details popover on `Escape` before center focus or inspection navigation while restoring focus to the triggering blame cell.
    - **Vertical divider (`1px × 16px`, `--sf-border`):** render between two distinct right-hand groups (for example, between `Stop` and `Archive`/`Delete`, or between context tools and `×` Close). Omit when only one group is present.
    - **Lifecycle and dismissal:** `Archive` and `Delete` precede navigation on tasks; `×` Close on overlays, drawers, modals, and every Workbench view opened above the main task or project screen.
-   - **Dismissal vs. history:** `×` Close in Subagent Detail, File Viewer, Diff View, and Hosted Review dismisses all stacked sessions and inspections to the main task or project, preserving Forward when the base precedes the stack. In standalone tabs, show Close only at drill depth two or greater to return directly to the originating file or comparison. Keep the Changes toggle before the history group. Paging between comparisons creates history visits but does not deepen the drill stack.
+   - **Dismissal vs. history:** `×` Close in Subagent Detail, File Viewer, Diff View, and Hosted Review dismisses all stacked sessions and inspections to the main task or project, preserving Forward when the base precedes the stack. In standalone tabs, enable Close only at drill depth two or greater to return directly to the originating file or comparison. Keep the Changes toggle before the history group. Paging between comparisons creates history visits but does not deepen the drill stack.
 3. **Distinct glyphs for item paging vs. history.**
    - Use chevron icons (`‹` / `›`) for previous/next item stepping (such as Diff View files) rather than arrow icons (`←` / `→`), so item paging is never confused with history.
 4. **Loading and error fallback headers.**
    - Loading and error headers keep the same history and dismissal actions and positions as the loaded view.
-5. **Compact headers.** On ultra-narrow panes, wrap to at most two rows. Keep the arrow pair and optional `×` together at the right of the title row. Place other tools on the second row when needed.
+5. **Compact headers.** On ultra-narrow panes, wrap to at most two rows. Keep the arrow pair and `×` together at the right of the title row. Place other tools on the second row when needed.
 
 ### Responsive Action Priority and Overflow (`⋮`)
 
