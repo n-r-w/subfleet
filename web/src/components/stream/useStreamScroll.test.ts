@@ -234,7 +234,10 @@ it.each([0, 1])('handles an unmeasured virtual viewport with %i logical rows', a
   act(() => result.current.listChanged());
 
   // Assert the genuinely underfilled nonempty window can now backfill.
-  await waitFor(() => expect(older).toHaveBeenCalledOnce());
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+  expect(older).toHaveBeenCalledOnce();
 });
 
 // A scroll offset alone cannot authorize pagination; wheel and keyboard movement can.
@@ -318,6 +321,32 @@ it.each(['older', 'newer'] as const)(
   },
 );
 
+// A discarded read has no layout notification and must not consume a page.
+it.each([true, false])(
+  'rechecks underfill after a fenced read (retry accepted: %s)',
+  async (accepted) => {
+    // Arrange a compact window whose first request loses to a refresh.
+    const older = vi.fn(async () => accepted).mockResolvedValueOnce(false);
+    const node = document.createElement('div');
+    Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 120 } });
+    node.innerHTML = '<div data-known-size="120"></div>';
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: true, after: false, busy: false, older }, [1]),
+    );
+
+    // Act without another render or list notification.
+    act(() => result.current.scrollerRef(node));
+
+    // Assert a second discard stops automatic retries, otherwise both pages are available.
+    const calls = accepted ? 3 : 2;
+    await waitFor(() => expect(older).toHaveBeenCalledTimes(calls));
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+    expect(older).toHaveBeenCalledTimes(calls);
+  },
+);
+
 // Underfill stops after two automatic requests, and user gestures can continue it in either direction.
 it.each(['older', 'newer'] as const)(
   'caps underfill and continues by wheel or key toward %s',
@@ -333,9 +362,10 @@ it.each(['older', 'newer'] as const)(
     node.append(row);
     const { result } = renderHook(() => {
       const [page, next] = useState(0);
-      const load = () => {
+      const load = async () => {
         called();
         next((value) => value + 1);
+        return true;
       };
       return useStreamScroll(
         {

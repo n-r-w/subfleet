@@ -63,6 +63,66 @@ func TestReplayIntervalsMergeTransitively(t *testing.T) {
 	require.Equal(t, []int64{3}, intervals[1].prompts)
 }
 
+// TestSessionDensity bounds a single run, repeated runs and a two-sided seek.
+func TestSessionDensity(t *testing.T) {
+	t.Parallel()
+	// Arrange a long sequence of successful tools and thoughts separated by occasional answers.
+	tool := fileEntry(transcript.Tool, "", nil)
+	tool.ToolState = transcript.ToolSucceeded
+	var rows []sessionWindowRow
+	var positions historyPositions
+	for cursor := int64(1); cursor <= 600; cursor++ {
+		entry := tool
+		if cursor%40 == 0 && cursor <= 520 {
+			entry = fileEntry(transcript.Answer, "answer", nil)
+		} else if cursor%2 == 0 {
+			entry = fileEntry(transcript.Thinking, "thought", nil)
+		}
+		rows = append(rows, cutEntry(cursor, 0, entry))
+		positions = append(positions, cursor)
+	}
+	reader := sessionPageReader{
+		read:      nil,
+		id:        "",
+		projected: map[int][]sessionWindowRow{0: rows},
+		intervals: []replayInterval{{cursor: CursorSpan{
+			First: 1,
+			Last:  600,
+		}, first: 0, last: 0, prompts: nil, points: nil}},
+	}
+
+	// Act and assert a single display row includes its whole folded run but not the answer.
+	run, more, err := reader.selectRows(t.Context(), 0, 1, Forward)
+	require.NoError(t, err)
+	require.True(t, more)
+	require.Len(t, run, 39)
+
+	// Act and assert a long uninterrupted run cannot claim unlimited credit.
+	run, more, err = reader.selectRows(t.Context(), 601, 1, Backward)
+	require.NoError(t, err)
+	require.True(t, more)
+	require.Len(t, run, maxFoldedRunCredit)
+
+	// Act and assert repeated runs stop at the page cap even with display budget left.
+	tail, more, err := reader.selectRows(t.Context(), 601, 50, Backward)
+	require.NoError(t, err)
+	require.True(t, more)
+	require.Len(t, tail, maxSummaryRawRows)
+
+	// Act and assert the join stops at the last selected slot, not the next folded run.
+	page, err := reader.seek(t.Context(), positions, 60, 1, 1)
+	require.NoError(t, err)
+	require.True(t, page.hasBefore)
+	require.True(t, page.hasAfter)
+	require.Equal(t, rows[40:79], page.rows)
+
+	// Act and assert the seed halves share a single raw page budget.
+	page, err = reader.seek(t.Context(), positions, 300, 25, 25)
+	require.NoError(t, err)
+	require.Len(t, page.rows, maxSummaryRawRows)
+	require.EqualValues(t, 300, page.rows[maxSummaryRawRows/2].activity.Cursor)
+}
+
 // TestSessionCutKeepsEqualCursorSlots preserves both slots when the visible limit falls within a cursor group.
 func TestSessionCutKeepsEqualCursorSlots(t *testing.T) {
 	t.Parallel()
@@ -74,11 +134,13 @@ func TestSessionCutKeepsEqualCursorSlots(t *testing.T) {
 	// Act by taking one visible item before or after the group.
 	for _, forward := range []bool{true, false} {
 		cut := sessionCut{
-			rows:   nil,
-			cursor: 0,
-			count:  0,
-			keep:   0,
-			limit:  1,
+			rows:     nil,
+			cursor:   0,
+			count:    0,
+			keep:     0,
+			limit:    1,
+			rawLimit: 1,
+			display:  pageDensity{},
 		}
 		neighborCursor := int64(11)
 		if forward {

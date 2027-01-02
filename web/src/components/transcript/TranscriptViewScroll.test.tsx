@@ -33,6 +33,30 @@ it.each([false, true])(
   },
 );
 
+// A disjoint tail starts older paging even when the previous window pointed forward.
+it('fills a compact replacement tail without reopening the transcript', async () => {
+  // Arrange a cached window with later history.
+  const older = vi.fn(async () => true);
+  const pane = (generation: number) => (
+    <TranscriptView
+      sessionId="replacement"
+      entries={[makeEntry(generation ? 100 : 1, { kind: 'answer', text: 'Short answer' })]}
+      placementResetGen={generation}
+      subagentRoles={{}}
+      pages={{ before: !!generation, after: !generation, busy: false, older }}
+    />
+  );
+  const { rerender } = render(pane(0));
+
+  // Act by replacing the cached window with a disjoint live tail.
+  rerender(pane(1));
+  const viewport = screen.getByTestId('transcript-scroll-container');
+  mockScrollMetrics(viewport, { scrollHeight: 100, clientHeight: 600, scrollTop: 0 });
+
+  // Assert the measured replacement gets its own bounded backfill.
+  await waitFor(() => expect(older).toHaveBeenCalledTimes(2));
+});
+
 // A detached transcript opens at its saved member or physical fallback, then leaves the reader in control.
 it.each(['50', 'missing', '', undefined])(
   'restores a detached transcript only on opening (saved member: %s)',

@@ -71,10 +71,10 @@ export interface StreamPages {
   after: boolean;
   /** Whether a page request is already in progress. */
   busy: boolean;
-  /** Load an adjacent older page. */
-  older?: () => void | Promise<void>;
-  /** Load an adjacent newer page. */
-  newer?: () => void | Promise<void>;
+  /** Return true only when the older page was applied. */
+  older?: () => Promise<boolean | undefined>;
+  /** Return true only when the newer page was applied. */
+  newer?: () => Promise<boolean | undefined>;
   /** Load the first window; return true only when it replaces the previous window. */
   top?: () => Promise<boolean | undefined>;
   /** Load the live window; return true only when it replaces the previous window. */
@@ -221,6 +221,7 @@ export function useStreamScroll(
   const pending = useRef<object | undefined>(undefined);
   const retryAction = useRef<(() => void) | undefined>(undefined);
   const budget = useRef(UNDERFILL_CAP);
+  const retryDiscard = useRef(true);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
   const input = useRef<ScrollInput | undefined>(undefined);
@@ -235,7 +236,10 @@ export function useStreamScroll(
     input.current = undefined;
     wheelNudge.current = undefined;
     following.current = true;
-    budget.current = 0;
+    budget.current = UNDERFILL_CAP;
+    retryDiscard.current = true;
+    direction.current = 'older';
+    historyScale.current = undefined;
   }
   const seek = useHistorySeek(
     history?.target,
@@ -446,7 +450,6 @@ export function useStreamScroll(
         )
           return;
         if (direction.current === 'older' ? !pages.before : !pages.after) return;
-        budget.current -= 1;
         continueAtRef.current(direction.current, false);
       });
     },
@@ -498,7 +501,10 @@ export function useStreamScroll(
         return;
       input.current = undefined;
       if (jump === 'top') pauseFollow();
-      if (user) budget.current = UNDERFILL_CAP;
+      if (user) {
+        budget.current = UNDERFILL_CAP;
+        retryDiscard.current = true;
+      }
       direction.current = next;
       feedbackAtTop.current = jump ? next === 'newer' : next === 'older';
       retryAction.current = () => void run(action, next, true, jump);
@@ -507,6 +513,13 @@ export function useStreamScroll(
       let replaced = false;
       try {
         const moved = await action();
+        if (!user && pending.current === ticket) {
+          // A refresh may fence an adjacent read without changing layout. Retry once
+          // per accepted page, but never spin on a continuously superseded window.
+          if (moved === true) budget.current -= 1;
+          else if (!retryDiscard.current) budget.current = 0;
+          retryDiscard.current = moved === true;
+        }
         if (jump && moved === true && pending.current === ticket) {
           replaced = true;
           // Seeks are placed from the accepted ordinal target, not as edge jumps.
@@ -523,7 +536,7 @@ export function useStreamScroll(
         if (pending.current === ticket) {
           pending.current = undefined;
           // A successful window jump reports from the replacement viewport, not the old rows.
-          if (!replaced) schedule();
+          if (!replaced) schedule(true);
         }
       }
     },

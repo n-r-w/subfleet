@@ -13,12 +13,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// Task history limits cap selection width and discount one contiguous run of intermediate steps.
-const (
-	maxSummaryRawRows  = 250
-	maxFoldedRunCredit = 60
-)
-
 // taskWindowRow retains file-resolution and keyed tool coverage until the selected interval is known.
 type taskWindowRow struct {
 	activity  web.TaskActivity // Projected item and correlation outcome.
@@ -372,9 +366,8 @@ func (c *taskCut) selectedRows(ctx context.Context, read SessionReadSnapshot, id
 
 // taskDensity estimates visible rows while counting each folded intermediate step once.
 type taskDensity struct {
-	seen map[taskItemKey]struct{} // Logical steps observed in this direction.
-	run  int                      // Consecutive foldable steps since the last nonfoldable item.
-	cost int                      // Estimated rendered rows, including a bounded discount for each run.
+	seen    map[taskItemKey]struct{} // Logical steps observed in this direction.
+	display pageDensity              // Density of distinct logical steps.
 }
 
 // add records a visible fact's contribution to display density.
@@ -384,21 +377,13 @@ func (d *taskDensity) add(row *web.TaskActivity) {
 		return
 	}
 	d.seen[key] = struct{}{}
-	if foldableTaskStep(row) {
-		d.run++
-		if d.run > 1 && d.run <= maxFoldedRunCredit {
-			return
-		}
-	} else {
-		d.run = 0
-	}
-	d.cost++
+	d.display.add(foldableTaskStep(row))
 }
 
 // allows tests lookahead against display density without splitting a foldable run after its first step.
 func (d *taskDensity) allows(row *web.TaskActivity, limit int) bool {
 	_, seen := d.seen[taskKey(row)]
-	return d.cost < limit || seen || (d.run > 0 && d.run < maxFoldedRunCredit && foldableTaskStep(row))
+	return seen || d.display.allows(foldableTaskStep(row), limit)
 }
 
 // selectTaskRows scans until the next visible fact would exceed either budget.
@@ -426,9 +411,8 @@ func selectTaskRows(
 		optionalMax = boundary - 1
 	}
 	density := taskDensity{
-		seen: make(map[taskItemKey]struct{}),
-		run:  0,
-		cost: 0,
+		seen:    make(map[taskItemKey]struct{}),
+		display: pageDensity{},
 	}
 	for {
 		page, err := read.ReadTaskBatch(ctx, batch)

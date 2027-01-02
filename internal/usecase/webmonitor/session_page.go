@@ -107,7 +107,9 @@ func (r *sessionPageReader) seek(
 	ctx context.Context, positions historyPositions, seed int64, before, after int,
 ) (sessionPage, error) {
 	selectRows := func(bound int64, limit int, direction ScanDirection) ([]sessionWindowRow, bool, error) {
-		return r.selectRows(ctx, bound, limit, direction)
+		// Divide one raw page between the two seed cuts. A one-sided fallback gets it all.
+		rawLimit := maxSummaryRawRows * limit / (before + after)
+		return r.scanRows(ctx, bound, limit, rawLimit, direction)
 	}
 	rows, err := seekRows(positions, seed, before, after, selectRows,
 		func(row sessionWindowRow) int64 { return row.activity.Cursor })
@@ -124,7 +126,8 @@ func (r *sessionPageReader) seek(
 				count++
 			}
 		}
-		rows, hasAfter, err = selectRows(first-1, count, Forward)
+		// Replaying exactly the selected visible count prevents a second density discount.
+		rows, hasAfter, err = r.scanRows(ctx, first-1, count, count, Forward)
 	} else {
 		_, hasAfter, err = selectRows(last, 0, Forward)
 	}
@@ -142,23 +145,27 @@ func (r *sessionPageReader) seek(
 
 // sessionCut tracks the last visible cursor and retains its zero-based slots as one group.
 type sessionCut struct {
-	rows   []sessionWindowRow // Rows in scan order, including eligible hidden markers.
-	cursor int64              // Last visible cursor, which can still accept more slots.
-	count  int                // Visible count including all slots of the current group.
-	keep   int                // End of the last retained cursor group.
-	limit  int                // Visible-item target; zero means probe only.
+	rows     []sessionWindowRow // Rows in scan order, including eligible hidden markers.
+	cursor   int64              // Last visible cursor, which can still accept more slots.
+	count    int                // Visible count including all slots of the current group.
+	keep     int                // End of the last retained cursor group.
+	limit    int                // Display target; zero means probe only.
+	rawLimit int                // Maximum visible slots before completing the current cursor.
+	display  pageDensity        // Folded display cost in scan order.
 }
 
 // add reports lookahead once a different visible cursor would exceed the target.
 func (c *sessionCut) add(row *sessionWindowRow) bool {
 	cursor := row.activity.Cursor
 	if visibleSessionRow(row) {
-		if c.limit == 0 || (c.count >= c.limit && cursor != c.cursor) {
+		foldable := foldableSessionStep(row.entry.OrEmpty())
+		if c.limit == 0 || (cursor != c.cursor && (c.count >= c.rawLimit || !c.display.allows(foldable, c.limit))) {
 			return true
 		}
 		c.rows = append(c.rows, *row)
 		c.cursor = cursor
 		c.count++
+		c.display.add(foldable)
 		c.keep = len(c.rows)
 	} else if c.limit > 0 && row.entry.OrEmpty().Hidden {
 		// Hidden markers are retained only within the visible cursor span.
@@ -174,12 +181,21 @@ func (c *sessionCut) add(row *sessionWindowRow) bool {
 func (r *sessionPageReader) selectRows(
 	ctx context.Context, bound int64, limit int, direction ScanDirection,
 ) ([]sessionWindowRow, bool, error) {
+	return r.scanRows(ctx, bound, limit, maxSummaryRawRows, direction)
+}
+
+// scanRows stops at either budget without splitting equal-cursor slots.
+func (r *sessionPageReader) scanRows(
+	ctx context.Context, bound int64, limit, rawLimit int, direction ScanDirection,
+) ([]sessionWindowRow, bool, error) {
 	cut := sessionCut{
-		rows:   nil,
-		cursor: 0,
-		count:  0,
-		keep:   0,
-		limit:  limit,
+		rawLimit: rawLimit,
+		display:  pageDensity{},
+		rows:     nil,
+		cursor:   0,
+		count:    0,
+		keep:     0,
+		limit:    limit,
 	}
 	step, begin := 1, 0
 	forward := direction == Forward

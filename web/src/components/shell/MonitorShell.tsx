@@ -1251,12 +1251,8 @@ function WorkbenchShell({
                 before: sessionDetail.has_before,
                 after: sessionDetail.has_after,
                 busy: detail.paging,
-                older: async () => {
-                  await detail.loadOlder();
-                },
-                newer: async () => {
-                  await detail.loadNewer();
-                },
+                older: detail.loadOlder,
+                newer: detail.loadNewer,
                 top: detail.jumpToTop,
                 latest: detail.jumpToLatest,
               }}
