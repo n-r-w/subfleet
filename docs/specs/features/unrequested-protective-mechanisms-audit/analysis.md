@@ -10,16 +10,16 @@ Go daemon, Operator API (including Web routes), and Web Workbench at `3ca3e610`.
 
 - **Keep**: retain the behavior for a product requirement or a concrete operational risk.
 - **Simplify**: retain the invariant but narrow the mechanism or remove duplicate policy.
-- **Remove**: retire the behavior or artifact, not just its UI. Conditional recommendations require the stated product decision first.
+- **Remove**: retire the behavior or artifact, not just its UI.
 - **PRD**: product requirements document. A recorded requirement establishes current intent, not who first requested it.
 
 ## Executive Summary
 
-**Recommend retiring the provider-specific filesystem policy as a product change, not as dead code.** It denies installation trees rather than just authentication material, can deny every path, and changes what the operator sees in Git without changing what Git commits. The strongest reason to defer removal is explicit file-viewer and browser requirements, not API compatibility. Remove the unused decoration flag independently. Keep checkout identity, safe I/O, destructive-action checks, session ownership and browser isolation.
+**Selected target: remove the Antigravity runtime path policy end to end, including both `restricted` fields.** It hides files from review without controlling what Git commits or what the operator can do in the Workbench terminal. Protect the operator's work against accidental damage rather than restrict deliberate access to their own files. Keep checkout identity, safe I/O, destructive-action checks, session ownership and browser isolation.
 
 ## Background and Context
 
-[AGENTS.md](../../../../AGENTS.md) defines a single-owner tool and restricts handling of Antigravity authentication material. It is not the only evidence:
+[AGENTS.md](../../../../AGENTS.md) defines a single-owner tool and restricts handling of Antigravity authentication material. That rule remains in force. The following product requirements need revision before implementation, specifically where they mandate or inherit runtime provider exclusions:
 
 - [File viewer NRQ.02](../web-monitor-file-viewer/prd.md), [HTML preview NRQ.02](../web-file-viewer-html-preview/prd.md) and [File browser FRQ.03/15, SCN.11](../web-workbench-file-browser/prd.md) explicitly require token protection, including pre-probe checks for browser operations and aliases. The browser also permits deliberate host opens on local and LAN listeners.
 - [Project workspace FRQ.08/09, SCN.07](../web-workbench-project-workspace/prd.md), [editing](../web-workbench-file-editing/prd.md) and [live monitoring](../web-workbench-live-workspace-monitoring/prd.md) inherit the policy. [Terminal FRQ.10](../web-workbench-terminal-panel/prd.md) and [Git drafting FRQ.12](../web-workbench-git-operations/prd.md) record delegated decisions. None of these establishes a need for a general registry of independent deniers.
@@ -35,18 +35,24 @@ Static inspection traced producers through callers, TypeSpec, generated OpenAPI 
 3. `infra/gitops/status.go:141,223` omits rejected rows from the index fingerprint. `infra/gitops/inspect.go:33` computes it and `usecase/gitops/mutations.go:72,115` checks it; `infra/gitops/write.go:218` invokes commit with a message, not a path selection. With an admitted staged edit and a second already-staged excluded edit, the latter can enter the commit unseen. This follows from the command and data flow, not a live reproduction.
 4. [TypeSpec](../../../../api/operator/main.tsp) declares required `WebChanges.restricted` and optional `WebFileDecorations.restricted` (2948, 4410). Both appear in [OpenAPI](../../../../api/operator/openapi.yaml) and `api/schema.gen.ts`. Only Changes has a non-generated UI reader. No corresponding persisted session field was found in the repository layer.
 
+5. `usecase/terminal/service.go:161` starts a terminal after launch checks. `infra/ptyterm/service.go:54-57` runs a host shell in the selected directory with the inherited environment. `usecase/terminal/session.go:229` forwards input to the process. The path denier does not mediate shell commands.
+
 ## Analysis and Interpretations
 
 ### Filesystem policy and its consumers
 
-The conditional removals below assume retirement of the runtime exclusion. They do **not** relax rules for development, diagnostics or provider integrations.
+**Terminal access.** Rejecting a starting directory does not confine a running shell. The policy can prevent incidental exposure in the viewer, but it does not isolate the operator from host files. Extending it to the shell would change the purpose of the terminal.
+
+**Git review.** `components/changes/ChangesPanel.tsx:179,276-280` counts visible staged files and submits the server's index hash. The omission notice does not identify what else will be committed. A blanket `Restricted` veto would also block valid commits when an excluded file is unchanged (observation 2). Remove the filter so the review, stale-index check and commit refer to the same staged set.
+
+**Ownership.** The ACP profile supplies installation paths to a general filesystem service, which makes file browsing, Git, worktrees, monitoring and UI contracts depend on one provider's layout. Removing only the UI notice would leave both that dependency and the incomplete review in place. Keep provider-specific authentication in the provider integration, not in host file access.
 
 | Mechanism and evidence | Decision and practical consequence |
 |---|---|
 | Installation discovery, `ProtectedPathsProfile`, `ProtectedRoots`, `PathDenier`, `IsDenied` (observation 1) | **Remove** together. Provider configuration should not determine which unrelated files the owner can inspect. Do not retain an empty plugin interface, replacement blacklist or opt-out setting. |
 | Hop walker, `inspectHop`, `deniesDetour`, `finishPath` (`infra/hostfile/service.go`) | **Simplify** to standard physical resolution and metadata checks once pre-probe policy is retired. Preserve absolute inputs, physical `link/..` order, non-directory failures and loop errors; do not clean raw paths first. Map invalid paths and I/O failures by cause, not to a policy refusal. |
 | Directory picker, host entries, tree/search, mentions, decorations, navigation, checkout discovery, terminal launch and watches (`infra/projectdir/{browser,host_entries,mention_completion,decorations,git_monitor,browser_monitor}.go`, `infra/gitworktree/checkout.go`, `usecase/{webfile/monitor,liveworkspace/resolution_retry}.go`) | **Remove** provider-only skips, marker checks, watch predicates and retry exceptions. They make the same valid directory disappear across unrelated tools. Retain normal ignored-file preferences, unavailable paths, scope and watch limits. |
-| Status pre-scan and exclusion pathspecs, staged projections, rename pairs, history, patch, blame and draft filters (`infra/projectdir/{status,diff}.go`, `infra/gitops/{status,history,patch,blame,draft_diff,write}.go`) | **Simplify**: drop provider filtering and policy-only scans; keep parsing, path validity, rename identity, conflict detection and bounded draft context. Fingerprint and review the actual staged set. If a record cannot be represented, report incomplete inspection and refuse a misleading commit, not a clean result. If policy stays, block commit when staged paths are withheld. |
+| Status pre-scan and exclusion pathspecs, staged projections, rename pairs, history, patch, blame and draft filters (`infra/projectdir/{status,diff}.go`, `infra/gitops/{status,history,patch,blame,draft_diff,write}.go`) | **Simplify**: drop provider filtering and policy-only scans; keep parsing, path validity, rename identity, conflict detection and bounded draft context. Fingerprint and review the actual staged set. If a record cannot be represented, report incomplete inspection and refuse a misleading commit, not a clean result. |
 | `WebFileDecorations.restricted` (`infra/projectdir/decorations.go`, `usecase/filebrowser/browse.go`, `controller/web/scoped_workspace_reads.go`) | **Remove** independently. It aggregates omissions without identifying an affected row; the UI consumes individual decorations, not this flag. No need for a deprecated field. |
 | `review.Status.Restricted` to `WebChanges.restricted`, `components/changes/{CheckoutIdentity,ChangesTree,DiffViewerPage,DiffView}.tsx` | **Remove** once omissions are gone or surfaced as read failures. Today the notice, suppressed clean state and missing-selection checks matter. Keep stale or missing diff handling; never infer clean from partial output. |
 | `protected` in `WebReviewProblem` and `WebGitErrorCode`; `protected_path` in browser, file and terminal enums and workspace error mapping (`controller/web/{review,gitops_errors,workspace_errors,files,file_browser,terminal,file_save}.go`) | **Simplify**: retire policy-only codes, not all 403s. Preserve OS `permission_denied`, invalid grant, missing, non-regular, invalid path and stale checkout distinctions. Remove obsolete branches in `api/client.ts`, `components/ui/CheckoutDiagnostic.tsx`, `components/fileviewer/{snapshotAccess.ts,FileViewer.tsx,FileViewerBody.tsx}` and `components/changes/{DiffView.tsx,checkoutView.ts,useCheckoutIdentity.ts}`. Keep actual revocation and unsaved-buffer handling. Regenerate contracts together, not via aliases. |
@@ -81,16 +87,16 @@ The conditional removals below assume retirement of the runtime exclusion. They 
 
 ## Options and Trade-offs
 
-- **OPT.01: Retire runtime provider exclusions** (recommended). Removes the cross-cutting dependency and restores consistent operator visibility. Formerly omitted paths become eligible for discovery, preview, edits and draft input, including over trusted LAN. This gives up the specific pre-probe guarantee; it is not equivalent to narrowing the allowlist.
-- **OPT.02: Retain the documented guarantee.** Keep one concrete policy and the necessary pre-probe checks, partial-status reporting and draft exclusions. Remove unused propagation and prevent commits of hidden staged changes. Costs include continued provider coupling and false refusals. A guessed list of token filenames or a final-path-only check is not an equivalent substitute.
+- **OPT.01: Retire runtime provider exclusions** (selected). Removes the cross-cutting dependency and restores consistent operator visibility. Formerly omitted paths become eligible for discovery, preview, edits and draft input, including over trusted LAN. This gives up the specific pre-probe guarantee; it is not equivalent to narrowing the allowlist.
+- **OPT.02: Retain the documented guarantee** (rejected). Keep one concrete policy and the necessary pre-probe checks, partial-status reporting and draft exclusions. Remove unused propagation and prevent commits of hidden staged changes. Costs include continued provider coupling and false refusals. A guessed list of token filenames or a final-path-only check is not an equivalent substitute.
 
 ## Recommendation
 
-Choose **OPT.01** only with explicit supersession of the affected product requirements. Until then the recorded guarantee stands. Neither option authorizes direct credential handling. The independent cleanups above do not require changing the authentication rule, rewriting existing sessions or introducing compatibility switches.
+Adopt **OPT.01** without a replacement denier, compatibility switch or blanket commit veto. Revise the conflicting PRDs listed above to distinguish host file access from provider authentication. Preserve the development rule against direct credential handling and the existing session data.
 
 ## Action Plan
 
-Decision priorities only: settle the runtime guarantee and staged-set mismatch first; evaluate independent simplifications separately. For any later change, use synthetic fixtures for mixed staged sets, invalid names, symlink parents, FIFOs, grant revocation and stale writes. Verify previously stored sessions still open and resume after a derived-only rebuild. No implementation is part of RM72's audit.
+The target is settled; the PRD revisions and implementation remain separate work. For any later change, use synthetic fixtures for mixed staged sets, invalid names, symlink parents, FIFOs, grant revocation and stale writes. Verify previously stored sessions still open and resume after a derived-only rebuild. No implementation is part of RM72's audit.
 
 ## Assumptions
 
@@ -98,9 +104,7 @@ One trusted operator and trusted configured LAN, not a public service. Browser c
 
 ## Open Questions
 
-### QST.01: Should the daemon continue enforcing the provider-specific pre-probe guarantee?
-
-**High impact.** Choose OPT.01 or OPT.02 before changing behavior. Current PRDs settle what is required today, not whether it should remain. Without a decision, retain enforcement and its meaningful incomplete-result signals.
+None for the audit. QST.01 is resolved in favor of OPT.01.
 
 ## References
 
